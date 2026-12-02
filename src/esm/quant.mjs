@@ -1,0 +1,6 @@
+// NanoJSLLM Modular Subpath: quant
+import NanoJSLLM from '../../index.mjs';
+export const { TY, PP_TY, PP_NUM, f16tab, h2f, f2h, bf2f, f2bf, toF32, mv, crc32 } = NanoJSLLM;
+export default { TY, PP_TY, PP_NUM, f16tab, h2f, f2h, bf2f, f2bf, toF32, mv, crc32 };
+
+/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJmYWQ4MjdjNzliMTA2OWM4MjgzYWZiNjcxYmRhNDVlZSIsImNvbnRlbnRfc2hhMjU2IjoiMGZjMjVjODhjYjM3YTFmNDI0MWUwNjdjYjRkMzcxMjdkZGVjNmZmMTk4OGEwZTUyMWE1OTAwNjgwMWNjYzliNiIsImZpbGUiOiJzcmMvZXNtL3F1YW50Lm1qcyIsImZvcm1hdCI6Im5hbm9qc2xsbS1wcm92ZW5hbmNlLXYxIiwicHVibGljX2tleSI6ImRkODAzMTY0YjRlZmJhNGZhOGM3N2I1NDcxZmE5NDVlYTFiNGQxZjdlMzRkN2I5YzlhYTMxYmIyZGJmMDliZmUiLCJzaWduYXR1cmUiOiIwMzc5ZTgyY2VmZmYyM2QxYTUxYTQxYTQ0Nzk0YzdjZTVlNTMzZjQyMTBhMTY4NmYyNjkyMTY5NDhhNDc1ZjBhNDMyMTc3NWI0M2Q5YTA3MzZjZGY2YWJmNWQ1YjM4MWI1Y2UwOWMwYTY4OGQ0MDMwOTBhYzI5ODI2MmJlNWIwYSJ9 */

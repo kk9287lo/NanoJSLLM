@@ -1,0 +1,32 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "bom-ref": "nanojsllm@1.0.0",
+      "type": "library",
+      "name": "nanojsllm",
+      "version": "1.0.0",
+      "description": "Zero-dependency pure JavaScript LLaMA Transformer inference engine, safe safetensors/GGUF parser, model editor, multi-model/virtual runtime, and LLM mesh.",
+      "licenses": [
+        {
+          "license": {
+            "id": "MPL-2.0"
+          }
+        }
+      ],
+      "authors": [
+        { "name": "kk9287lo" },
+        { "name": "Phoenix_APT" }
+      ]
+    }
+  },
+  "components": [],
+  "dependencies": [
+    {
+      "ref": "nanojsllm@1.0.0",
+      "dependsOn": []
+    }
+  ]
+}
