@@ -1,0 +1,681 @@
+<!DOCTYPE html>
+<html lang="ja" data-nj-wm="NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJkYTIzZjkyYzk0OGYyMWU2YTI3ZTU5YWVhZDRlYjFiOSIsImNvbnRlbnRfc2hhMjU2IjoiOTM4MTE3ZTZlMDEyODY4ZWU1YmQxMWEzNmRiYzFiOTExYmFkYTM2NTJlZGViNGExNWFhYzk5ZmNhYWM4MzA2YiIsImZpbGUiOiJlZGl0b3IuaHRtbCIsImZvcm1hdCI6Im5hbm9qc2xsbS1wcm92ZW5hbmNlLXYxIiwicHVibGljX2tleSI6ImU0ZWMyMzhkYWNkMGQ4ODZkNWM4ZGIxZjIxOWZkMjQyMzExOWY0NGQ1ZDVjNTkzYzFjNTUyOThkOTg1Yjg3YmIiLCJzaWduYXR1cmUiOiJjMzE1MDhlZTJhYmUxZDcxNjQ3ZTQ0YzZiMTkzZTZlZWNiZjlmMDA0N2RiZTMzZGZkYTc1OWE2MmY3YzY3Yjc1M2Y1NGYyMGIwM2VhYTk5Nzk2MGFhMjQ5MmJiZmFiN2MxYzkyMzA3OTk1MzdhMDJhZDA3MmM5NjczMjA4NDQwOCJ9|ENDNJWM1">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="author" content="kk9287lo (Phoenix_APT)">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' https: blob:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self';">
+  <title data-i18n="edTitle">NanoJSLLM モデル編集</title>
+  <link rel="icon" type="image/png" href="./assets/favicon.png">
+  <link rel="apple-touch-icon" href="./assets/favicon.png">
+  <style>
+    :root {
+      --bg: #f6f4ef;
+      --paper: #ffffff;
+      --subtle: #f2efe8;
+      --field: #ffffff;
+      --ink: #1a2230;
+      --muted: #5d6574;
+      --line: #e2dcd0;
+      --line-strong: #c9c0b0;
+      --accent: #1c2b45;
+      --accent-hover: #293e63;
+      --gold: #b08d57;
+      --ok: #1d6b42;
+      --warn: #9a5b13;
+      --danger: #b8332a;
+      --radius: 12px;
+      --radius-sm: 8px;
+      --shadow: 0 1px 2px rgba(28, 43, 69, 0.05), 0 4px 12px rgba(28, 43, 69, 0.03);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0 auto;
+      max-width: 1140px;
+      padding: 24px 18px 48px;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: "Inter", "BIZ UDPGothic", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", system-ui, -apple-system, sans-serif;
+      font-size: 13.5px;
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--line);
+      margin-bottom: 18px;
+    }
+    h1 { margin: 0; font-size: 1.3rem; font-weight: 700; letter-spacing: -0.01em; color: var(--accent); }
+    nav { display: flex; flex-wrap: wrap; gap: 6px; font-size: 0.85rem; align-items: center; }
+    nav a {
+      color: var(--muted);
+      text-decoration: none;
+      padding: 5px 10px;
+      border-radius: var(--radius-sm);
+      transition: background 0.15s, color 0.15s;
+    }
+    nav a:hover { background: var(--subtle); color: var(--accent); }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { color: var(--gold); text-decoration: underline; text-underline-offset: 3px; }
+    .sub { margin: 2px 0 0; font-size: 0.82rem; color: var(--muted); }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .cols { display: grid; grid-template-columns: 1.2fr 1fr; gap: 16px; }
+    @media (max-width: 860px) { .cols { grid-template-columns: 1fr; } }
+    fieldset {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      padding: 14px 16px 16px;
+      margin: 0 0 16px;
+    }
+    fieldset.vault {
+      border: 1.5px solid var(--gold);
+      background: #fcfaf5;
+    }
+    legend {
+      padding: 2px 10px;
+      font-weight: 600;
+      font-size: 0.82rem;
+      color: var(--accent);
+      background: var(--subtle);
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      letter-spacing: 0.01em;
+    }
+    input, select, textarea {
+      background: var(--field);
+      color: var(--ink);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-sm);
+      padding: 6px 9px;
+      font-family: inherit;
+      font-size: 0.83rem;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+    input:focus, select:focus, textarea:focus {
+      outline: none;
+      border-color: var(--gold);
+      box-shadow: 0 0 0 3px rgba(176, 141, 87, 0.2);
+    }
+    button {
+      background: var(--accent);
+      color: #ffffff;
+      border: 1px solid var(--accent);
+      border-radius: var(--radius-sm);
+      padding: 6px 12px;
+      cursor: pointer;
+      font-size: 0.82rem;
+      font-weight: 500;
+      font-family: inherit;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    button:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+    button.sec { background: var(--paper); color: var(--ink); border-color: var(--line-strong); }
+    button.sec:hover:not(:disabled) { border-color: var(--accent); background: var(--subtle); color: var(--accent); }
+    button.ok { background: var(--ok); border-color: var(--ok); color: #fff; }
+    button.warn { background: var(--warn); border-color: var(--warn); color: #fff; }
+    button.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+    .tag {
+      font-family: ui-monospace, Consolas, monospace;
+      font-size: 0.75rem;
+      padding: 2px 8px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: var(--subtle);
+      color: var(--muted);
+    }
+    .tag.dirty { border-color: var(--warn); color: var(--warn); background: #fdf6ec; font-weight: 600; }
+    .tag.safe { border-color: var(--ok); color: var(--ok); background: #eef7f2; font-weight: 600; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.78rem; }
+    th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); font-family: ui-monospace, Consolas, monospace; }
+    th { background: var(--subtle); position: sticky; top: 0; font-weight: 600; color: var(--accent); }
+    tr.sel { background: #ebe6db; font-weight: 600; }
+    tr:hover { background: #f5f2ea; cursor: pointer; }
+    .hist {
+      display: flex;
+      align-items: flex-end;
+      gap: 2px;
+      height: 54px;
+      padding: 6px;
+      background: #faf9f6;
+      border: 1px solid var(--line);
+      border-radius: var(--radius-sm);
+      margin-top: 8px;
+    }
+    .bar { flex: 1; background: var(--accent); border-radius: 2px 2px 0 0; min-height: 2px; }
+    pre {
+      margin: 8px 0 0;
+      background: #faf9f6;
+      border: 1px solid var(--line);
+      border-radius: var(--radius-sm);
+      padding: 10px;
+      font-family: ui-monospace, Consolas, monospace;
+      font-size: 0.79rem;
+      max-height: 170px;
+      overflow: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .drop {
+      border: 1.5px dashed var(--line-strong);
+      border-radius: var(--radius-sm);
+      background: var(--subtle);
+      padding: 10px 12px;
+      margin-top: 8px;
+      font-size: 0.82rem;
+      color: var(--muted);
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .drop.over { border-style: solid; border-color: var(--gold); color: var(--ink); background: #efe9dc; }
+    label { font-size: 0.78rem; font-weight: 500; color: var(--muted); }
+    footer { margin-top: 24px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 0.78rem; color: var(--muted); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+  </style>
+  <meta name="x-nanojsllm-provenance" content="NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJkYTIzZjkyYzk0OGYyMWU2YTI3ZTU5YWVhZDRlYjFiOSIsImNvbnRlbnRfc2hhMjU2IjoiOTM4MTE3ZTZlMDEyODY4ZWU1YmQxMWEzNmRiYzFiOTExYmFkYTM2NTJlZGViNGExNWFhYzk5ZmNhYWM4MzA2YiIsImZpbGUiOiJlZGl0b3IuaHRtbCIsImZvcm1hdCI6Im5hbm9qc2xsbS1wcm92ZW5hbmNlLXYxIiwicHVibGljX2tleSI6ImU0ZWMyMzhkYWNkMGQ4ODZkNWM4ZGIxZjIxOWZkMjQyMzExOWY0NGQ1ZDVjNTkzYzFjNTUyOThkOTg1Yjg3YmIiLCJzaWduYXR1cmUiOiJjMzE1MDhlZTJhYmUxZDcxNjQ3ZTQ0YzZiMTkzZTZlZWNiZjlmMDA0N2RiZTMzZGZkYTc1OWE2MmY3YzY3Yjc1M2Y1NGYyMGIwM2VhYTk5Nzk2MGFhMjQ5MmJiZmFiN2MxYzkyMzA3OTk1MzdhMDJhZDA3MmM5NjczMjA4NDQwOCJ9|ENDNJWM1">
+  <!-- NJWM1|hex:7b22617574686f7273223a5b226b6b393238376c6f222c2250686f656e69785f415054225d2c226275696c645f6964223a226461323366393263393438663231653661323765353961656164346562316239222c22636f6e74656e745f736861323536223a2239333831313765366530313238363865653562643131613336646263316239313162616461333635326564656234613135616163393966636161633833303662222c2266696c65223a22656469746f722e68746d6c222c22666f726d6174223a226e616e6f6a736c6c6d2d70726f76656e616e63652d7631222c227075626c69635f6b6579223a2265346563323338646163643064383836643563386462316632313966643234323331313966343464356435633539336331633535323938643938356238376262222c227369676e6174757265223a226333313530386565326162653164373136343765343463366231393365366565636266396630303437646265333364666461373539613632663763363762373533663534663230623033656161393937393630616132343932626266616237633163393233303739393533376130326164303732633936373332303834343038227d|ENDNJWM1 -->
+</head>
+<body>
+  <header>
+    <div>
+      <h1 style="display:inline-flex;align-items:center;gap:8px;"><img src="./assets/favicon.png" alt="NanoJSLLM" width="32" height="32" style="vertical-align:middle;object-fit:contain;"><span data-i18n="edTitle">NanoJSLLM モデル編集</span></h1>
+      <div class="sub" data-i18n="footLocal">ブラウザ内ローカル実行・外部送信なし</div>
+    </div>
+    <nav style="align-items:center;">
+      <a href="./index.html" data-i18n="navChat">チャットへ戻る</a>
+      <a href="./multi.html" data-i18n="navMulti">マルチ・連携</a>
+      <a href="./embed.html" data-i18n="navEmbed">埋込版</a>
+      <select id="langSel" aria-label="Language" style="padding:3px 6px;"></select>
+    </nav>
+  </header>
+
+  <fieldset class="vault">
+    <legend data-i18n="edVault">元ファイル保護（バックアップ）</legend>
+    <div class="row" style="justify-content:space-between;">
+      <div id="vaultInfo" class="sub" style="margin:0;" data-i18n="lblIdle">未読み込み</div>
+      <div class="row">
+        <span id="crcPill" class="tag">CRC32: -</span>
+        <span id="dirtyPill" class="tag">0</span>
+        <button id="undoBtn" class="sec" disabled data-i18n="btnUndo">元に戻す</button>
+        <button id="redoBtn" class="sec" disabled data-i18n="btnRedo">やり直し</button>
+        <button id="restoreBtn" class="warn" disabled data-i18n="btnRestore">最初に戻す</button>
+        <button id="dlBackupBtn" class="sec" disabled data-i18n="btnDlOrig">元データを保存</button>
+        <button id="restoreIdbBtn" class="sec" data-i18n="btnVault">前回の退避を復元</button>
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend data-i18n="edOpen">開く</legend>
+    <div class="row">
+      <input id="file" type="file" accept=".safetensors,.gguf,.ppuf" style="display:none">
+      <button id="pickBtn" type="button" data-i18n="btnOpenFile">ファイルを開く</button>
+      <button class="sec" data-preset="./model/js-nano.q4_0.gguf">js-nano Q4_0</button>
+      <button class="sec" data-preset="./model/js-nano.q8_0.gguf">js-nano Q8_0</button>
+      <button class="sec" data-preset="./model/js-nano.safetensors">js-nano safetensors</button>
+      <span id="loadStatus" class="sub" style="margin-left:auto;" data-i18n="lblIdle">未読み込み</span>
+    </div>
+    <div id="mainDrop" class="drop" data-i18n="dropMain">.gguf / .safetensors をここへドラッグ＆ドロップ</div>
+  </fieldset>
+
+  <div class="cols">
+    <div>
+      <fieldset>
+        <legend><span data-i18n="edTensors">テンソル一覧</span> (<span id="tCount">0</span>)</legend>
+        <div class="row" style="margin-bottom:8px;">
+          <input id="filter" type="text" data-i18n-ph="phFilter" placeholder="名前で絞り込み..." style="width:100%;">
+        </div>
+        <div style="max-height:360px; overflow:auto; border:1px solid var(--line); background:var(--field);">
+          <table>
+            <thead><tr><th>Name</th><th>Dtype</th><th>Shape</th><th>Bytes</th><th>State</th></tr></thead>
+            <tbody id="tBody"></tbody>
+          </table>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend data-i18n="edMeta">メタデータ</legend>
+        <div class="row" style="margin-bottom:8px;">
+          <input id="metaKey" type="text" data-i18n-ph="phMetaKey" placeholder="キー" style="flex:1;">
+          <input id="metaVal" type="text" data-i18n-ph="phMetaVal" placeholder="値" style="flex:1;">
+          <button id="setMetaBtn" class="sec" disabled data-i18n="btnApply">適用</button>
+          <button id="delMetaBtn" class="danger" disabled>Del</button>
+        </div>
+        <pre id="metaView">(-)</pre>
+      </fieldset>
+    </div>
+
+    <div>
+      <fieldset>
+        <legend data-i18n="edSelected">選択テンソル</legend>
+        <div id="selName" class="sub" style="margin-bottom:6px;">-</div>
+        <div id="statText" class="sub" style="font-family:ui-monospace,monospace;"></div>
+        <div id="hist" class="hist"></div>
+        <div class="row" style="margin-top:8px;">
+          <label>Scale <input id="opScale" type="number" value="1" step="0.05" style="width:70px;"></label>
+          <label>Bias <input id="opBias" type="number" value="0" step="0.01" style="width:70px;"></label>
+          <label>Prune% <input id="opPrunePct" type="number" value="0" min="0" max="99" style="width:60px;"></label>
+          <label>Clamp± <input id="opClamp" type="number" value="0" min="0" step="0.5" style="width:66px;"></label>
+        </div>
+        <div class="row" style="margin-top:8px;">
+          <button id="applyOpBtn" disabled data-i18n="btnApply">適用</button>
+          <button id="sanitizeBtn" class="sec" disabled>Fix NaN/Inf</button>
+          <button id="renameBtn" class="sec" disabled>Rename</button>
+          <button id="cloneBtn" class="sec" disabled>Clone</button>
+          <button id="delTensorBtn" class="danger" disabled>Del</button>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend data-i18n="edQuant">量子化・層削除</legend>
+        <div class="row">
+          <select id="reqDtype">
+            <option value="Q4_0">Q4_0 (4bit)</option>
+            <option value="Q8_0">Q8_0 (8bit)</option>
+            <option value="F16">F16 (16bit)</option>
+            <option value="BF16">BF16</option>
+            <option value="F32">F32 (32bit)</option>
+          </select>
+          <label><input id="only2D" type="checkbox" checked> 2D only</label>
+          <button id="reqBtn" disabled data-i18n="btnRequant">再量子化</button>
+        </div>
+        <div class="row" style="margin-top:8px;">
+          <label>blk. <input id="stripIdx" type="number" value="0" min="0" style="width:60px;"></label>
+          <button id="stripBtn" class="warn" disabled data-i18n="btnStrip">層を削除</button>
+        </div>
+      </fieldset>
+
+      <fieldset id="mergeBox">
+        <legend data-i18n="edMerge">2モデル合成</legend>
+        <div class="row">
+          <input id="mergeFile" type="file" accept=".safetensors,.gguf,.ppuf" style="display:none">
+          <button id="pickMergeBtn" class="sec" disabled data-i18n="btnFile">ファイル選択</button>
+          <button id="presetMergeBtn" class="sec" type="button" disabled data-i18n="btnSetQ8">js-nano Q8_0 をセット</button>
+          <select id="mergeMode">
+            <option value="slerp" data-i18n="optSlerp">SLERP (滑らか)</option>
+            <option value="linear" data-i18n="optLinear">Linear (線形)</option>
+            <option value="ties" data-i18n="optTies">TIES (符号衝突解消)</option>
+            <option value="dare" data-i18n="optDare">DARE (間引き再スケール)</option>
+          </select>
+          <label><span data-i18n="lblAlpha">比率α</span> <input id="mergeRange" type="range" min="0" max="1" step="0.05" value="0.5" style="width:90px;vertical-align:middle;"> <input id="mergeAlpha" type="number" value="0.5" min="0" max="1" step="0.05" style="width:58px;"></label>
+          <button id="mergeBtn" disabled data-i18n="btnMerge">合成</button>
+        </div>
+        <div id="mergeDrop" class="drop" data-i18n="dropMerge">2つ目の .gguf / .safetensors をここへドロップ</div>
+        <div id="mergeStatus" class="sub" style="margin-top:6px;">-</div>
+      </fieldset>
+
+      <fieldset>
+        <legend data-i18n="secLora">ブラウザ内 LoRA 追加学習 (In-Browser Fine-Tuning)</legend>
+        <textarea id="loraData" rows="4" style="width:100%;font-family:ui-monospace,Consolas,monospace;font-size:0.8rem;" placeholder="Q: 社内Wi-FiのSSIDは？&#10;A: Corp-Guest-5G です。">Q: プロジェクトの合言葉は？
+A: ナノジェイエス最高です！</textarea>
+        <div class="row" style="margin-top:8px;">
+          <label>Rank <input id="loraRank" type="number" value="4" min="1" max="16" style="width:52px;"></label>
+          <label>Epochs <input id="loraEpochs" type="number" value="35" min="5" max="120" style="width:60px;"></label>
+          <label>LR <input id="loraLr" type="number" value="0.02" min="0.001" max="0.2" step="0.005" style="width:68px;"></label>
+          <button id="loraBtn" class="ok" type="button" disabled data-i18n="btnLoraRun">追加学習を実行</button>
+          <button id="lensBtn" class="sec" type="button" disabled data-i18n="btnLens">Logit Lens解析</button>
+        </div>
+        <div id="loraStatus" class="sub" style="margin-top:6px;" data-i18n="hintLora">Q: / A: 形式で貼って「追加学習を実行」すると、その場で LoRA 逆伝播＋マージを実行します</div>
+      </fieldset>
+
+      <fieldset>
+        <legend data-i18n="edExport">書き出し・確認</legend>
+        <div class="row">
+          <button id="expGgufBtn" class="ok" disabled data-i18n="btnExpGguf">.ggufで保存</button>
+          <button id="expStBtn" class="ok" disabled data-i18n="btnExpSt">.safetensorsで保存</button>
+          <button id="testInfBtn" class="sec" disabled data-i18n="btnTest">推論テスト</button>
+        </div>
+        <pre id="exportLog">(-)</pre>
+      </fieldset>
+    </div>
+  </div>
+
+  <footer>
+    <span>NanoJSLLM — kk9287lo (Phoenix_APT) (MPL-2.0) · <a href="https://ko-fi.com/phoenix_apt" target="_blank" rel="noopener noreferrer">Support on Ko-fi</a></span>
+    <span data-i18n="footLocal">ブラウザ内ローカル実行・外部送信なし</span>
+  </footer>
+
+  <script src="./i18n.js"></script>
+  <script src="./nanojsllm.js"></script>
+  <script>
+    if (window.NanoI18n) NanoI18n.mountSelect(document.getElementById('langSel'));
+    const DB_NAME = 'NanoJSLLM_Absolute_Vault', STORE = 'backups';
+    const idbOpen = () => new Promise((res, rej) => {
+      if (typeof indexedDB === 'undefined') return rej(new Error('IndexedDB非対応'));
+      const req = indexedDB.open(DB_NAME, 1);
+      req.onupgradeneeded = () => { if (!req.result.objectStoreNames.contains(STORE)) req.result.createObjectStore(STORE); };
+      req.onsuccess = () => res(req.result);
+      req.onerror = () => rej(req.error);
+    });
+    const vaultSave = async (meta) => {
+      try {
+        const db = await idbOpen();
+        return await new Promise((res) => {
+          const tx = db.transaction(STORE, 'readwrite');
+          tx.objectStore(STORE).put(meta, 'latest');
+          tx.oncomplete = () => { db.close(); res({ ok: true }); };
+          tx.onerror = () => { const err = tx.error ? String(tx.error.message || tx.error) : 'tx_error'; db.close(); res({ ok: false, why: err }); };
+          tx.onabort = () => { const err = tx.error ? String(tx.error.message || tx.error) : 'tx_abort'; db.close(); res({ ok: false, why: err }); };
+        });
+      } catch (e) {
+        return { ok: false, why: e && e.message ? e.message : 'idb_unavailable' };
+      }
+    };
+    const vaultLoad = async () => {
+      const db = await idbOpen();
+      return new Promise((res, rej) => {
+        const tx = db.transaction(STORE, 'readonly');
+        const req = tx.objectStore(STORE).get('latest');
+        req.onsuccess = () => { db.close(); res(req.result || null); };
+        req.onerror = () => { db.close(); rej(req.error); };
+      });
+    };
+
+    const $ = (id) => document.getElementById(id);
+    let ed = null, selectedName = null, mergeParsed = null, currentLabel = 'model';
+
+    function downloadBytes(u8, filename) {
+      const blob = new Blob([u8], { type: 'application/octet-stream' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = filename;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+    }
+
+    function refreshUI() {
+      const has = !!ed;
+      for (const id of ['restoreBtn', 'dlBackupBtn', 'setMetaBtn', 'delMetaBtn', 'reqBtn', 'stripBtn', 'pickMergeBtn', 'presetMergeBtn', 'loraBtn', 'lensBtn', 'expGgufBtn', 'expStBtn', 'testInfBtn']) $(id).disabled = !has;
+      $('undoBtn').disabled = !has || !ed.canUndo();
+      $('redoBtn').disabled = !has || !ed.canRedo();
+      $('mergeBtn').disabled = !has || !mergeParsed;
+      if (!has) return;
+
+      const s = ed.state();
+      $('crcPill').textContent = 'CRC32: 0x' + s.origCrc.toString(16).padStart(8, '0');
+      $('crcPill').className = 'tag safe';
+      $('dirtyPill').textContent = '変更: ' + s.dirtyCount;
+      $('dirtyPill').className = s.dirtyCount ? 'tag dirty' : 'tag';
+      $('tCount').textContent = s.tensors.length;
+
+      const q = $('filter').value.trim().toLowerCase();
+      const tbody = $('tBody');
+      tbody.textContent = '';
+      for (const t of s.tensors) {
+        if (q && !t.name.toLowerCase().includes(q)) continue;
+        const tr = document.createElement('tr');
+        if (t.name === selectedName) tr.className = 'sel';
+        for (const v of [t.name, t.dtype, '[' + t.shape.join(', ') + ']', String(t.nbytes), t.dirty ? '変更済' : '元']) {
+          const td = document.createElement('td');
+          td.textContent = v;
+          tr.appendChild(td);
+        }
+        tr.addEventListener('click', () => { selectedName = t.name; refreshUI(); showStats(t.name); });
+        tbody.appendChild(tr);
+      }
+
+      const mdPreview = {};
+      for (const k of Object.keys(s.meta)) {
+        const v = s.meta[k];
+        mdPreview[k] = (Array.isArray(v) || ArrayBuffer.isView(v)) ? ('[' + v.length + '件]') : v;
+      }
+      $('metaView').textContent = JSON.stringify(mdPreview, null, 2);
+      if (selectedName && s.tensors.some((x) => x.name === selectedName)) showStats(selectedName);
+      else setSelDisabled(true);
+    }
+
+    function setSelDisabled(dis) {
+      for (const id of ['applyOpBtn', 'sanitizeBtn', 'renameBtn', 'cloneBtn', 'delTensorBtn']) $(id).disabled = dis;
+    }
+
+    function showStats(name) {
+      if (!ed) return;
+      const st = ed.stats(name);
+      $('selName').textContent = name;
+      setSelDisabled(!st);
+      if (!st) { $('statText').textContent = 'この型は統計対象外です'; $('hist').textContent = ''; return; }
+      $('statText').textContent = 'min=' + st.min.toFixed(4) + ' max=' + st.max.toFixed(4) + ' mean=' + st.mean.toFixed(5) + ' rms=' + st.rms.toFixed(4) + ' ゼロ率=' + (st.sparsity * 100).toFixed(1) + '% NaN=' + st.nanCount;
+      const hEl = $('hist');
+      hEl.textContent = '';
+      const mx = Math.max(1, ...st.hist);
+      for (const c of st.hist) {
+        const bar = document.createElement('div');
+        bar.className = 'bar';
+        bar.style.height = Math.max(2, Math.round((c / mx) * 40)) + 'px';
+        bar.title = String(c);
+        hEl.appendChild(bar);
+      }
+    }
+
+    async function loadModelBytes(u8, label) {
+      const t0 = performance.now();
+      const parsed = NanoJSLLM.parse(u8);
+      if (!parsed.ok) { $('loadStatus').textContent = '解析失敗: ' + parsed.why; return; }
+      ed = NanoJSLLM.openEditor(parsed);
+      currentLabel = label || 'model';
+      selectedName = ed.state().tensors[0] ? ed.state().tensors[0].name : null;
+      const bk = ed.backup();
+      let sha = '';
+      try {
+        if (crypto && crypto.subtle) {
+          const dig = await crypto.subtle.digest('SHA-256', bk.u8);
+          sha = Array.from(new Uint8Array(dig)).slice(0, 6).map((b) => b.toString(16).padStart(2, '0')).join('');
+        }
+      } catch (e) {}
+      const saved = await vaultSave({ label: currentLabel, bytes: bk.u8, crc32: bk.crc32, savedAt: new Date().toISOString() });
+      if (saved && saved.ok) {
+        $('vaultInfo').className = 'note ok';
+        $('vaultInfo').textContent = '退避済: ' + currentLabel + ' (' + (bk.bytes / (1024 * 1024)).toFixed(2) + ' MB / CRC32 0x' + bk.crc32.toString(16).padStart(8, '0') + (sha ? ' / SHA256:' + sha + '...' : '') + ')';
+      } else {
+        $('vaultInfo').className = 'note';
+        $('vaultInfo').style.color = 'var(--danger)';
+        $('vaultInfo').textContent = 'IndexedDB への自動退避に失敗 (' + (saved && saved.why || 'unknown') + ') — 編集前に「元ファイルDL」で手動バックアップを保存してください。';
+      }
+      $('loadStatus').textContent = '読込完了 (' + (performance.now() - t0).toFixed(1) + ' ms)';
+      refreshUI();
+    }
+
+    $('pickBtn').addEventListener('click', () => $('file').click());
+    $('file').addEventListener('change', async () => {
+      const f = $('file').files[0]; $('file').value = '';
+      if (!f) return;
+      if (f.size > 512 * 1024 * 1024) {
+        const strm = await NanoJSLLM.parseStream(f, { maxBytes: f.size + 1024 });
+        $('loadStatus').textContent = strm.ok
+          ? ('大型モデル (' + (f.size / (1024 * 1024)).toFixed(0) + ' MB / ' + strm.tensors.length + ' テンソル): ブラウザ内編集の上限 (512 MB) を超えるため CLI (nanojsllm inspect / convert) の利用を推奨します')
+          : ('解析失敗: ' + strm.why);
+        return;
+      }
+      await loadModelBytes(new Uint8Array(await f.arrayBuffer()), f.name);
+    });
+    for (const b of document.querySelectorAll('[data-preset]')) {
+      b.addEventListener('click', async () => {
+        const url = b.getAttribute('data-preset');
+        const f = await NanoJSLLM.fetchModel(url);
+        if (f.ok) await loadModelBytes(new Uint8Array(f.buffer), url.split('/').pop());
+      });
+    }
+    $('filter').addEventListener('input', refreshUI);
+    $('undoBtn').addEventListener('click', () => { ed.undo(); refreshUI(); });
+    $('redoBtn').addEventListener('click', () => { ed.redo(); refreshUI(); });
+    $('restoreBtn').addEventListener('click', () => {
+      const chk = ed.verifyBackup();
+      if (!chk.ok) { $('exportLog').textContent = 'バックアップのチェックサムが一致しません'; return; }
+      ed.restoreBackup(); refreshUI();
+      $('exportLog').textContent = '元データへ復元しました (CRC32 0x' + chk.crc32.toString(16).padStart(8, '0') + ')';
+    });
+    const onMainDrop = async (e) => {
+      e.preventDefault();
+      $('mainDrop').classList.remove('over');
+      const f = e.dataTransfer && e.dataTransfer.files[0];
+      if (f) await loadModelBytes(new Uint8Array(await f.arrayBuffer()), f.name);
+    };
+    window.addEventListener('dragover', (e) => { e.preventDefault(); });
+    window.addEventListener('drop', onMainDrop);
+    $('mainDrop').addEventListener('dragover', (e) => { e.preventDefault(); $('mainDrop').classList.add('over'); });
+    $('mainDrop').addEventListener('dragleave', () => $('mainDrop').classList.remove('over'));
+    $('mainDrop').addEventListener('drop', (e) => { e.stopPropagation(); onMainDrop(e); });
+    $('dlBackupBtn').addEventListener('click', () => { const bk = ed.backup(); downloadBytes(bk.u8, 'BACKUP_' + currentLabel); });
+    $('restoreIdbBtn').addEventListener('click', async () => {
+      try {
+        const v = await vaultLoad();
+        if (!v || !v.bytes) { $('exportLog').textContent = 'IndexedDBに退避データがありません'; return; }
+        await loadModelBytes(new Uint8Array(v.bytes), v.label);
+      } catch (e) { $('exportLog').textContent = '復元失敗: ' + e.message; }
+    });
+
+    $('setMetaBtn').addEventListener('click', () => {
+      const k = $('metaKey').value.trim(), raw = $('metaVal').value;
+      if (!k) return;
+      const num = Number(raw);
+      ed.setMeta(k, raw !== '' && isFinite(num) && !isNaN(num) && String(num) === raw.trim() ? num : raw);
+      refreshUI();
+    });
+    $('delMetaBtn').addEventListener('click', () => { ed.deleteMeta($('metaKey').value.trim()); refreshUI(); });
+
+    $('applyOpBtn').addEventListener('click', () => {
+      if (!selectedName) return;
+      const cl = Number($('opClamp').value);
+      ed.transformTensor(selectedName, {
+        scale: Number($('opScale').value),
+        bias: Number($('opBias').value),
+        prunePercent: Number($('opPrunePct').value),
+        clampMin: cl > 0 ? -cl : undefined,
+        clampMax: cl > 0 ? cl : undefined
+      });
+      refreshUI();
+    });
+    $('sanitizeBtn').addEventListener('click', () => { if (selectedName) { ed.transformTensor(selectedName, { sanitize: 'zero' }); refreshUI(); } });
+    $('renameBtn').addEventListener('click', () => { const nn = prompt('新しいテンソル名:', selectedName); if (nn && ed.renameTensor(selectedName, nn)) { selectedName = nn; refreshUI(); } });
+    $('cloneBtn').addEventListener('click', () => { const dn = prompt('複製先の名前:', selectedName + '.copy'); if (dn && ed.cloneTensor(selectedName, dn)) { selectedName = dn; refreshUI(); } });
+    $('delTensorBtn').addEventListener('click', () => { if (selectedName && ed.deleteTensor(selectedName)) { selectedName = null; refreshUI(); } });
+
+    $('reqBtn').addEventListener('click', () => {
+      const res = ed.requantize($('reqDtype').value, { only2D: $('only2D').checked });
+      $('exportLog').textContent = res.changed + ' 個のテンソルを ' + $('reqDtype').value + ' に変換しました';
+      refreshUI();
+    });
+    $('stripBtn').addEventListener('click', () => {
+      const idx = Number($('stripIdx').value) | 0;
+      const n = ed.stripLayer(idx);
+      $('exportLog').textContent = 'blk.' + idx + '.* を ' + n + ' 個削除しました';
+      refreshUI();
+    });
+
+    async function loadMergeFile(f) {
+      if (!f) return;
+      const p = NanoJSLLM.parse(new Uint8Array(await f.arrayBuffer()));
+      if (!p.ok) { $('mergeStatus').textContent = '読込失敗: ' + p.why; return; }
+      mergeParsed = p;
+      $('mergeStatus').textContent = '準備済: ' + f.name + ' (' + p.tensors.length + '個)';
+      refreshUI();
+    }
+    $('mergeRange').addEventListener('input', () => { $('mergeAlpha').value = $('mergeRange').value; });
+    $('mergeAlpha').addEventListener('input', () => { $('mergeRange').value = $('mergeAlpha').value; });
+    $('presetMergeBtn').addEventListener('click', async () => {
+      $('mergeStatus').textContent = 'js-nano Q8_0 を取得中...';
+      const f = await NanoJSLLM.fetchModel('./model/js-nano.q8_0.gguf');
+      if (!f.ok) { $('mergeStatus').textContent = '取得失敗: ' + f.why; return; }
+      const p = NanoJSLLM.parse(new Uint8Array(f.buffer));
+      if (!p.ok) { $('mergeStatus').textContent = '解析失敗: ' + p.why; return; }
+      mergeParsed = p;
+      $('mergeStatus').textContent = '準備済: js-nano.q8_0.gguf (' + p.tensors.length + '個)';
+      refreshUI();
+    });
+    window.addEventListener('keydown', (e) => {
+      if (!ed || !(e.ctrlKey || e.metaKey) || e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+      if (e.key.toLowerCase() === 'z' && !e.shiftKey && ed.canUndo()) { e.preventDefault(); ed.undo(); refreshUI(); }
+      else if ((e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey)) && ed.canRedo()) { e.preventDefault(); ed.redo(); refreshUI(); }
+    });
+    $('pickMergeBtn').addEventListener('click', () => $('mergeFile').click());
+    $('mergeFile').addEventListener('change', async () => {
+      const f = $('mergeFile').files[0]; $('mergeFile').value = '';
+      await loadMergeFile(f);
+    });
+    $('mergeBox').addEventListener('dragover', (e) => { e.preventDefault(); e.stopPropagation(); $('mergeDrop').classList.add('over'); });
+    $('mergeBox').addEventListener('dragleave', () => { $('mergeDrop').classList.remove('over'); });
+    $('mergeBox').addEventListener('drop', async (e) => {
+      e.preventDefault(); e.stopPropagation(); $('mergeDrop').classList.remove('over');
+      const f = e.dataTransfer && e.dataTransfer.files[0];
+      await loadMergeFile(f);
+    });
+    $('mergeBtn').addEventListener('click', () => {
+      if (!mergeParsed) return;
+      const res = ed.mergeWith(mergeParsed, { mode: $('mergeMode').value, alpha: Number($('mergeAlpha').value) });
+      $('exportLog').textContent = res.merged + ' 個のテンソルを合成しました (' + res.mode + ', α=' + res.alpha + ')';
+      refreshUI();
+    });
+
+    $('loraBtn').addEventListener('click', async () => {
+      if (!ed) return;
+      const lines = $('loraData').value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+      const pairs = [];
+      let curQ = null;
+      for (const ln of lines) {
+        if (/^Q[:：]/i.test(ln)) curQ = ln.replace(/^Q[:：]\s*/i, '');
+        else if (/^A[:：]/i.test(ln) && curQ !== null) { pairs.push({ user: curQ, assistant: ln.replace(/^A[:：]\s*/i, '') }); curQ = null; }
+      }
+      if (!pairs.length) { $('loraStatus').textContent = 'Q: と A: のペアを1組以上入力してください'; return; }
+      $('loraBtn').disabled = true;
+      $('loraStatus').textContent = 'LoRA 追加学習中...';
+      const r = await ed.finetuneLoRA(pairs, {
+        rank: Number($('loraRank').value) || 4,
+        epochs: Number($('loraEpochs').value) || 35,
+        lr: Number($('loraLr').value) || 0.02,
+        onStep: (st) => { $('loraStatus').textContent = 'Epoch ' + st.epoch + '/' + st.epochs + ' | loss=' + st.loss.toFixed(4); }
+      });
+      $('loraBtn').disabled = false;
+      if (!r.ok) { $('loraStatus').textContent = '学習失敗: ' + r.why; return; }
+      $('loraStatus').textContent = '完了 (' + r.ms + ' ms): loss ' + r.initialLoss + ' → ' + r.finalLoss + ' (rank=' + r.rank + ', tokens=' + r.tokens + ')';
+      $('exportLog').textContent = 'LoRA マージ完了。推論テストまたは .gguf 保存で結果を確認できます。';
+      refreshUI();
+    });
+    $('lensBtn').addEventListener('click', () => {
+      if (!ed) return;
+      const r = ed.exportGGUF();
+      if (!r.ok) { $('exportLog').textContent = 'ビルド失敗: ' + r.why; return; }
+      const p = NanoJSLLM.parse(r.u8), m = p.ok ? NanoJSLLM.load(p) : p;
+      if (!m.ok) { $('exportLog').textContent = 'ロード失敗: ' + m.why; return; }
+      const q = 'Windowsで開いているポートを確認したい';
+      const ids = NanoJSLLM.formatChat(m, [{ role: 'user', content: q }]);
+      const lens = NanoJSLLM.logitLens(m, ids, { topK: 3 });
+      if (!lens.ok) { $('exportLog').textContent = 'Logit Lens 失敗: ' + lens.why; return; }
+      $('exportLog').textContent = 'Logit Lens (Q: ' + q + ')\n' + lens.layers.map((ly) =>
+        'Layer ' + ly.layer + ': ' + ly.top.map((t) => JSON.stringify(t.token) + ' (' + (t.prob * 100).toFixed(1) + '%)').join(', ')
+      ).join('\n');
+    });
+
+    $('expGgufBtn').addEventListener('click', () => {
+      const r = ed.exportGGUF();
+      if (!r.ok) { $('exportLog').textContent = '書き出し失敗: ' + r.why; return; }
+      $('exportLog').textContent = 'GGUF書き出し完了: ' + r.ms.toFixed(2) + ' ms (' + (r.bytes / (1024 * 1024)).toFixed(2) + ' MB / CRC32 0x' + r.crc32.toString(16).padStart(8, '0') + ')';
+      downloadBytes(r.u8, 'edited-' + currentLabel.replace(/\.(safetensors|gguf|ppuf)$/i, '') + '.gguf');
+    });
+    $('expStBtn').addEventListener('click', () => {
+      const r = ed.exportSafetensors();
+      if (!r.ok) { $('exportLog').textContent = '書き出し失敗: ' + r.why; return; }
+      $('exportLog').textContent = 'Safetensors書き出し完了: ' + r.ms.toFixed(2) + ' ms (' + (r.bytes / (1024 * 1024)).toFixed(2) + ' MB / CRC32 0x' + r.crc32.toString(16).padStart(8, '0') + ')';
+      downloadBytes(r.u8, 'edited-' + currentLabel.replace(/\.(safetensors|gguf|ppuf)$/i, '') + '.safetensors');
+    });
+    $('testInfBtn').addEventListener('click', () => {
+      const r = ed.exportGGUF();
+      if (!r.ok) { $('exportLog').textContent = '検証用ビルド失敗: ' + r.why; return; }
+      const p = NanoJSLLM.parse(r.u8), m = p.ok ? NanoJSLLM.load(p) : p;
+      if (!m.ok) { $('exportLog').textContent = 'ロード失敗: ' + m.why; return; }
+      const q = 'Windowsで開いているポートを確認したい';
+      const ids = NanoJSLLM.formatChat(m, [{ role: 'user', content: q }]);
+      const g = NanoJSLLM.gen(m, ids, { max: 32, temp: 0 });
+      g.run();
+      $('exportLog').textContent = '動作確認OK (' + g.ms.toFixed(1) + ' ms)\nQ: ' + q + '\nA: ' + m.tok.decode(g.out);
+    });
+  </script>
+  <template data-nj-wm="1">NJWM1|b32:PMRGC5LUNBXXE4ZCHJNSE23LHEZDQN3MN4RCYISQNBXWK3TJPBPUCUCUEJOSYITCOVUWYZC7NFSCEORCMRQTEM3GHEZGGOJUHBTDEMLFGZQTEN3FGU4WCZLBMQ2GKYRRMI4SELBCMNXW45DFNZ2F643IMEZDKNRCHIRDSMZYGEYTOZJWMUYDCMRYGY4GKZJVMJSDCMLBGM3GIYTDGFRDSMJRMJQWIYJTGY2TEZLEMVRDIYJRGVQWCYZZHFTGGYLBMM4DGMBWMIRCYITGNFWGKIR2EJSWI2LUN5ZC42DUNVWCELBCMZXXE3LBOQRDUITOMFXG62TTNRWG2LLQOJXXMZLOMFXGGZJNOYYSELBCOB2WE3DJMNPWWZLZEI5CEZJUMVRTEMZYMRQWGZBQMQ4DQNTEGVRTQZDCGFTDEMJZMZSDENBSGMYTCOLGGQ2GINLEGVRTKOJTMMYWGNJVGI4TQZBZHA2WEOBXMJRCELBCONUWO3TBOR2XEZJCHIRGGMZRGUYDQZLFGJQWEZJRMQ3TCNRUG5STINDDGZRDCOJTMU3GKZLDMJTDSZRQGA2DOZDCMUZTGZDGMRQTONJZME3DEZRXMM3DOYRXGUZWMNJUMYZDAYRQGNSWCYJZHE3TSNRQMFQTENBZGJRGEZTBMI3WGMLDHEZDGMBXHE4TKMZXMEYDEYLEGA3TEYZZGY3TGMRQHA2DIMBYEJ6Q|ENDNJWM1</template>
+  <!-- NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJkYTIzZjkyYzk0OGYyMWU2YTI3ZTU5YWVhZDRlYjFiOSIsImNvbnRlbnRfc2hhMjU2IjoiOTM4MTE3ZTZlMDEyODY4ZWU1YmQxMWEzNmRiYzFiOTExYmFkYTM2NTJlZGViNGExNWFhYzk5ZmNhYWM4MzA2YiIsImZpbGUiOiJlZGl0b3IuaHRtbCIsImZvcm1hdCI6Im5hbm9qc2xsbS1wcm92ZW5hbmNlLXYxIiwicHVibGljX2tleSI6ImU0ZWMyMzhkYWNkMGQ4ODZkNWM4ZGIxZjIxOWZkMjQyMzExOWY0NGQ1ZDVjNTkzYzFjNTUyOThkOTg1Yjg3YmIiLCJzaWduYXR1cmUiOiJjMzE1MDhlZTJhYmUxZDcxNjQ3ZTQ0YzZiMTkzZTZlZWNiZjlmMDA0N2RiZTMzZGZkYTc1OWE2MmY3YzY3Yjc1M2Y1NGYyMGIwM2VhYTk5Nzk2MGFhMjQ5MmJiZmFiN2MxYzkyMzA3OTk1MzdhMDJhZDA3MmM5NjczMjA4NDQwOCJ9|ENDNJWM1 -->
+</body>
+</html>

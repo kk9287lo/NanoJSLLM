@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="ja" data-nj-wm="NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJkYTIzZjkyYzk0OGYyMWU2YTI3ZTU5YWVhZDRlYjFiOSIsImNvbnRlbnRfc2hhMjU2IjoiZjUyZjRjYTIwZTQ5MWE5MDAxOWY1MjRlZTI5ZDNmNGE4Yzk2NzliNDQzYjhjZDIxYWQwOTkyNjM4ZGMyZjk3ZSIsImZpbGUiOiJtdWx0aS5odG1sIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiZTRlYzIzOGRhY2QwZDg4NmQ1YzhkYjFmMjE5ZmQyNDIzMTE5ZjQ0ZDVkNWM1OTNjMWM1NTI5OGQ5ODViODdiYiIsInNpZ25hdHVyZSI6IjFiMzg4NjRlZjk4Y2ZlZmYxZjg1ZGU5NGVkZjZhM2VjNmQ5ZGE3OGI5NmNhMjU0Njc1ZTVkZGIzOTcxZmEwZDA0MWY4YmRjMzk5ODIzZmQyZTg5Yjc0N2FkYjg0MmY5MTcyMzUwZGVmY2I3MDc4NmU4NmM1NTQzNzVhYzk0ZTBmIn0|ENDNJWM1">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="author" content="kk9287lo (Phoenix_APT)">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' https: blob:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self';">
+  <title data-i18n="multiTitle">NanoJSLLM マルチロード・仮想化</title>
+  <link rel="icon" type="image/png" href="./assets/favicon.png">
+  <link rel="apple-touch-icon" href="./assets/favicon.png">
+  <style>
+    :root {
+      --bg: #f6f4ef; --paper: #ffffff; --subtle: #f2efe8; --field: #ffffff;
+      --ink: #1a2230; --muted: #5d6574; --line: #e2dcd0; --line-strong: #c9c0b0;
+      --accent: #1c2b45; --accent-hover: #293e63; --gold: #b08d57;
+      --ok: #1d6b42; --warn: #9a5b13; --danger: #b8332a;
+      --radius: 12px; --radius-sm: 8px;
+      --shadow: 0 1px 2px rgba(28, 43, 69, 0.05), 0 4px 12px rgba(28, 43, 69, 0.03);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0 auto; max-width: 1020px; padding: 24px 18px 48px;
+      background: var(--bg); color: var(--ink);
+      font-family: "Inter", "BIZ UDPGothic", "Hiragino Kaku Gothic ProN", system-ui, -apple-system, sans-serif;
+      font-size: 13.5px; line-height: 1.55; -webkit-font-smoothing: antialiased;
+    }
+    header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding-bottom: 16px; border-bottom: 1px solid var(--line); margin-bottom: 20px; }
+    h1 { margin: 0; font-size: 1.3rem; font-weight: 700; letter-spacing: -0.01em; color: var(--accent); }
+    nav { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 0.85rem; }
+    nav a { color: var(--muted); text-decoration: none; padding: 5px 10px; border-radius: var(--radius-sm); transition: background 0.15s, color 0.15s; }
+    nav a:hover { background: var(--subtle); color: var(--accent); }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { color: var(--gold); text-decoration: underline; text-underline-offset: 3px; }
+    fieldset { background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 16px 18px; margin: 0 0 18px; }
+    legend { padding: 2px 10px; font-weight: 600; font-size: 0.82rem; color: var(--accent); background: var(--subtle); border: 1px solid var(--line); border-radius: 999px; letter-spacing: 0.01em; }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .ext-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 10px; margin-bottom: 10px; align-items: end; }
+    .ext-grid label { display: block; font-size: 0.78rem; font-weight: 500; color: var(--muted); margin-bottom: 4px; }
+    .ext-grid input, .ext-grid select { width: 100%; min-width: 0; }
+    .ext-actions { display: flex; gap: 8px; align-items: end; grid-column: 1 / -1; }
+    .ext-actions > div { flex: 1; min-width: 0; }
+    .meter { height: 10px; background: var(--subtle); border: 1px solid var(--line); border-radius: 999px; overflow: hidden; margin: 10px 0; }
+    .meter-fill { height: 100%; background: var(--accent); width: 0%; transition: width .2s; border-radius: 999px; }
+    input, select, textarea { background: var(--field); color: var(--ink); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 7px 10px; font-family: inherit; font-size: 0.84rem; transition: border-color 0.15s, box-shadow 0.15s; }
+    input:focus, select:focus, textarea:focus { outline: none; border-color: var(--gold); box-shadow: 0 0 0 3px rgba(176, 141, 87, 0.2); }
+    textarea { width: 100%; resize: vertical; }
+    button { background: var(--accent); color: #ffffff; border: 1px solid var(--accent); border-radius: var(--radius-sm); padding: 7px 13px; cursor: pointer; font-size: 0.82rem; font-weight: 500; font-family: inherit; transition: background 0.15s, border-color 0.15s; }
+    button:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+    button.sec { background: var(--paper); color: var(--ink); border-color: var(--line-strong); }
+    button.sec:hover:not(:disabled) { border-color: var(--accent); background: var(--subtle); color: var(--accent); }
+    button.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.8rem; margin-top: 10px; }
+    th, td { text-align: left; padding: 7px 9px; border-bottom: 1px solid var(--line); font-family: ui-monospace, Consolas, monospace; }
+    th { background: var(--subtle); font-weight: 600; color: var(--accent); }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-top: 12px; }
+    .res-box { background: #faf9f6; border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 12px; }
+    .res-head { font-weight: 600; font-size: 0.82rem; color: var(--accent); border-bottom: 1px solid var(--line); padding-bottom: 6px; margin-bottom: 8px; }
+    .res-body { white-space: pre-wrap; word-break: break-word; font-size: 0.85rem; }
+    .drop { border: 1.5px dashed var(--line-strong); border-radius: var(--radius-sm); background: var(--subtle); padding: 10px 12px; margin-top: 10px; font-size: 0.82rem; color: var(--muted); transition: border-color 0.15s, background 0.15s; }
+    .drop.over { border-style: solid; border-color: var(--gold); color: var(--ink); background: #efe9dc; }
+    .note { font-size: 0.8rem; color: var(--muted); }
+    footer { margin-top: 24px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 0.78rem; color: var(--muted); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+  </style>
+  <meta name="x-nanojsllm-provenance" content="NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJkYTIzZjkyYzk0OGYyMWU2YTI3ZTU5YWVhZDRlYjFiOSIsImNvbnRlbnRfc2hhMjU2IjoiZjUyZjRjYTIwZTQ5MWE5MDAxOWY1MjRlZTI5ZDNmNGE4Yzk2NzliNDQzYjhjZDIxYWQwOTkyNjM4ZGMyZjk3ZSIsImZpbGUiOiJtdWx0aS5odG1sIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiZTRlYzIzOGRhY2QwZDg4NmQ1YzhkYjFmMjE5ZmQyNDIzMTE5ZjQ0ZDVkNWM1OTNjMWM1NTI5OGQ5ODViODdiYiIsInNpZ25hdHVyZSI6IjFiMzg4NjRlZjk4Y2ZlZmYxZjg1ZGU5NGVkZjZhM2VjNmQ5ZGE3OGI5NmNhMjU0Njc1ZTVkZGIzOTcxZmEwZDA0MWY4YmRjMzk5ODIzZmQyZTg5Yjc0N2FkYjg0MmY5MTcyMzUwZGVmY2I3MDc4NmU4NmM1NTQzNzVhYzk0ZTBmIn0|ENDNJWM1">
+  <!-- NJWM1|hex:7b22617574686f7273223a5b226b6b393238376c6f222c2250686f656e69785f415054225d2c226275696c645f6964223a226461323366393263393438663231653661323765353961656164346562316239222c22636f6e74656e745f736861323536223a2266353266346361323065343931613930303139663532346565323964336634613863393637396234343362386364323161643039393236333864633266393765222c2266696c65223a226d756c74692e68746d6c222c22666f726d6174223a226e616e6f6a736c6c6d2d70726f76656e616e63652d7631222c227075626c69635f6b6579223a2265346563323338646163643064383836643563386462316632313966643234323331313966343464356435633539336331633535323938643938356238376262222c227369676e6174757265223a223162333838363465663938636665666631663835646539346564663661336563366439646137386239366361323534363735653564646233393731666130643034316638626463333939383233666432653839623734376164623834326639313732333530646566636237303738366538366335353433373561633934653066227d|ENDNJWM1 -->
+</head>
+<body>
+  <header>
+    <div>
+      <h1 style="display:inline-flex;align-items:center;gap:8px;"><img src="./assets/favicon.png" alt="NanoJSLLM" width="34" height="34" style="vertical-align:middle;object-fit:contain;"><span data-i18n="multiTitle">NanoJSLLM マルチロード・仮想化</span></h1>
+      <div class="note" data-i18n="multiSub">RAM / GPU 容量に応じた複数モデル同時読込・仮想ページング（LRU自動退避）・並列比較</div>
+    </div>
+    <nav>
+      <a href="./index.html" data-i18n="navChat">チャットへ戻る</a>
+      <a href="./editor.html" data-i18n="navEditor">モデル編集</a>
+      <a href="./embed.html" data-i18n="navEmbed">埋込版</a>
+      <select id="langSel" aria-label="Language" style="padding:3px 6px;"></select>
+    </nav>
+  </header>
+
+  <fieldset>
+    <legend data-i18n="secProfile">端末プロファイル &amp; メモリ予算</legend>
+    <div id="profText" class="note" data-i18n="hwMeasuring">環境を計測中...</div>
+    <div class="meter"><div id="meterFill" class="meter-fill"></div></div>
+    <div id="memText" class="note" data-i18n="lblMemUsed">使用中: 0 MB</div>
+  </fieldset>
+
+  <fieldset>
+    <legend data-i18n="secMount">仮想マウント &amp; マルチロード</legend>
+    <div class="row">
+      <input id="files" type="file" accept=".safetensors,.gguf,.ppuf" multiple style="display:none">
+      <button id="pickBtn" type="button" data-i18n="btnPickMulti">複数ファイルを追加</button>
+      <button class="sec" id="presetBothBtn" type="button" data-i18n="btnMountBoth">js-nano Q4_0 + Q8_0 を同時マウント</button>
+      <button class="danger" id="clearBtn" type="button" data-i18n="btnClearAll">すべて解放</button>
+    </div>
+    <div id="multiDrop" class="drop" data-i18n="dropMulti">複数の .gguf / .safetensors ファイルをここへまとめてドロップ</div>
+    <table>
+      <thead><tr><th data-i18n="thVId">仮想ID</th><th data-i18n="thState">状態</th><th data-i18n="thSize">サイズ目安</th><th data-i18n="thBackend">バックエンド</th><th data-i18n="thPageIn">ページイン回数</th><th data-i18n="thAction">操作</th></tr></thead>
+      <tbody id="slotBody"></tbody>
+    </table>
+  </fieldset>
+
+  <fieldset>
+    <legend data-i18n="secMesh">外部AI・LLM同士連携</legend>
+    <div class="ext-grid">
+      <div>
+        <label for="extKind" data-i18n="lblProvider">プロバイダ</label>
+        <select id="extKind">
+          <option value="openai" data-i18n="optOpenAI">OpenAI / 互換API</option>
+          <option value="ollama">Ollama (localhost)</option>
+          <option value="gemini">Google Gemini</option>
+          <option value="anthropic">Anthropic Claude</option>
+        </select>
+      </div>
+      <div>
+        <label for="extId" data-i18n="lblNodeId">ノードID</label>
+        <input id="extId" type="text" placeholder="例: ext-1" data-i18n-ph="phNodeId">
+      </div>
+      <div>
+        <label for="extModel" data-i18n="lblModelName">モデル名</label>
+        <input id="extModel" type="text" placeholder="例: gpt-4o-mini / llama3.2" data-i18n-ph="phModelName">
+      </div>
+      <div>
+        <label for="extUrl" data-i18n="lblEndpoint">エンドポイントURL</label>
+        <input id="extUrl" type="text" placeholder="省略時は各プロバイダの標準URL" data-i18n-ph="phEndpoint">
+      </div>
+      <div class="ext-actions">
+        <div>
+          <label for="extKey">API Key</label>
+          <input id="extKey" type="password" placeholder="ブラウザのメモリ内のみに保持" data-i18n-ph="phApiKey">
+        </div>
+        <button id="addExtBtn" class="sec" type="button" data-i18n="btnAddExt" style="white-space:nowrap;">外部AI追加</button>
+      </div>
+    </div>
+    <div id="extList" class="note" data-i18n="lblExtNodes">外部AIノード: 0 件</div>
+  </fieldset>
+
+  <fieldset>
+    <legend data-i18n="secCompare">一斉比較・リレー・AI討論 (Broadcast / Pipeline / Debate)</legend>
+    <textarea id="prompt" rows="2" data-i18n-val="defaultPrompt">Windowsで開いているポートを確認したい</textarea>
+    <div class="row" style="margin-top:8px;">
+      <label class="note"><span data-i18n="lblMax">最大トークン</span> <input id="maxTok" type="number" value="96" min="1" max="256" style="width:70px;"></label>
+      <label class="note"><span data-i18n="lblQuota">テナントクォータ</span> <input id="quota" type="number" value="2000" min="10" style="width:84px;"></label>
+      <button id="runAllBtn" type="button" disabled data-i18n="btnRunAll">一斉比較</button>
+      <button id="runPipeBtn" class="sec" type="button" disabled data-i18n="btnPipe">リレー実行</button>
+      <button id="runDebateBtn" class="sec" type="button" disabled data-i18n="btnDebate">AI討論</button>
+      <span id="runInfo" class="note"></span>
+    </div>
+    <div id="results" class="grid"></div>
+  </fieldset>
+
+  <fieldset>
+    <legend data-i18n="secCouncil">モデル会議・配置・まとめ役・ハルシネーション防止</legend>
+    <div class="row" style="margin-bottom:8px;">
+      <label class="note"><span data-i18n="lblLayout">配置レイアウト</span>
+        <select id="councilLayout">
+          <option value="roundtable" data-i18n="optRoundtable">円卓 (Roundtable: まとめ役中央)</option>
+          <option value="panel" data-i18n="optPanel">パネル (Panel: 横並び＋まとめ役)</option>
+          <option value="adversarial" data-i18n="optAdversarial">対論 (Adversarial: 賛否対峙)</option>
+          <option value="pyramid" data-i18n="optPyramid">階層検証 (Pyramid: 専門→検証→まとめ役)</option>
+        </select>
+      </label>
+      <label class="note"><span data-i18n="lblRounds">議論ラウンド</span> <input id="councilRounds" type="number" value="2" min="1" max="4" style="width:60px;"></label>
+      <button id="syncCouncilBtn" class="sec" type="button" data-i18n="btnSyncSeats">座席を同期</button>
+      <button id="runCouncilBtn" type="button" data-i18n="btnCouncil">会議議論を開始 (まとめ役＋検証)</button>
+      <span id="councilStatus" class="note"></span>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:10px;margin-bottom:10px;">
+      <div>
+        <div class="note" style="margin-bottom:4px;" data-i18n="lblSeatMap">座席配置マップ（役割: 提案 / 反論検証 / 事実確認 / 専門 / まとめ役）</div>
+        <div id="councilStage" style="position:relative;height:210px;border:1px solid var(--line);background:var(--field);overflow:hidden;"></div>
+      </div>
+      <div>
+        <div class="note" style="margin-bottom:4px;" data-i18n="lblRoleAssign">役割アサイン</div>
+        <div id="councilRoles" style="max-height:210px;overflow:auto;border:1px solid var(--line);background:var(--field);padding:6px;"></div>
+      </div>
+    </div>
+    <label class="note" for="councilCtx" data-i18n="lblCouncilCtx">根拠資料・参照コンテキスト（省略可：入力するとハルシネーション検出・根拠照合を厳格化）</label>
+    <textarea id="councilCtx" rows="2" placeholder="例: 会議コード: LIMA-72。開催日は2026年5月10日。" data-i18n-ph="phCouncilCtx"></textarea>
+    <div id="councilOutput" style="margin-top:10px;"></div>
+  </fieldset>
+
+  <footer>
+    <span>NanoJSLLM — kk9287lo (Phoenix_APT) (MPL-2.0) · <a href="https://ko-fi.com/phoenix_apt" target="_blank" rel="noopener noreferrer">Support on Ko-fi</a></span>
+    <span data-i18n="footLocal">ブラウザ内ローカル実行・外部送信なし</span>
+  </footer>
+
+  <script src="./i18n.js"></script>
+  <script src="./nanojsllm.js"></script>
+  <script>
+    if (window.NanoI18n) NanoI18n.mountSelect(document.getElementById('langSel'));
+
+    const vrt = NanoJSLLM.createVirtualRuntime({ autoEvict: true });
+    const mesh = NanoJSLLM.createMesh();
+    const extIds = [];
+    const $ = (id) => document.getElementById(id);
+    const fmtMB = (b) => (b / (1024 * 1024)).toFixed(1) + ' MB';
+
+    function renderCard(title, body) {
+      const box = document.createElement('div');
+      box.className = 'res-box';
+      const hd = document.createElement('div');
+      hd.className = 'res-head';
+      hd.textContent = title;
+      const bd = document.createElement('div');
+      bd.className = 'res-body';
+      bd.textContent = body;
+      box.appendChild(hd);
+      box.appendChild(bd);
+      $('results').appendChild(box);
+    }
+
+    async function syncMeshNodes() {
+      const ids = [];
+      for (const item of vrt.status().mounted) {
+        if (!vrt.loader.get(item.alias)) {
+          await vrt.exec('mesh-init', item.alias, { messages: [{ role: 'user', content: 'hi' }], max_tokens: 1, temperature: 0 });
+        }
+        const eng = vrt.loader.get(item.alias);
+        if (eng) { mesh.addNode(item.alias, eng, { local: true }); ids.push(item.alias); }
+      }
+      for (const eid of extIds) ids.push(eid);
+      return ids;
+    }
+
+    function refresh() {
+      const st = vrt.status();
+      const p = st.pool.profile;
+      $('profText').textContent = '環境: ' + p.env + ' / クラス: ' + p.tier + ' / 推奨量子化: ' + p.recommendedQuant + ' / 同時上限目安: ' + st.pool.maxModels + ' モデル' + (p.gpuName ? ' / GPU: ' + p.gpuName : '');
+      const pct = st.pool.budgetBytes > 0 ? Math.min(100, (st.pool.usedBytes / st.pool.budgetBytes) * 100) : 0;
+      $('meterFill').style.width = pct.toFixed(1) + '%';
+      $('memText').textContent = '常駐メモリ: ' + fmtMB(st.pool.usedBytes) + ' / 予算 ' + fmtMB(st.pool.budgetBytes) + ' (' + pct.toFixed(1) + '%) / 常駐 ' + st.pool.count + ' / マウント ' + st.mounted.length;
+
+      const byId = Object.create(null);
+      for (const m of st.pool.models) byId[m.id] = m;
+      const tb = $('slotBody');
+      tb.textContent = '';
+      for (const item of st.mounted) {
+        const tr = document.createElement('tr');
+        const info = byId[item.alias];
+        for (const v of [item.alias, item.resident ? '常駐 (RAM)' : '仮想 (未展開)', info ? fmtMB(info.bytes) : '-', info ? info.backend : '-', String(item.pages)]) {
+          const td = document.createElement('td');
+          td.textContent = v;
+          tr.appendChild(td);
+        }
+        const actTd = document.createElement('td');
+        const rm = document.createElement('button');
+        rm.className = 'sec';
+        rm.textContent = '解除';
+        rm.style.padding = '2px 7px';
+        rm.addEventListener('click', () => { vrt.unmount(item.alias); refresh(); });
+        actTd.appendChild(rm);
+        tr.appendChild(actTd);
+        tb.appendChild(tr);
+      }
+      const totalNodes = st.mounted.length + extIds.length;
+      $('runAllBtn').disabled = st.mounted.length === 0 && extIds.length === 0;
+      $('runPipeBtn').disabled = totalNodes < 2;
+      $('runDebateBtn').disabled = totalNodes < 2;
+      $('extList').textContent = '外部AIノード: ' + extIds.length + ' 件' + (extIds.length ? ' (' + extIds.join(', ') + ')' : '');
+    }
+
+    $('addExtBtn').addEventListener('click', () => {
+      const kind = $('extKind').value;
+      const id = $('extId').value.trim() || (kind + '-' + (extIds.length + 1));
+      const model = $('extModel').value.trim();
+      const endpoint = $('extUrl').value.trim();
+      const apiKey = $('extKey').value.trim();
+      const prov = NanoJSLLM.createExternalProvider({ kind: kind, model: model || undefined, endpoint: endpoint || undefined, apiKey: apiKey });
+      mesh.addNode(id, prov, { local: false });
+      if (!extIds.includes(id)) extIds.push(id);
+      $('extId').value = '';
+      $('extKey').value = '';
+      refresh();
+    });
+
+    $('runPipeBtn').addEventListener('click', async () => {
+      $('runPipeBtn').disabled = true; $('runInfo').textContent = 'リレー実行中...'; $('results').textContent = '';
+      const ids = await syncMeshNodes();
+      const r = await mesh.pipeline(ids, $('prompt').value, { max_tokens: Number($('maxTok').value) || 40, temperature: 0 });
+      for (const s of r.steps) renderCard('Step -> ' + s.id + ' (' + s.ms.toFixed(1) + ' ms)', s.ok ? s.content : ('エラー: ' + s.why));
+      $('runInfo').textContent = r.ok ? 'リレー完了' : ('中断: ' + r.failedAt);
+      refresh();
+    });
+
+    $('runDebateBtn').addEventListener('click', async () => {
+      $('runDebateBtn').disabled = true; $('runInfo').textContent = 'AI討論中...'; $('results').textContent = '';
+      const ids = await syncMeshNodes();
+      if (ids.length >= 2) {
+        const r = await mesh.debate(ids[0], ids[1], $('prompt').value, { rounds: 2, max_tokens: Number($('maxTok').value) || 40, temperature: 0 });
+        for (const t of r.transcript) renderCard('R' + t.round + ' [' + t.id + '] (' + t.ms.toFixed(1) + ' ms)', t.ok ? t.content : ('エラー: ' + t.why));
+      }
+      $('runInfo').textContent = '討論完了';
+      refresh();
+    });
+
+    NanoJSLLM.probe().then(refresh).catch(refresh);
+
+    async function mountFileList(fileList) {
+      for (const f of Array.from(fileList || [])) {
+        const parsed = await NanoJSLLM.parseStream(f, { maxBytes: f.size + 1024 });
+        if (parsed.ok) vrt.mount(f.name, parsed);
+      }
+      refresh();
+    }
+
+    $('pickBtn').addEventListener('click', () => $('files').click());
+    $('files').addEventListener('change', async () => { const fl = $('files').files; await mountFileList(fl); $('files').value = ''; });
+    window.addEventListener('dragover', (e) => { e.preventDefault(); $('multiDrop').classList.add('over'); });
+    window.addEventListener('dragleave', () => { $('multiDrop').classList.remove('over'); });
+    window.addEventListener('drop', async (e) => { e.preventDefault(); $('multiDrop').classList.remove('over'); await mountFileList(e.dataTransfer && e.dataTransfer.files); });
+    $('prompt').addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !$('runAllBtn').disabled) { e.preventDefault(); $('runAllBtn').click(); }
+    });
+
+    $('presetBothBtn').addEventListener('click', () => {
+      vrt.mount('js-nano-q4', './model/js-nano.q4_0.gguf');
+      vrt.mount('js-nano-q8', './model/js-nano.q8_0.gguf');
+      refresh();
+    });
+    $('clearBtn').addEventListener('click', () => {
+      for (const m of vrt.status().mounted) vrt.unmount(m.alias);
+      $('results').textContent = '';
+      refresh();
+    });
+
+    $('runAllBtn').addEventListener('click', async () => {
+      const st = vrt.status();
+      if (!st.mounted.length) return;
+      $('runAllBtn').disabled = true;
+      $('runInfo').textContent = '実行中...';
+      $('results').textContent = '';
+      const q = $('prompt').value;
+      const maxTok = Number($('maxTok').value) || 40;
+      const quota = Number($('quota').value) || 2000;
+      vrt.createTenant('user-vm', { quotaTokens: quota, maxTokensPerCall: maxTok });
+
+      for (const item of st.mounted) {
+        const t0 = performance.now();
+        const r = await vrt.exec('user-vm', item.alias, { messages: [{ role: 'user', content: q }], max_tokens: maxTok, temperature: 0, seed: 1 });
+        const ms = performance.now() - t0;
+        const box = document.createElement('div');
+        box.className = 'res-box';
+        const hd = document.createElement('div');
+        hd.className = 'res-head';
+        hd.textContent = item.alias + (r.ok ? (' (' + ms.toFixed(1) + ' ms' + (r.pagedIn ? ' / ページイン' : '') + ')') : (' (エラー: ' + r.why + ')'));
+        const bd = document.createElement('div');
+        bd.className = 'res-body';
+        bd.textContent = r.ok ? r.response.choices[0].message.content : r.why;
+        box.appendChild(hd);
+        box.appendChild(bd);
+        $('results').appendChild(box);
+        refresh();
+      }
+      $('runInfo').textContent = '完了';
+      $('runAllBtn').disabled = false;
+    });
+
+    /* モデル会議・配置・まとめ役・ハルシネーション防止 UI */
+    const council = NanoJSLLM.createModelCouncil({ layout: 'roundtable' });
+    const roleMap = Object.create(null);
+    const defaultRoles = ['proposer', 'critic', 'fact_checker', 'moderator', 'specialist'];
+    const roleLabels = { proposer: '提案役', critic: '反論・検証', fact_checker: '事実確認', specialist: '専門視点', moderator: 'まとめ役(議長)' };
+
+    function renderCouncilSeats() {
+      const stage = $('councilStage'), rolesEl = $('councilRoles');
+      stage.textContent = ''; rolesEl.textContent = '';
+      const seats = council.listSeats();
+      if (!seats.length) {
+        const empty = document.createElement('div');
+        empty.className = 'note'; empty.style.padding = '12px';
+        empty.textContent = '上でモデルをマウント（または外部AIを追加）し「座席を同期」を押してください。';
+        stage.appendChild(empty);
+        return;
+      }
+      for (const s of seats) {
+        const pin = document.createElement('div');
+        pin.style.cssText = 'position:absolute;transform:translate(-50%,-50%);padding:4px 8px;border:1px solid var(--ink);font-size:0.75rem;font-family:ui-monospace,Consolas,monospace;white-space:nowrap;background:' + (s.role === 'moderator' ? 'var(--ink);color:var(--paper);font-weight:700;' : 'var(--paper);color:var(--ink);');
+        pin.style.left = (s.position.x * 100).toFixed(1) + '%';
+        pin.style.top = (s.position.y * 100).toFixed(1) + '%';
+        pin.textContent = s.name + ' [' + (roleLabels[s.role] || s.role) + ']';
+        stage.appendChild(pin);
+
+        const row = document.createElement('div');
+        row.className = 'row'; row.style.marginBottom = '6px'; row.style.justifyContent = 'space-between';
+        const lbl = document.createElement('span');
+        lbl.style.fontFamily = 'ui-monospace,Consolas,monospace'; lbl.style.fontSize = '0.8rem';
+        lbl.textContent = s.name;
+        const sel = document.createElement('select');
+        for (const rk of Object.keys(roleLabels)) {
+          const op = document.createElement('option'); op.value = rk; op.textContent = roleLabels[rk];
+          if (rk === s.role) op.selected = true;
+          sel.appendChild(op);
+        }
+        sel.addEventListener('change', () => {
+          roleMap[s.id] = sel.value;
+          const eng = vrt.loader.get(s.id) || (mesh.nodes && mesh.nodes().find((x) => x.id === s.id)?.engine);
+          if (eng) { council.addSeat({ id: s.id, name: s.name, engine: eng, role: sel.value }); council.setLayout($('councilLayout').value); renderCouncilSeats(); }
+        });
+        row.appendChild(lbl); row.appendChild(sel);
+        rolesEl.appendChild(row);
+      }
+    }
+
+    async function syncCouncilSeats() {
+      const ids = await syncMeshNodes();
+      for (const old of council.listSeats()) council.removeSeat(old.id);
+      ids.forEach((id, idx) => {
+        const eng = vrt.loader.get(id) || (mesh.getNode ? mesh.getNode(id) : null);
+        if (!eng) return;
+        const role = roleMap[id] || (idx === ids.length - 1 && ids.length >= 2 ? 'moderator' : defaultRoles[idx % defaultRoles.length]);
+        roleMap[id] = role;
+        council.addSeat({ id: id, name: id, engine: eng, role: role });
+      });
+      council.setLayout($('councilLayout').value);
+      renderCouncilSeats();
+      $('councilStatus').textContent = '配置済み: ' + council.listSeats().length + ' 席';
+    }
+
+    $('syncCouncilBtn').addEventListener('click', syncCouncilSeats);
+    $('councilLayout').addEventListener('change', () => { council.setLayout($('councilLayout').value); renderCouncilSeats(); });
+    $('runCouncilBtn').addEventListener('click', async () => {
+      if (!council.listSeats().length) await syncCouncilSeats();
+      if (!council.listSeats().length) { $('councilStatus').textContent = '先にモデルをマウントしてください'; return; }
+      $('runCouncilBtn').disabled = true;
+      $('councilOutput').textContent = '';
+      $('councilStatus').textContent = '会議議論を実行中...';
+      try {
+        const res = await council.discuss($('prompt').value, {
+          rounds: Number($('councilRounds').value) || 2,
+          context: $('councilCtx').value.trim(),
+          maxTokens: Number($('maxTok').value) || 96,
+          onPhase: (p) => { $('councilStatus').textContent = p.phase === 'round' ? ('ラウンド ' + p.round + '/' + p.totalRounds + ' 議論中...') : (p.phase === 'verify' ? 'ハルシネーション検証中...' : 'まとめ役が統合回答を作成中...'); }
+        });
+        const out = $('councilOutput');
+        const v = res.verification;
+        const badge = document.createElement('div');
+        badge.className = 'res-box'; badge.style.marginBottom = '10px';
+        badge.style.borderLeft = '4px solid ' + (v.consensusLevel === 'high' ? 'var(--ok)' : v.consensusLevel === 'medium' ? 'var(--warn)' : 'var(--danger)');
+        const bH = document.createElement('div'); bH.className = 'res-head';
+        bH.textContent = 'まとめ役 最適統合回答 | 信頼度: ' + Math.round(v.confidence * 100) + '% | ハルシネーションリスク: ' + Math.round(v.hallucinationRisk * 100) + '% (' + v.consensusLevel.toUpperCase() + ') | ' + res.ms + ' ms';
+        const bB = document.createElement('div'); bB.className = 'res-body'; bB.textContent = res.synthesis;
+        badge.appendChild(bH); badge.appendChild(bB);
+        if (v.agreedFacts.length || v.disputedPoints.length || v.ungroundedFlags.length) {
+          const det = document.createElement('div'); det.className = 'note'; det.style.marginTop = '8px';
+          det.textContent = '合意事実: ' + v.agreedFacts.length + '件 / 争点・矛盾: ' + v.disputedPoints.length + '件 / 未検証フラグ: ' + v.ungroundedFlags.length + '件';
+          badge.appendChild(det);
+        }
+        out.appendChild(badge);
+        const grid = document.createElement('div'); grid.className = 'grid';
+        for (const t of res.transcript) {
+          const c = document.createElement('div'); c.className = 'res-box';
+          const h = document.createElement('div'); h.className = 'res-head';
+          h.textContent = 'R' + t.round + ' | ' + t.name + ' [' + (roleLabels[t.role] || t.role) + ']';
+          const b = document.createElement('div'); b.className = 'res-body'; b.textContent = t.text;
+          c.appendChild(h); c.appendChild(b); grid.appendChild(c);
+        }
+        out.appendChild(grid);
+        $('councilStatus').textContent = '会議完了 (' + res.ms + ' ms)';
+      } finally {
+        $('runCouncilBtn').disabled = false;
+      }
+    });
+    renderCouncilSeats();
+  </script>
+  <template data-nj-wm="1">NJWM1|b32:PMRGC5LUNBXXE4ZCHJNSE23LHEZDQN3MN4RCYISQNBXWK3TJPBPUCUCUEJOSYITCOVUWYZC7NFSCEORCMRQTEM3GHEZGGOJUHBTDEMLFGZQTEN3FGU4WCZLBMQ2GKYRRMI4SELBCMNXW45DFNZ2F643IMEZDKNRCHIRGMNJSMY2GGYJSGBSTIOJRME4TAMBRHFTDKMRUMVSTEOLEGNTDIYJYMM4TMNZZMI2DIM3CHBRWIMRRMFSDAOJZGI3DGODEMMZGMOJXMURCYITGNFWGKIR2EJWXK3DUNEXGQ5DNNQRCYITGN5ZG2YLUEI5CE3TBNZXWU43MNRWS24DSN53GK3TBNZRWKLLWGERCYITQOVRGY2LDL5VWK6JCHIRGKNDFMMZDGODEMFRWIMDEHA4DMZBVMM4GIYRRMYZDCOLGMQZDIMRTGEYTSZRUGRSDKZBVMM2TSM3DGFRTKNJSHE4GIOJYGVRDQN3CMIRCYITTNFTW4YLUOVZGKIR2EIYWEMZYHA3DIZLGHE4GGZTFMZTDCZRYGVSGKOJUMVSGMNTBGNSWGNTEHFSGCNZYMI4TMY3BGI2TINRXGVSTKZDEMIZTSNZRMZQTAZBQGQYWMODCMRRTGOJZHAZDGZTEGJSTQOLCG42DOYLEMI4DIMTGHEYTOMRTGUYGIZLGMNRDOMBXHA3GKOBWMM2TKNBTG42WCYZZGRSTAZRCPU|ENDNJWM1</template>
+  <!-- NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJkYTIzZjkyYzk0OGYyMWU2YTI3ZTU5YWVhZDRlYjFiOSIsImNvbnRlbnRfc2hhMjU2IjoiZjUyZjRjYTIwZTQ5MWE5MDAxOWY1MjRlZTI5ZDNmNGE4Yzk2NzliNDQzYjhjZDIxYWQwOTkyNjM4ZGMyZjk3ZSIsImZpbGUiOiJtdWx0aS5odG1sIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiZTRlYzIzOGRhY2QwZDg4NmQ1YzhkYjFmMjE5ZmQyNDIzMTE5ZjQ0ZDVkNWM1OTNjMWM1NTI5OGQ5ODViODdiYiIsInNpZ25hdHVyZSI6IjFiMzg4NjRlZjk4Y2ZlZmYxZjg1ZGU5NGVkZjZhM2VjNmQ5ZGE3OGI5NmNhMjU0Njc1ZTVkZGIzOTcxZmEwZDA0MWY4YmRjMzk5ODIzZmQyZTg5Yjc0N2FkYjg0MmY5MTcyMzUwZGVmY2I3MDc4NmU4NmM1NTQzNzVhYzk0ZTBmIn0|ENDNJWM1 -->
+</body>
+</html>

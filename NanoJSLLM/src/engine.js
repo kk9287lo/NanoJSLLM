@@ -1,0 +1,3971 @@
+
+  /* =========================================================
+   * C4 推論(素の JS・Float64 で 足し合わせ・WebGPU/WASM/BigInt なし)
+   *   形: 前の RMS → 注意(RoPE・頭 h・KV の 控え)→ 足す → RMS → SwiGLU → 足す … → RMS → 埋め込みの 重みで 語の 点(tied)
+   *   重みの 持ち方: 2 次は QMat(int8 の q と 32 個ごとの 倍率 s)か FMat(f32)。I8+.scale・Q8_0・Q4_0 は QMat・F32/F16/BF16 は FMat
+   * ========================================================= */
+  const SPECIALS = ['PAD', 'BOS', 'EOS', 'U', 'A', 'CODE', 'ECODE', 'REF', 'EREF', 'PLAN', 'EPLAN', 'SEP', 'BLOCK', 'EBLOCK', 'CTX', 'ECTX'];
+  /* ---- 字の 切り方(_scratch/coldcode/train/bpe.py と 1 字も 違わない)---- */
+  const ccls = (o) => {
+    if (o === 10) return 'N';
+    if (o === 32 || o === 9 || o === 13 || o === 12 || o === 11) return 'S';
+    if (o >= 48 && o <= 57) return 'D';
+    if ((o >= 65 && o <= 90) || (o >= 97 && o <= 122) || (o >= 0xc0 && o <= 0x24f && o !== 0xd7 && o !== 0xf7) || (o >= 0x1e00 && o <= 0x1eff)) return 'L';
+    if ((o >= 0xac00 && o <= 0xd7a3) || (o >= 0x1100 && o <= 0x11ff) || (o >= 0x3130 && o <= 0x318f)) return 'H';
+    if ((o >= 0x3040 && o <= 0x30ff) || (o >= 0x31f0 && o <= 0x31ff) || (o >= 0xff66 && o <= 0xff9f)) return 'K';
+    if ((o >= 0x4e00 && o <= 0x9fff) || (o >= 0x3400 && o <= 0x4dbf) || (o >= 0xf900 && o <= 0xfaff)) return 'C';
+    return 'P';
+  };
+  const RUNC = { L: 1, H: 1, K: 1, C: 1 };
+  const pretok = (s) => {
+    const cs = Array.from(s), n = cs.length, k = new Array(n), out = [];
+    for (let i = 0; i < n; i++) k[i] = ccls(cs[i].codePointAt(0));
+    let i = 0;
+    while (i < n) {
+      const c = k[i];
+      if (c === 'S') {
+        let j = i; while (j < n && k[j] === 'S') j++;
+        if (j < n && k[j] !== 'N') {
+          if (j - i > 1) out.push(cs.slice(i, j - 1).join(''));
+          const c2 = k[j]; let e = j + 1;
+          if (RUNC[c2]) while (e < n && k[e] === c2) e++;
+          out.push(cs.slice(j - 1, e).join('')); i = e;
+        } else { out.push(cs.slice(i, j).join('')); i = j; }
+        continue;
+      }
+      let e = i + 1;
+      if (RUNC[c]) while (e < n && k[e] === c) e++;
+      out.push(cs.slice(i, e).join('')); i = e;
+    }
+    return out;
+  };
+  const u8of = (s) => {   /* 字 → UTF-8(TextEncoder が 無い 端末でも) */
+    const o = [];
+    for (const ch of s) {
+      const c = ch.codePointAt(0);
+      if (c < 0x80) o.push(c);
+      else if (c < 0x800) o.push(0xc0 | (c >> 6), 0x80 | (c & 63));
+      else if (c < 0x10000) o.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
+      else o.push(0xf0 | (c >> 18), 0x80 | ((c >> 12) & 63), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
+    }
+    return o;
+  };
+  const utf8Soft = (u8) => {   /* 字に 戻す(壊れた 所は U+FFFD・途中で 切れた 字は 残す=続きを 待つ) */
+    let s = '', i = 0; const n = u8.length;
+    while (i < n) {
+      const c = u8[i];
+      if (c < 0x80) { s += String.fromCharCode(c); i++; continue; }
+      const m = c >= 0xf0 && c < 0xf8 ? 3 : c >= 0xe0 ? 2 : c >= 0xc2 ? 1 : -1;
+      if (m < 0) { s += '�'; i++; continue; }
+      if (i + m > n - 1) return { s: s, rest: u8.slice(i) };
+      let cp = c & (0x3f >> m), okk = true;
+      for (let t = 1; t <= m; t++) { const d = u8[i + t]; if (d === undefined) return { s: s, rest: u8.slice(i) }; if ((d & 0xc0) !== 0x80) { okk = false; break; } cp = (cp << 6) | (d & 63); }
+      if (!okk || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) { s += '�'; i++; continue; }
+      s += String.fromCodePoint(cp); i += m + 1;
+    }
+    return { s: s, rest: [] };
+  };
+  const mkTok = (merges, nb) => {
+    nb = nb || 16;
+    const rank = new Map(), bytes = [];
+    for (let i = 0; i < nb; i++) bytes.push(null);
+    for (let b = 0; b < 256; b++) bytes.push([b]);
+    for (let i = 0; i < merges.length; i++) { const a = merges[i][0], b = merges[i][1]; rank.set(a * 65536 + b, i); bytes.push((bytes[a] || []).concat(bytes[b] || [])); }
+    const cache = new Map();
+    const word = (w) => {
+      const hit = cache.get(w); if (hit) return hit;
+      const raw = u8of(w);
+      let len = raw.length;
+      const ids = new Array(len);
+      for (let i = 0; i < len; i++) ids[i] = nb + raw[i];
+      while (len > 1) {
+        let br = 1 << 30, ba = -1, bb = -1;
+        for (let i = 0; i + 1 < len; i++) {
+          const r = rank.get(ids[i] * 65536 + ids[i + 1]);
+          if (r !== undefined && r < br) { br = r; ba = ids[i]; bb = ids[i + 1]; }
+        }
+        if (ba < 0) break;
+        const nid = nb + 256 + br;
+        let wi = 0;
+        for (let i = 0; i < len;) {
+          if (i + 1 < len && ids[i] === ba && ids[i + 1] === bb) { ids[wi++] = nid; i += 2; }
+          else { ids[wi++] = ids[i]; i++; }
+        }
+        len = wi;
+      }
+      ids.length = len;
+      if (cache.size < 50000) cache.set(w, ids);
+      return ids;
+    };
+    const encode = (s) => { const o = []; for (const w of pretok(s)) { const a = word(w); for (let i = 0; i < a.length; i++) o.push(a[i]); } return o; };
+    const sp = {}; SPECIALS.forEach((n, i) => { sp[n] = i; });
+    /* 戻す: 印は 名前で・字は バイトを まとめて */
+    const decode = (ids) => { const b = []; for (const id of ids) { const x = bytes[id]; if (x) for (let i = 0; i < x.length; i++) b.push(x[i]); } return utf8Soft(b).s; };
+    return { nb: nb, n: bytes.length, rank: rank, bytes: bytes, encode: encode, decode: decode, sp: sp, pretok: pretok };
+  };
+
+  /* ---- 標準 GGUF トークナイザー (tokenizer.ggml.tokens + merges) ---- */
+  let GPT2_U2B = null, GPT2_B2U = null;
+  const initGpt2Map = () => {
+    if (GPT2_U2B) return;
+    GPT2_U2B = new Map(); GPT2_B2U = new Array(256);
+    const bs = [];
+    for (let b = 33; b <= 126; b++) bs.push(b);
+    for (let b = 161; b <= 172; b++) bs.push(b);
+    for (let b = 174; b <= 255; b++) bs.push(b);
+    const cs = bs.slice();
+    let n = 0;
+    for (let b = 0; b < 256; b++) { if (bs.indexOf(b) < 0) { bs.push(b); cs.push(256 + n); n++; } }
+    for (let i = 0; i < 256; i++) { const ch = String.fromCodePoint(cs[i]); GPT2_B2U[bs[i]] = ch; GPT2_U2B.set(ch, bs[i]); }
+  };
+  const mkGgufTok = (tokens, strMerges, md) => {
+    initGpt2Map();
+    const tokToId = new Map();
+    for (let i = 0; i < tokens.length; i++) tokToId.set(tokens[i], i);
+    const rank = new Map();
+    if (Array.isArray(strMerges)) {
+      for (let i = 0; i < strMerges.length; i++) {
+        if (typeof strMerges[i] === 'string') rank.set(strMerges[i], i);
+      }
+    }
+    const bos = numMeta(md['tokenizer.ggml.bos_token_id'], 1);
+    const eos = numMeta(md['tokenizer.ggml.eos_token_id'], 2);
+    const sp = { BOS: bos, EOS: eos };
+    if (tokToId.has('<|im_start|>')) sp.IM_START = tokToId.get('<|im_start|>');
+    if (tokToId.has('<|im_end|>')) sp.IM_END = tokToId.get('<|im_end|>');
+    if (tokToId.has('<|turn>')) sp.TURN_START = tokToId.get('<|turn>');
+    if (tokToId.has('<turn|>')) { sp.TURN_END = tokToId.get('<turn|>'); sp.EOS = sp.TURN_END; }
+    if (tokToId.has('<|channel>')) sp.CH_START = tokToId.get('<|channel>');
+    if (tokToId.has('<channel|>')) sp.CH_END = tokToId.get('<channel|>');
+    if (tokToId.has('<start_of_turn>')) sp.G_TURN_START = tokToId.get('<start_of_turn>');
+    if (tokToId.has('<end_of_turn>')) { sp.G_TURN_END = tokToId.get('<end_of_turn>'); sp.EOS = sp.G_TURN_END; }
+    if (tokToId.has('<|start_of_role|>')) sp.ROLE_START = tokToId.get('<|start_of_role|>');
+    if (tokToId.has('<|end_of_role|>')) sp.ROLE_END = tokToId.get('<|end_of_role|>');
+    if (tokToId.has('<|end_of_text|>')) { sp.EOT = tokToId.get('<|end_of_text|>'); sp.EOS = sp.EOT; }
+    if (tokToId.has('<|begin_of_text|>')) sp.BOT = tokToId.get('<|begin_of_text|>');
+    if (tokToId.has('<|start_header_id|>')) sp.HDR_START = tokToId.get('<|start_header_id|>');
+    if (tokToId.has('<|end_header_id|>')) sp.HDR_END = tokToId.get('<|end_header_id|>');
+    if (tokToId.has('<|endoftext|>')) sp.EOS = tokToId.get('<|endoftext|>');
+    if (tokToId.has('<|eot_id|>')) { sp.EOT_ID = tokToId.get('<|eot_id|>'); sp.EOS = sp.EOT_ID; }
+    const ttypes = md['tokenizer.ggml.token_type'];
+    const scores = md['tokenizer.ggml.scores'];
+    const isGemma4Tok = md['tokenizer.ggml.model'] === 'gemma4';
+    const isSpm = md['tokenizer.ggml.model'] === 'llama' || isGemma4Tok || (!Array.isArray(strMerges) && (Array.isArray(scores) || ArrayBuffer.isView(scores)));
+    const addSpacePrefix = md['tokenizer.ggml.add_space_prefix'] !== false;
+    const wCache = new Map();
+    /* O(N log N) BPE merge engine (doubly-linked list + binary min-heap) — replaces O(N^2) splice loop */
+    const bpeMergeFast = (syms, pairScore) => {
+      const n = syms.length;
+      if (n < 2) return syms;
+      const prev = new Int32Array(n), next = new Int32Array(n), ver = new Int32Array(n);
+      const alive = new Uint8Array(n);
+      for (let i = 0; i < n; i++) { prev[i] = i - 1; next[i] = i + 1 < n ? i + 1 : -1; alive[i] = 1; }
+      const hPri = [], hL = [], hR = [], hVL = [], hVR = [];
+      const hPush = (pri, l, r) => {
+        let idx = hPri.length;
+        hPri.push(pri); hL.push(l); hR.push(r); hVL.push(ver[l]); hVR.push(ver[r]);
+        while (idx > 0) {
+          const p = (idx - 1) >> 1;
+          if (hPri[p] < pri || (hPri[p] === pri && hL[p] <= l)) break;
+          hPri[idx] = hPri[p]; hL[idx] = hL[p]; hR[idx] = hR[p]; hVL[idx] = hVL[p]; hVR[idx] = hVR[p];
+          idx = p;
+        }
+        hPri[idx] = pri; hL[idx] = l; hR[idx] = r; hVL[idx] = ver[l]; hVR[idx] = ver[r];
+      };
+      const hPop = () => {
+        const l = hL[0], r = hR[0], vl = hVL[0], vr = hVR[0];
+        const last = hPri.length - 1;
+        const pri = hPri.pop(), ll = hL.pop(), lr = hR.pop(), lvl = hVL.pop(), lvr = hVR.pop();
+        if (last > 0) {
+          let idx = 0;
+          while (true) {
+            const c1 = (idx << 1) + 1, c2 = c1 + 1;
+            if (c1 >= last) break;
+            let best = c1;
+            if (c2 < last && (hPri[c2] < hPri[c1] || (hPri[c2] === hPri[c1] && hL[c2] < hL[c1]))) best = c2;
+            if (pri < hPri[best] || (pri === hPri[best] && ll <= hL[best])) break;
+            hPri[idx] = hPri[best]; hL[idx] = hL[best]; hR[idx] = hR[best]; hVL[idx] = hVL[best]; hVR[idx] = hVR[best];
+            idx = best;
+          }
+          hPri[idx] = pri; hL[idx] = ll; hR[idx] = lr; hVL[idx] = lvl; hVR[idx] = lvr;
+        }
+        return [l, r, vl, vr];
+      };
+      for (let i = 0; i < n - 1; i++) {
+        const pri = pairScore(syms[i], syms[i + 1]);
+        if (pri < Infinity) hPush(pri, i, i + 1);
+      }
+      while (hPri.length > 0) {
+        const [l, r, vl, vr] = hPop();
+        if (!alive[l] || !alive[r] || ver[l] !== vl || ver[r] !== vr || next[l] !== r) continue;
+        syms[l] = syms[l] + syms[r];
+        ver[l]++;
+        alive[r] = 0;
+        const nr = next[r];
+        next[l] = nr;
+        if (nr >= 0) prev[nr] = l;
+        const pl = prev[l];
+        if (pl >= 0) { const pri = pairScore(syms[pl], syms[l]); if (pri < Infinity) hPush(pri, pl, l); }
+        if (nr >= 0) { const pri = pairScore(syms[l], syms[nr]); if (pri < Infinity) hPush(pri, l, nr); }
+      }
+      const out = [];
+      for (let i = 0; i >= 0 && i < n; i = next[i]) if (alive[i]) out.push(syms[i]);
+      return out;
+    };
+    const scoreRank = (a, b) => { const r = rank.get(a + ' ' + b); return r !== undefined ? r : Infinity; };
+    const scoreSpm = (a, b) => {
+      const mid = tokToId.get(a + b);
+      if (mid === undefined) return Infinity;
+      const sc = (scores && scores[mid] !== undefined) ? Number(scores[mid]) : -mid;
+      return -sc; /* min-heap minimizes -score == maximizes score */
+    };
+    const encodeSpm = (s) => {
+      let text = String(s || '');
+      if (!text) return [];
+      if (addSpacePrefix && !text.startsWith('\u2581')) text = '\u2581' + text;
+      text = text.replace(/ /g, '\u2581');
+      let syms = [];
+      for (const ch of text) {
+        if (tokToId.has(ch)) syms.push(ch);
+        else {
+          for (const b of u8of(ch)) {
+            const hx = '<0x' + b.toString(16).toUpperCase().padStart(2, '0') + '>';
+            if (tokToId.has(hx)) syms.push(hx);
+          }
+        }
+      }
+      syms = bpeMergeFast(syms, rank.size > 0 ? scoreRank : scoreSpm);
+      const ids = [];
+      for (const sym of syms) { const id = tokToId.get(sym); if (id !== undefined) ids.push(id); }
+      return ids;
+    };
+    const encode = (s) => {
+      if (isSpm) return encodeSpm(s);
+      const out = [];
+      for (const piece of pretok(String(s || ''))) {
+        const hit = wCache.get(piece);
+        if (hit) { for (let i = 0; i < hit.length; i++) out.push(hit[i]); continue; }
+        const bs = u8of(piece);
+        let syms = new Array(bs.length);
+        for (let i = 0; i < bs.length; i++) syms[i] = GPT2_B2U[bs[i]];
+        syms = bpeMergeFast(syms, scoreRank);
+        const ids = [];
+        for (const sym of syms) {
+          const id = tokToId.get(sym);
+          if (id !== undefined) ids.push(id);
+          else {
+            for (const b of u8of(sym)) {
+              const hx = '<0x' + b.toString(16).toUpperCase().padStart(2, '0') + '>';
+              if (tokToId.has(hx)) ids.push(tokToId.get(hx));
+            }
+          }
+        }
+        if (wCache.size < 4096) wCache.set(piece, ids);
+        for (let i = 0; i < ids.length; i++) out.push(ids[i]);
+      }
+      return out;
+    };
+    const decode = (ids) => {
+      const bs = [];
+      for (const id of ids) {
+        if (id < 0 || id >= tokens.length) continue;
+        if (ttypes && (ttypes[id] === 3 || ttypes[id] === 4)) continue;
+        const t = tokens[id];
+        if (!t || (t.startsWith('<|') && t.endsWith('|>')) || t === '<s>' || t === '</s>') continue;
+        if (isSpm) {
+          if (t.length === 6 && t.startsWith('<0x') && t.endsWith('>')) {
+            const bv = parseInt(t.slice(3, 5), 16);
+            if (!isNaN(bv)) { bs.push(bv); continue; }
+          }
+          const str = t.replace(/\u2581/g, ' ');
+          for (const u of u8of(str)) bs.push(u);
+          continue;
+        }
+        for (const ch of t) {
+          const b = GPT2_U2B.get(ch);
+          if (b !== undefined) bs.push(b);
+          else for (const u of u8of(ch)) bs.push(u);
+        }
+      }
+      const txt = utf8Soft(bs).s;
+      return isSpm && addSpacePrefix && txt.startsWith(' ') ? txt.slice(1) : txt;
+    };
+    return { n: tokens.length, sp: sp, encode: encode, decode: decode, tokens: tokens, kind: isSpm ? 'spm' : 'bpe' };
+  };
+  const mkTokAuto = (m, mt, V) => {
+    if (mt.merges && V >= 16 + 256) return mkTok(mt.merges, 16);
+    const md = (m && m.meta) || {};
+    const tokens = md['tokenizer.ggml.tokens'];
+    if (Array.isArray(tokens) && tokens.length === V) return mkGgufTok(tokens, md['tokenizer.ggml.merges'], md);
+    return null;
+  };
+  /* ---- 重みを 組む ---- */
+  const tens = (m, n) => m.by[n] || null;
+  const qmatFrom = (m, wt, st) => {
+    /* wt: [r, c] の I8/Q8_0/Q4_0/Q4_K/Q6_K か F32/F16/BF16・st: I8 の 時の .scale(F16 [r, c/32]) */
+    const sh = wt.shape, r = sh[0], c = sh[1];
+    if (sh.length !== 2) return null;
+    const u8 = wt._u8 || m.u8;
+    if (wt.dtype === 'I8' && st) {
+      if (c % 32 || st.shape[0] !== r || st.shape[1] !== c / 32) return null;
+      const q = new Int8Array(u8.buffer, u8.byteOffset + wt.off, r * c).slice(), s = toF32(m, st);
+      return s ? { k: 'q', r: r, c: c, q: q, s: Float32Array.from(s) } : null;
+    }
+    if (wt.dtype === 'Q8_0') {
+      if (c % 32) return null;
+      const nb = r * c / 32, q = new Int8Array(r * c), s = new Float32Array(nb), T = f16tab();
+      for (let b = 0; b < nb; b++) {
+        const o = wt.off + b * 34, qo = b * 32; s[b] = T[u8[o] | (u8[o + 1] << 8)];
+        for (let j = 0; j < 32; j++) { const v = u8[o + 2 + j]; q[qo + j] = v > 127 ? v - 256 : v; }
+      }
+      return { k: 'q', r: r, c: c, q: q, s: s };
+    }
+    if (wt.dtype === 'Q4_0') {
+      if (c % 32) return null;
+      /* パック済みのまま保持(Int8 展開せずメモリ約半分・WebGPU Q4_0 シェーダとも直結) */
+      const nb = r * c / 32, q = new Uint8Array(nb * 16), s = new Float32Array(nb), T = f16tab();
+      for (let b = 0; b < nb; b++) {
+        const o = wt.off + b * 18;
+        s[b] = T[u8[o] | (u8[o + 1] << 8)];
+        q.set(u8.subarray(o + 2, o + 18), b * 16);
+      }
+      return { k: 'q4', r: r, c: c, q: q, s: s };
+    }
+    const ownSlice = (off, len) => (m._ownedRaw && off === 0 && u8.length === len) ? u8 : u8.slice(off, off + len);
+    if (wt.dtype === 'I2_S' && c % 4 === 0) {
+      const raw = ownSlice(wt.off, wt.nbytes);
+      const sc = st ? toF32(m, st) : null;
+      return { k: 't158', r: r, c: c, raw: raw, scale: sc && sc.length ? sc[0] : 1.0 };
+    }
+    if (wt.dtype === 'IQ4_NL' && c % 32 === 0) {
+      const nb = r * c / 32;
+      return { k: 'iq4nl', r: r, c: c, raw: ownSlice(wt.off, nb * 18) };
+    }
+    if (wt.dtype === 'IQ4_XS' && c % 256 === 0) {
+      const nbK = r * c / 256;
+      return { k: 'iq4xs', r: r, c: c, raw: ownSlice(wt.off, nbK * 136) };
+    }
+    if (wt.dtype === 'Q2_K' && c % 256 === 0) {
+      const nbK = r * c / 256;
+      return { k: 'q2k', r: r, c: c, raw: ownSlice(wt.off, nbK * 84) };
+    }
+    if (wt.dtype === 'Q3_K' && c % 256 === 0) {
+      const nbK = r * c / 256;
+      return { k: 'q3k', r: r, c: c, raw: ownSlice(wt.off, nbK * 110) };
+    }
+    if (wt.dtype === 'Q5_K' && c % 256 === 0) {
+      const nbK = r * c / 256;
+      return { k: 'q5k', r: r, c: c, raw: ownSlice(wt.off, nbK * 176) };
+    }
+    if (wt.dtype === 'Q4_K' && c % 256 === 0) {
+      const nbK = r * c / 256;
+      return { k: 'q4k', r: r, c: c, raw: ownSlice(wt.off, nbK * 144) };
+    }
+    if (wt.dtype === 'Q6_K' && c % 256 === 0) {
+      const nbK = r * c / 256;
+      return { k: 'q6k', r: r, c: c, raw: ownSlice(wt.off, nbK * 210) };
+    }
+    if (wt.dtype === 'PTQ1_0' && c % 128 === 0) {
+      const nb128 = r * c / 128;
+      return { k: 'ptq1', r: r, c: c, raw: ownSlice(wt.off, nb128 * 28) };
+    }
+    const f = toF32(m, wt); if (!f) return null;
+    return { k: 'f', r: r, c: c, w: Float32Array.from(f) };
+  };
+  const _q4kSc = new Uint8Array(8), _q4kMn = new Uint8Array(8), _q3kSc = new Int8Array(16);
+  let _xBlkSum = new Float64Array(1024);
+  const _ensureBlkSum = (n) => { if (n > _xBlkSum.length) _xBlkSum = new Float64Array(n); return _xBlkSum; };
+  let _hdmdBuf = new Float64Array(1024);
+  const _ensureHdmd = (n) => { if (n > _hdmdBuf.length) _hdmdBuf = new Float64Array(n); return _hdmdBuf; };
+  /* 正規化 Sylvester-Walsh-Hadamard 変換 O(N log B) ゼロアロケーション (PrismML PTQ1_0 / Ternary-Bonsai 用) */
+  const _fwhtBlock = (buf, n, bs) => {
+    const inv = 1 / Math.sqrt(bs);
+    for (let base = 0; base < n; base += bs) {
+      for (let h = 1; h < bs; h <<= 1) {
+        const step = h << 1;
+        for (let i = base; i < base + bs; i += step) {
+          for (let j = i, jEnd = i + h; j < jEnd; j++) {
+            const u = buf[j], v = buf[j + h];
+            buf[j] = u + v; buf[j + h] = u - v;
+          }
+        }
+      }
+      for (let i = base, iEnd = base + bs; i < iEnd; i++) buf[i] *= inv;
+    }
+  };
+  /* 単態 PTQ1_0 (2行タイル展開: 27B 巨大モデル用 1.41x 高速化) */
+  const _mvPTQ1 = (raw, r, c, x, y) => {
+    const T = f16tab(), lut = PTQ1_LUT, nb128 = c >> 7, rowB = nb128 * 28, r2 = r - 1;
+    let i = 0, b0Base = 0;
+    for (; i < r2; i += 2, b0Base += rowB * 2) {
+      let a0 = 0, a1 = 0, bo0 = b0Base, bo1 = b0Base + rowB;
+      for (let b = 0, xo = 0; b < nb128; b++, bo0 += 28, bo1 += 28, xo += 128) {
+        let s0 = 0, s1 = 0;
+        for (let m = 0; m < 16; m++) {
+          const xm = xo + m, x0 = x[xm], x1 = x[xm + 16], x2 = x[xm + 32], x3 = x[xm + 48], x4 = x[xm + 64];
+          const l0 = raw[bo0 + m] * 5, l1 = raw[bo1 + m] * 5;
+          s0 += lut[l0] * x0 + lut[l0 + 1] * x1 + lut[l0 + 2] * x2 + lut[l0 + 3] * x3 + lut[l0 + 4] * x4;
+          s1 += lut[l1] * x0 + lut[l1 + 1] * x1 + lut[l1 + 2] * x2 + lut[l1 + 3] * x3 + lut[l1 + 4] * x4;
+        }
+        const xo2 = xo + 80;
+        for (let m = 0; m < 8; m++) {
+          const xm = xo2 + m, x0 = x[xm], x1 = x[xm + 8], x2 = x[xm + 16], x3 = x[xm + 24], x4 = x[xm + 32];
+          const l0 = raw[bo0 + 16 + m] * 5, l1 = raw[bo1 + 16 + m] * 5;
+          s0 += lut[l0] * x0 + lut[l0 + 1] * x1 + lut[l0 + 2] * x2 + lut[l0 + 3] * x3 + lut[l0 + 4] * x4;
+          s1 += lut[l1] * x0 + lut[l1 + 1] * x1 + lut[l1 + 2] * x2 + lut[l1 + 3] * x3 + lut[l1 + 4] * x4;
+        }
+        const xo3 = xo + 120;
+        const z0 = x[xo3], z1 = x[xo3 + 1], z2 = x[xo3 + 2], z3 = x[xo3 + 3], z4 = x[xo3 + 4], z5 = x[xo3 + 5], z6 = x[xo3 + 6], z7 = x[xo3 + 7];
+        const h00 = raw[bo0 + 24] * 5, h01 = raw[bo0 + 25] * 5, h10 = raw[bo1 + 24] * 5, h11 = raw[bo1 + 25] * 5;
+        s0 += lut[h00] * z0 + lut[h01] * z1 + lut[h00 + 1] * z2 + lut[h01 + 1] * z3 + lut[h00 + 2] * z4 + lut[h01 + 2] * z5 + lut[h00 + 3] * z6 + lut[h01 + 3] * z7;
+        s1 += lut[h10] * z0 + lut[h11] * z1 + lut[h10 + 1] * z2 + lut[h11 + 1] * z3 + lut[h10 + 2] * z4 + lut[h11 + 2] * z5 + lut[h10 + 3] * z6 + lut[h11 + 3] * z7;
+        a0 += s0 * T[raw[bo0 + 26] | (raw[bo0 + 27] << 8)];
+        a1 += s1 * T[raw[bo1 + 26] | (raw[bo1 + 27] << 8)];
+      }
+      y[i] = a0; y[i + 1] = a1;
+    }
+    for (; i < r; i++, b0Base += rowB) {
+      let acc = 0, bo = b0Base;
+      for (let b = 0, xo = 0; b < nb128; b++, bo += 28, xo += 128) {
+        const d = T[raw[bo + 26] | (raw[bo + 27] << 8)];
+        let s = 0;
+        for (let m = 0; m < 16; m++) {
+          const b5 = raw[bo + m] * 5, xm = xo + m;
+          s += lut[b5] * x[xm] + lut[b5 + 1] * x[xm + 16] + lut[b5 + 2] * x[xm + 32] + lut[b5 + 3] * x[xm + 48] + lut[b5 + 4] * x[xm + 64];
+        }
+        const x2 = xo + 80;
+        for (let m = 0; m < 8; m++) {
+          const b5 = raw[bo + 16 + m] * 5, xm = x2 + m;
+          s += lut[b5] * x[xm] + lut[b5 + 1] * x[xm + 8] + lut[b5 + 2] * x[xm + 16] + lut[b5 + 3] * x[xm + 24] + lut[b5 + 4] * x[xm + 32];
+        }
+        const h0 = raw[bo + 24] * 5, h1 = raw[bo + 25] * 5, x3 = xo + 120;
+        s += lut[h0] * x[x3] + lut[h1] * x[x3 + 1] + lut[h0 + 1] * x[x3 + 2] + lut[h1 + 1] * x[x3 + 3]
+          + lut[h0 + 2] * x[x3 + 4] + lut[h1 + 2] * x[x3 + 5] + lut[h0 + 3] * x[x3 + 6] + lut[h1 + 3] * x[x3 + 7];
+        acc += s * d;
+      }
+      y[i] = acc;
+    }
+  };
+  /* 単態 Q8_0 (4行タイル×4要素展開: 大規模 Q8_0 モデル 2.85x 高速化) */
+  const _mvQ8 = (q, s, r, c, x, y) => {
+    const nb = c >> 5, r4 = r - 3, c2 = c * 2, c3 = c * 3, c4 = c * 4, nb2 = nb * 2, nb3 = nb * 3, nb4 = nb * 4;
+    let i = 0, qo0 = 0, so0 = 0;
+    for (; i < r4; i += 4, qo0 += c4, so0 += nb4) {
+      let a0 = 0, a1 = 0, a2 = 0, a3 = 0;
+      let p0 = qo0, p1 = qo0 + c, p2 = qo0 + c2, p3 = qo0 + c3;
+      let sp0 = so0, sp1 = so0 + nb, sp2 = so0 + nb2, sp3 = so0 + nb3;
+      for (let b = 0, xo = 0; b < nb; b++, xo += 32, p0 += 32, p1 += 32, p2 += 32, p3 += 32, sp0++, sp1++, sp2++, sp3++) {
+        let d0 = 0, d1 = 0, d2 = 0, d3 = 0;
+        for (let j = 0; j < 32; j += 4) {
+          const x0 = x[xo + j], x1 = x[xo + j + 1], x2 = x[xo + j + 2], x3 = x[xo + j + 3];
+          d0 += q[p0 + j] * x0 + q[p0 + j + 1] * x1 + q[p0 + j + 2] * x2 + q[p0 + j + 3] * x3;
+          d1 += q[p1 + j] * x0 + q[p1 + j + 1] * x1 + q[p1 + j + 2] * x2 + q[p1 + j + 3] * x3;
+          d2 += q[p2 + j] * x0 + q[p2 + j + 1] * x1 + q[p2 + j + 2] * x2 + q[p2 + j + 3] * x3;
+          d3 += q[p3 + j] * x0 + q[p3 + j + 1] * x1 + q[p3 + j + 2] * x2 + q[p3 + j + 3] * x3;
+        }
+        a0 += d0 * s[sp0]; a1 += d1 * s[sp1]; a2 += d2 * s[sp2]; a3 += d3 * s[sp3];
+      }
+      y[i] = a0; y[i + 1] = a1; y[i + 2] = a2; y[i + 3] = a3;
+    }
+    for (; i < r; i++, qo0 += c, so0 += nb) {
+      let a0 = 0;
+      for (let b = 0, xo = 0, p0 = qo0, sp0 = so0; b < nb; b++, xo += 32, p0 += 32, sp0++) {
+        let d0 = 0;
+        for (let j = 0; j < 32; j += 4) d0 += q[p0 + j] * x[xo + j] + q[p0 + j + 1] * x[xo + j + 1] + q[p0 + j + 2] * x[xo + j + 2] + q[p0 + j + 3] * x[xo + j + 3];
+        a0 += d0 * s[sp0];
+      }
+      y[i] = a0;
+    }
+  };
+  /* 単態(monomorphic) FP32 行列ベクトル積: 4行タイル×4要素展開で x ロード 1/4 化 & FMA パイプライン飽和 (ビット完全一致) */
+  const _mvF32 = (w, r, c, x, y) => {
+    const r4 = r - 3, c4 = c - 3, c2 = c * 2, c3 = c * 3, cstep = c * 4;
+    let i = 0, o0 = 0;
+    for (; i < r4; i += 4, o0 += cstep) {
+      const o1 = o0 + c, o2 = o0 + c2, o3 = o0 + c3;
+      let a0 = 0, a1 = 0, a2 = 0, a3 = 0, j = 0;
+      for (; j < c4; j += 4) {
+        const x0 = x[j], x1 = x[j + 1], x2 = x[j + 2], x3 = x[j + 3];
+        a0 += w[o0 + j] * x0 + w[o0 + j + 1] * x1 + w[o0 + j + 2] * x2 + w[o0 + j + 3] * x3;
+        a1 += w[o1 + j] * x0 + w[o1 + j + 1] * x1 + w[o1 + j + 2] * x2 + w[o1 + j + 3] * x3;
+        a2 += w[o2 + j] * x0 + w[o2 + j + 1] * x1 + w[o2 + j + 2] * x2 + w[o2 + j + 3] * x3;
+        a3 += w[o3 + j] * x0 + w[o3 + j + 1] * x1 + w[o3 + j + 2] * x2 + w[o3 + j + 3] * x3;
+      }
+      for (; j < c; j++) {
+        const x0 = x[j];
+        a0 += w[o0 + j] * x0; a1 += w[o1 + j] * x0; a2 += w[o2 + j] * x0; a3 += w[o3 + j] * x0;
+      }
+      y[i] = a0; y[i + 1] = a1; y[i + 2] = a2; y[i + 3] = a3;
+    }
+    for (; i < r; i++, o0 += c) {
+      let a0 = 0, j = 0;
+      for (; j < c4; j += 4) a0 += w[o0 + j] * x[j] + w[o0 + j + 1] * x[j + 1] + w[o0 + j + 2] * x[j + 2] + w[o0 + j + 3] * x[j + 3];
+      for (; j < c; j++) a0 += w[o0 + j] * x[j];
+      y[i] = a0;
+    }
+  };
+  /* 単態 Q4_0 (4行タイル展開: x ロード 1/4 化 & ブロック和共有、1.60x 高速化・ビット互換) */
+  const _mvQ4 = (q, s, r, c, x, y) => {
+    const nb = c >> 5, rb = nb * 16, r4 = r - 3, rb2 = rb * 2, rb3 = rb * 3, rb4 = rb * 4, nb2 = nb * 2, nb3 = nb * 3, nb4 = nb * 4;
+    const x8 = _ensureBlkSum(nb);
+    for (let b = 0, xo = 0; b < nb; b++, xo += 32) {
+      let sum = 0;
+      for (let j = 0; j < 32; j += 4) sum += x[xo + j] + x[xo + j + 1] + x[xo + j + 2] + x[xo + j + 3];
+      x8[b] = 8 * sum;
+    }
+    let i = 0, qo0 = 0, so0 = 0;
+    for (; i < r4; i += 4, qo0 += rb4, so0 += nb4) {
+      let a0 = 0, a1 = 0, a2 = 0, a3 = 0;
+      let p0 = qo0, p1 = qo0 + rb, p2 = qo0 + rb2, p3 = qo0 + rb3;
+      let sp0 = so0, sp1 = so0 + nb, sp2 = so0 + nb2, sp3 = so0 + nb3;
+      for (let b = 0, xo = 0; b < nb; b++, xo += 32, p0 += 16, p1 += 16, p2 += 16, p3 += 16, sp0++, sp1++, sp2++, sp3++) {
+        let d0 = 0, d1 = 0, d2 = 0, d3 = 0;
+        const xb = x8[b];
+        for (let j = 0; j < 16; j += 2) {
+          const xl0 = x[xo + j], xh0 = x[xo + 16 + j], xl1 = x[xo + j + 1], xh1 = x[xo + 17 + j];
+          const u0 = q[p0 + j], u1 = q[p0 + j + 1]; d0 += (u0 & 15) * xl0 + (u0 >> 4) * xh0 + (u1 & 15) * xl1 + (u1 >> 4) * xh1;
+          const v0 = q[p1 + j], v1 = q[p1 + j + 1]; d1 += (v0 & 15) * xl0 + (v0 >> 4) * xh0 + (v1 & 15) * xl1 + (v1 >> 4) * xh1;
+          const w0 = q[p2 + j], w1 = q[p2 + j + 1]; d2 += (w0 & 15) * xl0 + (w0 >> 4) * xh0 + (w1 & 15) * xl1 + (w1 >> 4) * xh1;
+          const z0 = q[p3 + j], z1 = q[p3 + j + 1]; d3 += (z0 & 15) * xl0 + (z0 >> 4) * xh0 + (z1 & 15) * xl1 + (z1 >> 4) * xh1;
+        }
+        a0 += (d0 - xb) * s[sp0]; a1 += (d1 - xb) * s[sp1]; a2 += (d2 - xb) * s[sp2]; a3 += (d3 - xb) * s[sp3];
+      }
+      y[i] = a0; y[i + 1] = a1; y[i + 2] = a2; y[i + 3] = a3;
+    }
+    for (; i < r; i++, qo0 += rb, so0 += nb) {
+      let a0 = 0;
+      for (let b = 0, xo = 0, p0 = qo0, sp0 = so0; b < nb; b++, xo += 32, p0 += 16, sp0++) {
+        let d0 = 0;
+        for (let j = 0; j < 16; j += 2) {
+          const u0 = q[p0 + j], u1 = q[p0 + j + 1];
+          d0 += (u0 & 15) * x[xo + j] + (u0 >> 4) * x[xo + 16 + j] + (u1 & 15) * x[xo + j + 1] + (u1 >> 4) * x[xo + 17 + j];
+        }
+        a0 += (d0 - x8[b]) * s[sp0];
+      }
+      y[i] = a0;
+    }
+  };
+  /* y = W x(W: r×c・x: c・y: r) — ゼロアロケーション & ブロック和前計算 + ループ展開 */
+  const mv = (W, x, y) => {
+    const r = W.r, c = W.c;
+    if (W.hdmd) {
+      const hm = W.hdmd, hb = _ensureHdmd(c), sg = hm.signs, gp = hm.gdnPerm;
+      if (gp) {
+        const ghd = gp.hd, gnk = gp.nk, grep = gp.rep;
+        for (let r2 = 0; r2 < grep; r2++) {
+          for (let k2 = 0; k2 < gnk; k2++) {
+            const sOff = (r2 * gnk + k2) * ghd, dOff = (k2 * grep + r2) * ghd;
+            if (sg) for (let d2 = 0; d2 < ghd; d2++) hb[dOff + d2] = x[sOff + d2] * sg[dOff + d2];
+            else for (let d2 = 0; d2 < ghd; d2++) hb[dOff + d2] = x[sOff + d2];
+          }
+        }
+      } else if (sg) {
+        for (let j = 0; j < c; j++) hb[j] = x[j] * sg[j];
+      } else {
+        for (let j = 0; j < c; j++) hb[j] = x[j];
+      }
+      _fwhtBlock(hb, c, hm.bs);
+      x = hb;
+    }
+    if (W.k === 'f') { _mvF32(W.w, r, c, x, y); return; }
+    if (W.k === 'q4') { _mvQ4(W.q, W.s, r, c, x, y); return; }
+    if (W.k === 'q8') { _mvQ8(W.q, W.s, r, c, x, y); return; }
+    if (W.k === 'ptq1') { _mvPTQ1(W.raw, r, c, x, y); return; }
+    if (W.k === 't158') {
+      /* BitNet b1.58 (I2_S) zero-multiply ternary matvec: 00=-1, 01=0, 10=+1, 11=0 */
+      const raw = W.raw, sc = W.scale || 1.0, cb = c >> 2;
+      for (let i = 0, bo = 0; i < r; i++) {
+        let acc = 0;
+        for (let b = 0, xo = 0; b < cb; b++, xo += 4, bo++) {
+          const v = raw[bo];
+          const t0 = v & 3, t1 = (v >> 2) & 3, t2 = (v >> 4) & 3, t3 = (v >> 6) & 3;
+          if (t0 === 2) acc += x[xo]; else if (t0 === 0) acc -= x[xo];
+          if (t1 === 2) acc += x[xo + 1]; else if (t1 === 0) acc -= x[xo + 1];
+          if (t2 === 2) acc += x[xo + 2]; else if (t2 === 0) acc -= x[xo + 2];
+          if (t3 === 2) acc += x[xo + 3]; else if (t3 === 0) acc -= x[xo + 3];
+        }
+        y[i] = acc * sc;
+      }
+      return;
+    }
+    if (W.k === 'iq4nl') {
+      const raw = W.raw, T = f16tab(), nb = c >> 5, lut = KVALUES_IQ4NL;
+      for (let i = 0, bo = 0; i < r; i++) {
+        let acc = 0;
+        for (let b = 0, xo = 0; b < nb; b++, xo += 32, bo += 18) {
+          const d = T[raw[bo] | (raw[bo + 1] << 8)];
+          let s1 = 0;
+          for (let j = 0; j < 16; j++) { const v = raw[bo + 2 + j]; s1 += lut[v & 15] * x[xo + j] + lut[v >> 4] * x[xo + 16 + j]; }
+          acc += d * s1;
+        }
+        y[i] = acc;
+      }
+      return;
+    }
+    if (W.k === 'iq4xs') {
+      const raw = W.raw, T = f16tab(), nbK = c >> 8, lut = KVALUES_IQ4NL;
+      for (let i = 0, bo = 0; i < r; i++) {
+        let acc = 0;
+        for (let b = 0, xo = 0; b < nbK; b++, xo += 256, bo += 136) {
+          const d = T[raw[bo] | (raw[bo + 1] << 8)], sh = raw[bo + 2] | (raw[bo + 3] << 8);
+          for (let ib = 0; ib < 8; ib++) {
+            const ls = ((raw[bo + 4 + (ib >> 1)] >> (4 * (ib & 1))) & 15) | (((sh >> (2 * ib)) & 3) << 4);
+            const dl = d * (ls - 32), qo = bo + 8 + ib * 16, x0 = xo + ib * 32;
+            let s1 = 0;
+            for (let j = 0; j < 16; j++) { const v = raw[qo + j]; s1 += lut[v & 15] * x[x0 + j] + lut[v >> 4] * x[x0 + 16 + j]; }
+            acc += dl * s1;
+          }
+        }
+        y[i] = acc;
+      }
+      return;
+    }
+    if (W.k === 'q2k') {
+      const raw = W.raw, T = f16tab(), nbK = c >> 8;
+      for (let i = 0, bo = 0; i < r; i++) {
+        let acc = 0;
+        for (let b = 0, xo = 0; b < nbK; b++, xo += 256, bo += 84) {
+          const d = T[raw[bo + 80] | (raw[bo + 81] << 8)], dmin = T[raw[bo + 82] | (raw[bo + 83] << 8)];
+          let is = 0, xp = xo;
+          for (let half = 0; half < 2; half++) {
+            const qo = bo + 16 + half * 32;
+            for (let shift = 0; shift < 8; shift += 2) {
+              let sc = raw[bo + is++], dl = d * (sc & 15), ml = dmin * (sc >> 4), s1 = 0, xs1 = 0;
+              for (let l = 0; l < 16; l++) { const xv = x[xp++]; s1 += ((raw[qo + l] >> shift) & 3) * xv; xs1 += xv; }
+              acc += dl * s1 - ml * xs1;
+              sc = raw[bo + is++]; dl = d * (sc & 15); ml = dmin * (sc >> 4); s1 = 0; xs1 = 0;
+              for (let l = 0; l < 16; l++) { const xv = x[xp++]; s1 += ((raw[qo + 16 + l] >> shift) & 3) * xv; xs1 += xv; }
+              acc += dl * s1 - ml * xs1;
+            }
+          }
+        }
+        y[i] = acc;
+      }
+      return;
+    }
+    if (W.k === 'q3k') {
+      const raw = W.raw, T = f16tab(), nbK = c >> 8, sc = _q3kSc;
+      for (let i = 0, bo = 0; i < r; i++) {
+        let acc = 0;
+        for (let b = 0, xo = 0; b < nbK; b++, xo += 256, bo += 110) {
+          const hm = bo, qs = bo + 32, so = bo + 96, d = T[raw[bo + 108] | (raw[bo + 109] << 8)];
+          const a0 = (raw[so] | (raw[so + 1] << 8) | (raw[so + 2] << 16) | (raw[so + 3] << 24)) >>> 0;
+          const a1 = (raw[so + 4] | (raw[so + 5] << 8) | (raw[so + 6] << 16) | (raw[so + 7] << 24)) >>> 0;
+          const a2 = (raw[so + 8] | (raw[so + 9] << 8) | (raw[so + 10] << 16) | (raw[so + 11] << 24)) >>> 0;
+          const p0 = (a0 & 0x0f0f0f0f) | (((a2 >>> 0) & 0x03030303) << 4);
+          const p1 = (a1 & 0x0f0f0f0f) | (((a2 >>> 2) & 0x03030303) << 4);
+          const p2 = ((a0 >>> 4) & 0x0f0f0f0f) | (((a2 >>> 4) & 0x03030303) << 4);
+          const p3 = ((a1 >>> 4) & 0x0f0f0f0f) | (((a2 >>> 6) & 0x03030303) << 4);
+          for (let k = 0; k < 4; k++) {
+            sc[k] = ((p0 >>> (k * 8)) & 63) - 32; sc[4 + k] = ((p1 >>> (k * 8)) & 63) - 32;
+            sc[8 + k] = ((p2 >>> (k * 8)) & 63) - 32; sc[12 + k] = ((p3 >>> (k * 8)) & 63) - 32;
+          }
+          let is = 0, xp = xo, m = 1;
+          for (let half = 0; half < 2; half++) {
+            const qo = qs + half * 32;
+            for (let shift = 0; shift < 8; shift += 2) {
+              let dl = d * sc[is++], s1 = 0;
+              for (let l = 0; l < 16; l++) s1 += (((raw[qo + l] >> shift) & 3) - ((raw[hm + l] & m) ? 0 : 4)) * x[xp++];
+              acc += dl * s1;
+              dl = d * sc[is++]; s1 = 0;
+              for (let l = 0; l < 16; l++) s1 += (((raw[qo + 16 + l] >> shift) & 3) - ((raw[hm + 16 + l] & m) ? 0 : 4)) * x[xp++];
+              acc += dl * s1;
+              m <<= 1;
+            }
+          }
+        }
+        y[i] = acc;
+      }
+      return;
+    }
+    if (W.k === 'q5k') {
+      const raw = W.raw, T = f16tab(), nbK = c >> 8, sc = _q4kSc, mn = _q4kMn, nSub = c >> 5, xs = _ensureBlkSum(nSub);
+      for (let sb = 0, xo = 0; sb < nSub; sb++, xo += 32) {
+        let sum = 0; for (let l = 0; l < 32; l++) sum += x[xo + l]; xs[sb] = sum;
+      }
+      for (let i = 0, bo = 0; i < r; i++) {
+        let acc = 0;
+        for (let b = 0, xo = 0, sb = 0; b < nbK; b++, xo += 256, bo += 176, sb += 8) {
+          const d = T[raw[bo] | (raw[bo + 1] << 8)], dmin = T[raw[bo + 2] | (raw[bo + 3] << 8)], so = bo + 4, qh = bo + 16;
+          for (let j = 0; j < 4; j++) { sc[j] = raw[so + j] & 63; mn[j] = raw[so + j + 4] & 63; }
+          for (let j = 4; j < 8; j++) { sc[j] = (raw[so + j + 4] & 15) | ((raw[so + j - 4] >> 6) << 4); mn[j] = (raw[so + j + 4] >> 4) | ((raw[so + j] >> 6) << 4); }
+          for (let g = 0; g < 4; g++) {
+            const g2 = g * 2, d1 = d * sc[g2], m1 = dmin * mn[g2], d2 = d * sc[g2 + 1], m2 = dmin * mn[g2 + 1];
+            const u1 = 1 << g2, u2 = 1 << (g2 + 1), qo = bo + 48 + g * 32, x0 = xo + g * 64;
+            let s1 = 0, s2 = 0;
+            for (let l = 0; l < 32; l++) {
+              const v = raw[qo + l], hb = raw[qh + l];
+              s1 += ((v & 15) + ((hb & u1) ? 16 : 0)) * x[x0 + l];
+              s2 += ((v >> 4) + ((hb & u2) ? 16 : 0)) * x[x0 + 32 + l];
+            }
+            acc += d1 * s1 - m1 * xs[sb + g2] + d2 * s2 - m2 * xs[sb + g2 + 1];
+          }
+        }
+        y[i] = acc;
+      }
+      return;
+    }
+    if (W.k === 'q4k') {
+      const raw = W.raw, T = f16tab(), nbK = c >> 8, sc = _q4kSc, mn = _q4kMn, nSub = c >> 5, xs = _ensureBlkSum(nSub);
+      for (let sb = 0, xo = 0; sb < nSub; sb++, xo += 32) {
+        let sum = 0; for (let l = 0; l < 32; l++) sum += x[xo + l]; xs[sb] = sum;
+      }
+      for (let i = 0, bo = 0; i < r; i++) {
+        let acc = 0;
+        for (let b = 0, xo = 0, sb = 0; b < nbK; b++, xo += 256, bo += 144, sb += 8) {
+          const d = T[raw[bo] | (raw[bo + 1] << 8)], dmin = T[raw[bo + 2] | (raw[bo + 3] << 8)], so = bo + 4;
+          for (let j = 0; j < 4; j++) { sc[j] = raw[so + j] & 63; mn[j] = raw[so + j + 4] & 63; }
+          for (let j = 4; j < 8; j++) { sc[j] = (raw[so + j + 4] & 15) | ((raw[so + j - 4] >> 6) << 4); mn[j] = (raw[so + j + 4] >> 4) | ((raw[so + j] >> 6) << 4); }
+          for (let g = 0; g < 4; g++) {
+            const g2 = g * 2, d1 = d * sc[g2], m1 = dmin * mn[g2], d2 = d * sc[g2 + 1], m2 = dmin * mn[g2 + 1];
+            const qo = bo + 16 + g * 32, x0 = xo + g * 64;
+            let s1 = 0, s2 = 0;
+            for (let l = 0; l < 32; l += 4) {
+              const v0 = raw[qo + l], v1 = raw[qo + l + 1], v2 = raw[qo + l + 2], v3 = raw[qo + l + 3];
+              s1 += (v0 & 15) * x[x0 + l] + (v1 & 15) * x[x0 + l + 1] + (v2 & 15) * x[x0 + l + 2] + (v3 & 15) * x[x0 + l + 3];
+              s2 += (v0 >> 4) * x[x0 + 32 + l] + (v1 >> 4) * x[x0 + 33 + l] + (v2 >> 4) * x[x0 + 34 + l] + (v3 >> 4) * x[x0 + 35 + l];
+            }
+            acc += d1 * s1 - m1 * xs[sb + g2] + d2 * s2 - m2 * xs[sb + g2 + 1];
+          }
+        }
+        y[i] = acc;
+      }
+      return;
+    }
+    if (W.k === 'q6k') {
+      const raw = W.raw, T = f16tab(), nbK = c >> 8;
+      for (let i = 0, bo = 0; i < r; i++) {
+        let acc = 0;
+        for (let b = 0, xo = 0; b < nbK; b++, xo += 256, bo += 210) {
+          const d = T[raw[bo + 208] | (raw[bo + 209] << 8)];
+          let bAcc = 0;
+          for (let half = 0; half < 2; half++) {
+            const ql = bo + half * 64, qh = bo + 128 + half * 32, sc = bo + 192 + half * 8, xh = xo + half * 128;
+            for (let l = 0; l < 32; l++) {
+              const is = l >> 4, qv = raw[qh + l];
+              const q1 = ((raw[ql + l] & 15) | ((qv & 3) << 4)) - 32;
+              const q2 = ((raw[ql + l + 32] & 15) | (((qv >> 2) & 3) << 4)) - 32;
+              const q3 = ((raw[ql + l] >> 4) | (((qv >> 4) & 3) << 4)) - 32;
+              const q4 = ((raw[ql + l + 32] >> 4) | (((qv >> 6) & 3) << 4)) - 32;
+              const s0 = raw[sc + is], s2 = raw[sc + is + 2], s4 = raw[sc + is + 4], s6 = raw[sc + is + 6];
+              bAcc += (s0 > 127 ? s0 - 256 : s0) * q1 * x[xh + l]
+                + (s2 > 127 ? s2 - 256 : s2) * q2 * x[xh + l + 32]
+                + (s4 > 127 ? s4 - 256 : s4) * q3 * x[xh + l + 64]
+                + (s6 > 127 ? s6 - 256 : s6) * q4 * x[xh + l + 96];
+            }
+          }
+          acc += d * bAcc;
+        }
+        y[i] = acc;
+      }
+      return;
+    }
+    const q = W.q, s = W.s, nb = c >> 5;
+    for (let i = 0, qo = 0, so = 0; i < r; i++) {
+      let acc = 0;
+      for (let b = 0, xo = 0; b < nb; b++, xo += 32, qo += 32, so++) {
+        const d = q[qo] * x[xo] + q[qo + 1] * x[xo + 1] + q[qo + 2] * x[xo + 2] + q[qo + 3] * x[xo + 3] + q[qo + 4] * x[xo + 4] + q[qo + 5] * x[xo + 5] + q[qo + 6] * x[xo + 6] + q[qo + 7] * x[xo + 7]
+          + q[qo + 8] * x[xo + 8] + q[qo + 9] * x[xo + 9] + q[qo + 10] * x[xo + 10] + q[qo + 11] * x[xo + 11] + q[qo + 12] * x[xo + 12] + q[qo + 13] * x[xo + 13] + q[qo + 14] * x[xo + 14] + q[qo + 15] * x[xo + 15]
+          + q[qo + 16] * x[xo + 16] + q[qo + 17] * x[xo + 17] + q[qo + 18] * x[xo + 18] + q[qo + 19] * x[xo + 19] + q[qo + 20] * x[xo + 20] + q[qo + 21] * x[xo + 21] + q[qo + 22] * x[xo + 22] + q[qo + 23] * x[xo + 23]
+          + q[qo + 24] * x[xo + 24] + q[qo + 25] * x[xo + 25] + q[qo + 26] * x[xo + 26] + q[qo + 27] * x[xo + 27] + q[qo + 28] * x[xo + 28] + q[qo + 29] * x[xo + 29] + q[qo + 30] * x[xo + 30] + q[qo + 31] * x[xo + 31];
+        acc += d * s[so];
+      }
+      y[i] = acc;
+    }
+  };
+  const rowOf = (W, i, out) => {   /* 埋め込みの 1 行 */
+    const c = W.c;
+    const _finRow = () => {
+      if (W.hdmdInv) {
+        const hm = W.hdmdInv;
+        _fwhtBlock(out, c, hm.bs);
+        if (hm.signs) for (let j = 0; j < c; j++) out[j] *= hm.signs[j];
+      }
+    };
+    if (W.k === 'ptq1') {
+      const raw = W.raw, T = f16tab(), lut = PTQ1_LUT, nb128 = c >> 7;
+      for (let b = 0, bo = i * nb128 * 28, oo = 0; b < nb128; b++, bo += 28) {
+        const d = T[raw[bo + 26] | (raw[bo + 27] << 8)];
+        for (let tr = 0; tr < 5; tr++) for (let m = 0; m < 16; m++) out[oo++] = lut[raw[bo + m] * 5 + tr] * d;
+        for (let tr = 0; tr < 5; tr++) for (let m = 0; m < 8; m++) out[oo++] = lut[raw[bo + 16 + m] * 5 + tr] * d;
+        const h0 = raw[bo + 24] * 5, h1 = raw[bo + 25] * 5;
+        for (let tr = 0; tr < 4; tr++) { out[oo++] = lut[h0 + tr] * d; out[oo++] = lut[h1 + tr] * d; }
+      }
+      _finRow();
+      return;
+    }
+    if (W.k === 'f') { for (let j = 0; j < c; j++) out[j] = W.w[i * c + j]; _finRow(); return; }
+    if (W.k === 'q4') {
+      const q = W.q, s = W.s, nb = c >> 5, sb = i * nb, qb = sb * 16;
+      for (let b = 0; b < nb; b++) {
+        const sc = s[sb + b], qo = qb + b * 16, oo = b * 32;
+        for (let j = 0; j < 16; j++) { const v = q[qo + j]; out[oo + j] = ((v & 15) - 8) * sc; out[oo + 16 + j] = ((v >> 4) - 8) * sc; }
+      }
+      return;
+    }
+    if (W.k === 't158') {
+      const raw = W.raw, sc = W.scale || 1.0, cb = c >> 2, base = i * cb;
+      for (let b = 0, oo = 0; b < cb; b++, oo += 4) {
+        const v = raw[base + b];
+        const t0 = v & 3, t1 = (v >> 2) & 3, t2 = (v >> 4) & 3, t3 = (v >> 6) & 3;
+        out[oo] = t0 === 2 ? sc : t0 === 0 ? -sc : 0;
+        out[oo + 1] = t1 === 2 ? sc : t1 === 0 ? -sc : 0;
+        out[oo + 2] = t2 === 2 ? sc : t2 === 0 ? -sc : 0;
+        out[oo + 3] = t3 === 2 ? sc : t3 === 0 ? -sc : 0;
+      }
+      return;
+    }
+    if (W.k === 'iq4nl') {
+      const raw = W.raw, T = f16tab(), nb = c >> 5, lut = KVALUES_IQ4NL;
+      for (let b = 0, bo = i * nb * 18; b < nb; b++, bo += 18) {
+        const d = T[raw[bo] | (raw[bo + 1] << 8)], oo = b * 32;
+        for (let j = 0; j < 16; j++) { const v = raw[bo + 2 + j]; out[oo + j] = lut[v & 15] * d; out[oo + 16 + j] = lut[v >> 4] * d; }
+      }
+      return;
+    }
+    if (W.k === 'iq4xs') {
+      const raw = W.raw, T = f16tab(), nbK = c >> 8, lut = KVALUES_IQ4NL;
+      for (let b = 0, bo = i * nbK * 136; b < nbK; b++, bo += 136) {
+        const d = T[raw[bo] | (raw[bo + 1] << 8)], sh = raw[bo + 2] | (raw[bo + 3] << 8);
+        for (let ib = 0; ib < 8; ib++) {
+          const ls = ((raw[bo + 4 + (ib >> 1)] >> (4 * (ib & 1))) & 15) | (((sh >> (2 * ib)) & 3) << 4);
+          const dl = d * (ls - 32), qo = bo + 8 + ib * 16, oo = b * 256 + ib * 32;
+          for (let j = 0; j < 16; j++) { const v = raw[qo + j]; out[oo + j] = lut[v & 15] * dl; out[oo + 16 + j] = lut[v >> 4] * dl; }
+        }
+      }
+      return;
+    }
+    if (W.k === 'q2k') {
+      const raw = W.raw, T = f16tab(), nbK = c >> 8;
+      for (let b = 0, bo = i * nbK * 84; b < nbK; b++, bo += 84) {
+        const d = T[raw[bo + 80] | (raw[bo + 81] << 8)], dmin = T[raw[bo + 82] | (raw[bo + 83] << 8)];
+        let is = 0, yo = b * 256;
+        for (let half = 0; half < 2; half++) {
+          const qo = bo + 16 + half * 32;
+          for (let shift = 0; shift < 8; shift += 2) {
+            let sc = raw[bo + is++], dl = d * (sc & 15), ml = dmin * (sc >> 4);
+            for (let l = 0; l < 16; l++) out[yo++] = dl * ((raw[qo + l] >> shift) & 3) - ml;
+            sc = raw[bo + is++]; dl = d * (sc & 15); ml = dmin * (sc >> 4);
+            for (let l = 0; l < 16; l++) out[yo++] = dl * ((raw[qo + 16 + l] >> shift) & 3) - ml;
+          }
+        }
+      }
+      return;
+    }
+    if (W.k === 'q3k') {
+      const raw = W.raw, T = f16tab(), nbK = c >> 8, sc = _q3kSc;
+      for (let b = 0, bo = i * nbK * 110; b < nbK; b++, bo += 110) {
+        const hm = bo, qs = bo + 32, so = bo + 96, d = T[raw[bo + 108] | (raw[bo + 109] << 8)];
+        const a0 = (raw[so] | (raw[so + 1] << 8) | (raw[so + 2] << 16) | (raw[so + 3] << 24)) >>> 0;
+        const a1 = (raw[so + 4] | (raw[so + 5] << 8) | (raw[so + 6] << 16) | (raw[so + 7] << 24)) >>> 0;
+        const a2 = (raw[so + 8] | (raw[so + 9] << 8) | (raw[so + 10] << 16) | (raw[so + 11] << 24)) >>> 0;
+        const p0 = (a0 & 0x0f0f0f0f) | (((a2 >>> 0) & 0x03030303) << 4), p1 = (a1 & 0x0f0f0f0f) | (((a2 >>> 2) & 0x03030303) << 4);
+        const p2 = ((a0 >>> 4) & 0x0f0f0f0f) | (((a2 >>> 4) & 0x03030303) << 4), p3 = ((a1 >>> 4) & 0x0f0f0f0f) | (((a2 >>> 6) & 0x03030303) << 4);
+        for (let k = 0; k < 4; k++) { sc[k] = ((p0 >>> (k * 8)) & 63) - 32; sc[4 + k] = ((p1 >>> (k * 8)) & 63) - 32; sc[8 + k] = ((p2 >>> (k * 8)) & 63) - 32; sc[12 + k] = ((p3 >>> (k * 8)) & 63) - 32; }
+        let is = 0, yo = b * 256, m = 1;
+        for (let half = 0; half < 2; half++) {
+          const qo = qs + half * 32;
+          for (let shift = 0; shift < 8; shift += 2) {
+            let dl = d * sc[is++];
+            for (let l = 0; l < 16; l++) out[yo++] = dl * (((raw[qo + l] >> shift) & 3) - ((raw[hm + l] & m) ? 0 : 4));
+            dl = d * sc[is++];
+            for (let l = 0; l < 16; l++) out[yo++] = dl * (((raw[qo + 16 + l] >> shift) & 3) - ((raw[hm + 16 + l] & m) ? 0 : 4));
+            m <<= 1;
+          }
+        }
+      }
+      return;
+    }
+    if (W.k === 'q5k') {
+      const raw = W.raw, T = f16tab(), nbK = c >> 8, sc = _q4kSc, mn = _q4kMn;
+      for (let b = 0, bo = i * nbK * 176; b < nbK; b++, bo += 176) {
+        const d = T[raw[bo] | (raw[bo + 1] << 8)], dmin = T[raw[bo + 2] | (raw[bo + 3] << 8)], so = bo + 4, qh = bo + 16;
+        for (let j = 0; j < 4; j++) { sc[j] = raw[so + j] & 63; mn[j] = raw[so + j + 4] & 63; }
+        for (let j = 4; j < 8; j++) { sc[j] = (raw[so + j + 4] & 15) | ((raw[so + j - 4] >> 6) << 4); mn[j] = (raw[so + j + 4] >> 4) | ((raw[so + j] >> 6) << 4); }
+        for (let g = 0; g < 4; g++) {
+          const d1 = d * sc[g * 2], m1 = dmin * mn[g * 2], d2 = d * sc[g * 2 + 1], m2 = dmin * mn[g * 2 + 1];
+          const u1 = 1 << (g * 2), u2 = 1 << (g * 2 + 1), qo = bo + 48 + g * 32, oo = b * 256 + g * 64;
+          for (let l = 0; l < 32; l++) {
+            const v = raw[qo + l], hb = raw[qh + l];
+            out[oo + l] = d1 * ((v & 15) + ((hb & u1) ? 16 : 0)) - m1;
+            out[oo + 32 + l] = d2 * ((v >> 4) + ((hb & u2) ? 16 : 0)) - m2;
+          }
+        }
+      }
+      return;
+    }
+    if (W.k === 'q4k') {
+      const raw = W.raw, T = f16tab(), nbK = c >> 8, sc = _q4kSc, mn = _q4kMn;
+      for (let b = 0, bo = i * nbK * 144; b < nbK; b++, bo += 144) {
+        const d = T[raw[bo] | (raw[bo + 1] << 8)], dmin = T[raw[bo + 2] | (raw[bo + 3] << 8)], so = bo + 4;
+        for (let j = 0; j < 4; j++) { sc[j] = raw[so + j] & 63; mn[j] = raw[so + j + 4] & 63; }
+        for (let j = 4; j < 8; j++) { sc[j] = (raw[so + j + 4] & 15) | ((raw[so + j - 4] >> 6) << 4); mn[j] = (raw[so + j + 4] >> 4) | ((raw[so + j] >> 6) << 4); }
+        for (let g = 0; g < 4; g++) {
+          const d1 = d * sc[g * 2], m1 = dmin * mn[g * 2], d2 = d * sc[g * 2 + 1], m2 = dmin * mn[g * 2 + 1];
+          const qo = bo + 16 + g * 32, oo = b * 256 + g * 64;
+          for (let l = 0; l < 32; l++) { const v = raw[qo + l]; out[oo + l] = d1 * (v & 15) - m1; out[oo + 32 + l] = d2 * (v >> 4) - m2; }
+        }
+      }
+      return;
+    }
+    if (W.k === 'q6k') {
+      const raw = W.raw, T = f16tab(), nbK = c >> 8;
+      for (let b = 0, bo = i * nbK * 210; b < nbK; b++, bo += 210) {
+        const d = T[raw[bo + 208] | (raw[bo + 209] << 8)];
+        for (let half = 0; half < 2; half++) {
+          const ql = bo + half * 64, qh = bo + 128 + half * 32, sc = bo + 192 + half * 8, yo = b * 256 + half * 128;
+          for (let l = 0; l < 32; l++) {
+            const is = l >> 4, qv = raw[qh + l];
+            const q1 = ((raw[ql + l] & 15) | ((qv & 3) << 4)) - 32;
+            const q2 = ((raw[ql + l + 32] & 15) | (((qv >> 2) & 3) << 4)) - 32;
+            const q3 = ((raw[ql + l] >> 4) | (((qv >> 4) & 3) << 4)) - 32;
+            const q4 = ((raw[ql + l + 32] >> 4) | (((qv >> 6) & 3) << 4)) - 32;
+            const s0 = raw[sc + is], s2 = raw[sc + is + 2], s4 = raw[sc + is + 4], s6 = raw[sc + is + 6];
+            out[yo + l] = d * (s0 > 127 ? s0 - 256 : s0) * q1;
+            out[yo + l + 32] = d * (s2 > 127 ? s2 - 256 : s2) * q2;
+            out[yo + l + 64] = d * (s4 > 127 ? s4 - 256 : s4) * q3;
+            out[yo + l + 96] = d * (s6 > 127 ? s6 - 256 : s6) * q4;
+          }
+        }
+      }
+      return;
+    }
+    const q = W.q, s = W.s, o = i * c, so = i * (c >> 5);
+    for (let j = 0; j < c; j++) out[j] = q[o + j] * s[so + (j >> 5)];
+  };
+  const numMeta = (v, d) => { const n = typeof v === 'string' ? Number(v) : v; return typeof n === 'number' && isFinite(n) ? n : d; };
+  /* 読んだ ファイル(parse の 戻り)→ 動かせる 模型。合わなければ {ok:false, why} */
+  /* 頭の 言い分 → 形(cfg)と 字の つなぎ(merges)。どちらも 無ければ null */
+  const metaOf = (m) => {
+    const md = (m && m.meta) || {};
+    let cfg = null, merges = null;
+    if (m && m.kind === 'safepensor') {
+      try { cfg = md.arch ? JSON.parse(md.arch) : null; } catch (e) { cfg = null; }
+      try { merges = md.merges ? JSON.parse(md.merges) : null; } catch (e) { merges = null; }
+      if (cfg && typeof cfg !== 'object') cfg = null;
+      if (merges && !Array.isArray(merges)) merges = null;
+    } else if (m) {
+      const arch = typeof md['general.architecture'] === 'string' && md['general.architecture'] ? md['general.architecture'] : 'llama';
+      const g = (k, fk) => (md[arch + '.' + k] !== undefined ? md[arch + '.' + k] : md['coldcode.' + (fk || k)]);
+      const neoxArch = /^(qwen2|qwen3|qwen35|qwen3_next|qwen2moe|phi3|gemma\w*|lfm2|lfm2moe|lfm3|granite\w*|gptneox|stablelm|starcoder2|olmo2)$/i.test(arch);
+      const rt = g('rope.type');
+      const ropeNeox = rt !== undefined ? (rt === 2 || rt === 'neox') : neoxArch;
+      const isGemma = /^gemma/i.test(arch);
+      const isGemma4 = /^gemma4/i.test(arch);
+      const isGpt2 = /^gpt2/i.test(arch);
+      const isBert = /^(bert|nomic-bert|jina-bert)/i.test(arch);
+      const isRwkv = /^rwkv/i.test(arch);
+      const rawKv = g('attention.head_count_kv', 'head_count_kv');
+      const kvHeadsArr = (Array.isArray(rawKv) || ArrayBuffer.isView(rawKv)) ? Array.from(rawKv) : null;
+      const kvHeads = kvHeadsArr ? Math.max(1, ...kvHeadsArr) : numMeta(rawKv, 0);
+      const rawSwa = g('attention.sliding_window_pattern');
+      const swaPattern = (Array.isArray(rawSwa) || ArrayBuffer.isView(rawSwa)) ? Array.from(rawSwa).map(Boolean) : null;
+      cfg = {
+        arch: arch,
+        heads: numMeta(g('attention.head_count', 'head_count'), 0),
+        kvHeads: kvHeads,
+        kvHeadsArr: kvHeadsArr,
+        keyLen: numMeta(g('attention.key_length'), 0),
+        keyLenSwa: numMeta(g('attention.key_length_swa'), 0),
+        swaPattern: swaPattern,
+        slidingWindow: numMeta(g('attention.sliding_window'), 0),
+        ctx: numMeta(g('context_length'), 0),
+        theta: numMeta(g('rope.freq_base'), 10000),
+        thetaSwa: numMeta(g('rope.freq_base_swa'), 10000),
+        eps: numMeta(g('attention.layer_norm_rms_epsilon'), numMeta(g('attention.layer_norm_epsilon'), 1e-5)),
+        ropeNeox: ropeNeox,
+        noRope: isGpt2 || isBert || isRwkv,
+        bidirectional: isBert,
+        embScale: numMeta(g('embedding_scale'), isGemma ? -1 : 1),
+        residualScale: numMeta(g('residual_scale'), 1),
+        logitScale: numMeta(g('logit_scale'), 1),
+        logitSoftCap: numMeta(g('final_logit_softcapping'), 0),
+        act: (isGemma || isGpt2 || isBert) ? 'gelu' : 'silu',
+        attnScale: numMeta(g('attention.scale', 'attention_scale'), isGemma4 ? 1.0 : 0),
+        ropeDim: numMeta(g('rope.dimension_count'), 0),
+        vNorm: isGemma4,
+        shortconvLCache: numMeta(g('shortconv.l_cache'), 3),
+        ssmStateSize: numMeta(g('ssm.state_size'), 128),
+        ssmInnerSize: numMeta(g('ssm.inner_size'), 0),
+        ssmConvKernel: numMeta(g('ssm.conv_kernel'), 4),
+        ssmTimeStepRank: numMeta(g('ssm.time_step_rank'), 0),
+        ssmGroupCount: numMeta(g('ssm.group_count'), 1),
+        expertCount: numMeta(g('expert_count'), 0),
+        expertUsed: numMeta(g('expert_used_count'), 0)
+      };
+      const mm = md['tokenizer.ggml.merges'] !== undefined ? md['tokenizer.ggml.merges'] : md['coldcode.merges'];
+      if (mm && (Array.isArray(mm) || ArrayBuffer.isView(mm)) && (mm.length === 0 || typeof mm[0] === 'number') && mm.length % 2 === 0) { merges = []; for (let i = 0; i < mm.length; i += 2) merges.push([mm[i], mm[i + 1]]); }   /* 数の 並びは 型つきの 配列で 来る */
+    }
+    return { cfg: cfg, merges: merges };
+  };
+  /* 画面の 側の 字の 切り手(Worker に 模型を 渡した 時も 頼みを 切って 答えを 戻す ため)。合わなければ null */
+  const tokOf = (m) => {
+    try {
+      const mt = metaOf(m), emb = m && m.ok ? tens(m, 'token_embd.weight') : null;
+      if (!emb || emb.shape.length !== 2) return null;
+      const tk = mkTokAuto(m, mt, emb.shape[0]);
+      return tk && tk.n === emb.shape[0] ? tk : null;
+    } catch (e) { return null; }
+  };
+  /* 複素フェーザ漸化式 RoPE テーブル生成 (trig 呼出を O(ctx*half) -> O(half) に削減、64歩毎再正規化で高精度維持) */
+  const _buildRope = (ctx, hd, theta, ropeFreqs, ropeDim) => {
+    const rotDim = (ropeDim > 0 && ropeDim < hd) ? ropeDim : hd;
+    const half = rotDim >> 1, cos = new Float32Array(ctx * half), sin = new Float32Array(ctx * half);
+    const invBase = Math.log(theta || 10000) * (-2 / rotDim);
+    for (let i = 0; i < half; i++) {
+      const rf = (ropeFreqs && i < ropeFreqs.length && ropeFreqs[i] > 0) ? ropeFreqs[i] : 1;
+      const omega = Math.exp(i * invBase) / rf;
+      const dc = Math.cos(omega), ds = Math.sin(omega);
+      let c = 1, s = 0;
+      for (let t = 0, off = i; t < ctx; t++, off += half) {
+        cos[off] = c; sin[off] = s;
+        const nc = c * dc - s * ds;
+        const ns = s * dc + c * ds;
+        if ((t & 63) === 63) {
+          const inv = 1 / Math.hypot(nc, ns);
+          c = nc * inv; s = ns * inv;
+        } else { c = nc; s = ns; }
+      }
+    }
+    return { cos: cos, sin: sin };
+  };
+  const _finalizeModel = (m, mt, cfg, opts, E, O, nf, blk, FF, ropeFreqs, extras) => {
+    extras = extras || {};
+    const md = m.meta || {}, emb = tens(m, 'token_embd.weight');
+    const V = emb.shape[0], D = emb.shape[1], L = blk.length;
+    const H = cfg.heads || Math.max(1, D >> 5), H_kv = cfg.kvHeads || H;
+    const hd = cfg.keyLen || (D / H), kvDim = H_kv * hd;
+    const lim = limits();
+    const maxCtx = (opts && typeof opts.ctx === 'number' && opts.ctx >= 16) ? opts.ctx : lim.ctx;
+    const ctx = Math.min(maxCtx, Math.max(16, cfg.ctx || 512));
+    const tok = mkTokAuto(m, mt, V);
+    if (!tok || tok.n !== V) return bad('tokenizer');
+    const rMain = _buildRope(ctx, hd, cfg.theta || 10000, ropeFreqs, cfg.ropeDim || 0);
+    const hasSwa = blk.some((b) => b.swa);
+    const swaHd = cfg.keyLenSwa || hd;
+    const rSwa = (hasSwa && (swaHd !== hd || (cfg.thetaSwa && cfg.thetaSwa !== cfg.theta))) ? _buildRope(ctx, swaHd, cfg.thetaSwa || 10000, null, cfg.ropeDim || 0) : null;
+    let maxQDim = D, maxKvDim = kvDim;
+    for (let i = 0; i < L; i++) {
+      if (blk[i].qDim > maxQDim) maxQDim = blk[i].qDim;
+      if (blk[i].kvDim > maxKvDim) maxKvDim = blk[i].kvDim;
+    }
+    const ropeNeox = !!(cfg.ropeNeox || cfg.rope_type === 'neox' || cfg.rope_type === 2);
+    const embScale = cfg.embScale === -1 ? Math.sqrt(D) : (cfg.embScale || 1);
+    const logitSoftCap = cfg.logitSoftCap || 0;
+    const residualScale = cfg.residualScale || 1;
+    const logitScale = cfg.logitScale || 1;
+    return {
+      ok: true, V: V, D: D, L: L, H: H, H_kv: H_kv, kvDim: kvDim, maxQDim: maxQDim, maxKvDim: maxKvDim, hd: hd, FF: FF, ctx: ctx,
+      eps: cfg.eps || 1e-5, ropeNeox: ropeNeox, ropeDim: cfg.ropeDim || 0, noRope: !!cfg.noRope, bidirectional: !!cfg.bidirectional,
+      embScale: embScale, residualScale: residualScale, logitScale: logitScale, logitSoftCap: logitSoftCap,
+      act: cfg.act || 'silu', attnScale: cfg.attnScale || 0, vNorm: !!cfg.vNorm,
+      E: E, O: O, nf: nf, nfB: extras.nfB || null, posEmb: extras.posEmb || null, embNormW: extras.embNormW || null, embNormB: extras.embNormB || null,
+      blk: blk, tok: tok, cos: rMain.cos, sin: rMain.sin,
+      cosSwa: rSwa ? rSwa.cos : null, sinSwa: rSwa ? rSwa.sin : null,
+      name: md.name || md['general.name'] || '', kind: m.kind
+    };
+  };
+  const _loadBlockSync = (m, cfg, i, D, H, H_kv, hd, W, N, F1, BIAS) => {
+    const p = 'blk.' + i + '.';
+    const hasFfnNorm = !!tens(m, p + 'ffn_norm.weight');
+    const n1 = N(p + 'attn_norm'), n2 = hasFfnNorm ? N(p + 'ffn_norm') : N(p + 'post_attention_norm');
+    if (!n1 || !n2) return null;
+    const swa = !!(cfg.swaPattern && cfg.swaPattern[i]);
+    const lhd = (swa && cfg.keyLenSwa) ? cfg.keyLenSwa : hd;
+    const lHkv = (cfg.kvHeadsArr && cfg.kvHeadsArr[i] > 0) ? cfg.kvHeadsArr[i] : H_kv;
+    const lqDim = H * lhd, lkvDim = lHkv * lhd;
+    const b = { n1: n1, n1b: F1(p + 'attn_norm.bias', D), n2: n2, n2b: F1(p + 'ffn_norm.bias', D), swa: swa, hd: lhd, H_kv: lHkv, qDim: lqDim, kvDim: lkvDim, win: swa ? (cfg.slidingWindow || 0) : 0 };
+    const scIn = W(p + 'shortconv.in_proj');
+    const ssmIn = W(p + 'ssm_in');
+    const dnQkv = W(p + 'attn_qkv');
+    const rwR = W(p + 'time_mix_receptance');
+    if (rwR) {
+      /* RWKV-6 / RWKV-7 純 RNN 層 (O(1) メモリ) */
+      const rwK = W(p + 'time_mix_key'), rwV = W(p + 'time_mix_value'), rwO = W(p + 'time_mix_output');
+      const rwDec = F1(p + 'time_mix_decay', D) || F1(p + 'time_mix_w0', D), rwFirst = F1(p + 'time_mix_first', D);
+      const ckW = W(p + 'channel_mix_key'), cvW = W(p + 'channel_mix_value'), crW = W(p + 'channel_mix_receptance');
+      if (!rwK || !rwV || !rwO || !ckW || !cvW || !crW) return null;
+      b.rwkv = { rW: rwR, kW: rwK, vW: rwV, oW: rwO, decay: rwDec, first: rwFirst, ckW: ckW, cvW: cvW, crW: crW };
+      b.kvDim = 0;
+      return b;
+    } else if (scIn) {
+      const scConvT = tens(m, p + 'shortconv.conv.weight'), scOut = W(p + 'shortconv.out_proj');
+      const scConv = scConvT ? toF32(m, scConvT) : null;
+      if (!scConv || !scOut) return null;
+      const K = Math.max(1, (scConv.length / D) | 0);
+      b.shortconv = { inProj: scIn, conv: Float32Array.from(scConv), outProj: scOut, K: K, transposed: scConvT.shape.length === 2 && scConvT.shape[0] === K };
+      b.kvDim = 0;
+    } else if (ssmIn) {
+      const ssmOut = W(p + 'ssm_out'), ssmConvT = tens(m, p + 'ssm_conv1d.weight');
+      const ssmConv = ssmConvT ? toF32(m, ssmConvT) : null, ssmConvB = F1(p + 'ssm_conv1d.bias', 0);
+      const dtBias = F1(p + 'ssm_dt.bias', 0), ssmA = F1(p + 'ssm_a', 0), ssmD = F1(p + 'ssm_d', 0), ssmNorm = F1(p + 'ssm_norm.weight', 0);
+      if (!ssmOut || !ssmConv || !ssmA) return null;
+      const dInner = cfg.ssmInnerSize || ssmOut.c;
+      const dState = cfg.ssmStateSize || 128;
+      const nHeads = ssmA.length;
+      const nGroups = cfg.ssmGroupCount || 1;
+      const dConv = (ssmConvT.shape.length === 2 ? Math.min(ssmConvT.shape[0], ssmConvT.shape[1]) : cfg.ssmConvKernel) || 4;
+      b.mamba2 = { inProj: ssmIn, conv: Float32Array.from(ssmConv), convBias: ssmConvB, dtBias: dtBias, ssmA: ssmA, ssmD: ssmD, norm: ssmNorm, outProj: ssmOut, dInner: dInner, dState: dState, dConv: dConv, nHeads: nHeads, nGroups: nGroups, headDim: (dInner / nHeads) | 0 };
+      b.kvDim = 0;
+    } else if (dnQkv && tens(m, p + 'ssm_a')) {
+      const ssmOut = W(p + 'ssm_out'), ssmConvT = tens(m, p + 'ssm_conv1d.weight');
+      const ssmConv = ssmConvT ? toF32(m, ssmConvT) : null, ssmA = F1(p + 'ssm_a', 0), dtBias = F1(p + 'ssm_dt.bias', 0);
+      const alphaW = W(p + 'ssm_alpha'), betaW = W(p + 'ssm_beta'), ssmNorm = F1(p + 'ssm_norm.weight', 0), gateW = W(p + 'attn_gate');
+      if (!ssmOut || !ssmA) return null;
+      const nHeads = ssmA.length, dOut = ssmOut.c, dv = (dOut / nHeads) | 0;
+      const qkPerSide = (dnQkv.r - dOut) >> 1;
+      const dk = (cfg.ssmStateSize && qkPerSide % cfg.ssmStateSize === 0) ? cfg.ssmStateSize : Math.max(1, (qkPerSide / nHeads) | 0);
+      const nKHeads = Math.max(1, (qkPerSide / dk) | 0);
+      const dConv = (ssmConvT && ssmConvT.shape.length === 2 ? Math.min(ssmConvT.shape[0], ssmConvT.shape[1]) : cfg.ssmConvKernel) || 4;
+      b.deltanet = { qkv: dnQkv, conv: ssmConv ? Float32Array.from(ssmConv) : null, ssmA: ssmA, dtBias: dtBias, alpha: alphaW, beta: betaW, norm: ssmNorm, outProj: ssmOut, gate: gateW, nHeads: nHeads, nKHeads: nKHeads, dk: dk, dv: dv, dConv: dConv };
+      b.kvDim = 0;
+    } else if (dnQkv && !tens(m, p + 'ssm_a')) {
+      /* GPT-2 / BERT 融合 QKV アテンション層 */
+      b.qkv = dnQkv; b.qkvB = F1(p + 'attn_qkv.bias', dnQkv.r);
+      b.o = W(p + 'attn_output'); b.ob = F1(p + 'attn_output.bias', D);
+      if (!b.o) return null;
+    } else {
+      b.q = W(p + 'attn_q'); b.k = W(p + 'attn_k'); b.v = W(p + 'attn_v'); b.o = W(p + 'attn_output');
+      if (!b.q || !b.k || !b.o) return null;
+      if (!b.v && !cfg.vNorm) return null;
+      const gW = W(p + 'attn_gate'); if (gW) b.attnGate = gW;
+      const qb = BIAS(p + 'attn_q', lqDim), kb = BIAS(p + 'attn_k', lkvDim), vb = BIAS(p + 'attn_v', lkvDim), ob = BIAS(p + 'attn_output', D);
+      if (qb === false || kb === false || vb === false || ob === false) return null;
+      if (qb) b.qb = qb; if (kb) b.kb = kb; if (vb) b.vb = vb; if (ob) b.ob = ob;
+      const qn = F1(p + 'attn_q_norm.weight', lhd), kn = F1(p + 'attn_k_norm.weight', lhd);
+      if (qn) b.qn = qn; if (kn) b.kn = kn;
+      const qDouble = b.q.r === lqDim * 2 && b.q.c === D;
+      if (qDouble) b.qGateInterleaved = true;
+      if ((!qDouble && b.q.r !== lqDim) || b.q.c !== D || b.k.r !== lkvDim || b.k.c !== D || (b.v && (b.v.r !== lkvDim || b.v.c !== D)) || b.o.r !== D || b.o.c !== lqDim) return null;
+    }
+    const router = W(p + 'ffn_gate_inp');
+    if (router && router.c === D) {
+      const nExp = cfg.expertCount || router.r, topK = Math.max(1, Math.min(nExp, cfg.expertUsed || 2)), experts = [];
+      for (let e = 0; e < nExp; e++) {
+        const eg = W(p + 'ffn_gate.' + e), eu = W(p + 'ffn_up.' + e), ed = W(p + 'ffn_down.' + e);
+        if (!eg || !eu || !ed) return null;
+        experts.push({ g: eg, u: eu, d: ed });
+      }
+      const shg = W(p + 'ffn_gate_shexp'), shu = W(p + 'ffn_up_shexp'), shd = W(p + 'ffn_down_shexp');
+      b.moe = { router: router, nExp: nExp, topK: topK, experts: experts, shared: (shg && shu && shd) ? { g: shg, u: shu, d: shd } : null };
+    } else {
+      b.g = W(p + 'ffn_gate'); b.u = W(p + 'ffn_up'); b.d = W(p + 'ffn_down');
+      b.uB = F1(p + 'ffn_up.bias', 0); b.dB = F1(p + 'ffn_down.bias', D);
+      if (!b.u || !b.d) return null;
+      if (b.g && (b.g.c !== D || b.u.r !== b.g.r)) return null;
+      if (b.u.c !== D || b.d.r !== D || b.d.c !== b.u.r) return null;
+    }
+    const pan = hasFfnNorm ? F1(p + 'post_attention_norm.weight', D) : null, pfn = F1(p + 'post_ffw_norm.weight', D), lsc = F1(p + 'layer_output_scale.weight', 1);
+    if (pan) b.pan = pan; if (pfn) b.pfn = pfn; if (lsc) b.lsc = lsc[0];
+    return b;
+  };
+  const _parseHadamard = (m) => {
+    const md = (m && m.meta) || {};
+    const ver = numMeta(md['prism.hadamard.version'], 0);
+    if (!ver) return null;
+    const bs = numMeta(md['prism.hadamard.block_size'], 0) | 0;
+    if (!bs || (bs & (bs - 1)) !== 0) return null;
+    const wNames = new Set(Array.isArray(md['prism.hadamard.weight_names']) ? md['prism.hadamard.weight_names'] : []);
+    const invNames = new Set(Array.isArray(md['prism.hadamard.inverse_weight_names']) ? md['prism.hadamard.inverse_weight_names'] : []);
+    const signMap = Object.create(null);
+    const widths = md['prism.hadamard.sign_widths'], vals = md['prism.hadamard.sign_values'];
+    if (widths && vals) {
+      let off = 0;
+      for (let i = 0; i < widths.length; i++) {
+        const w = widths[i] | 0;
+        if (w > 0 && off + w <= vals.length) {
+          const sv = new Int8Array(w);
+          for (let j = 0; j < w; j++) sv[j] = vals[off + j] < 0 ? -1 : 1;
+          signMap[w] = sv;
+          off += w;
+        }
+      }
+    }
+    const gdnVGrouped = !!md['prism.hadamard.gdn_v_grouped'];
+    const arch = typeof md['general.architecture'] === 'string' ? md['general.architecture'] : 'qwen35';
+    const gdnNk = numMeta(md[arch + '.ssm.group_count'], 0) | 0;
+    const gdnNv = numMeta(md[arch + '.ssm.time_step_rank'], 0) | 0;
+    const attach = (qm, name) => {
+      if (!qm) return qm;
+      if (wNames.has(name) && (qm.c % bs) === 0) {
+        let gdnPerm = null;
+        if (gdnVGrouped && name.includes('.ssm_out.') && gdnNk > 0 && gdnNv > gdnNk && (gdnNv % gdnNk) === 0 && (qm.c % gdnNv) === 0) {
+          gdnPerm = { hd: (qm.c / gdnNv) | 0, nk: gdnNk, rep: (gdnNv / gdnNk) | 0 };
+        }
+        qm.hdmd = { bs: bs, signs: signMap[qm.c] || null, gdnPerm: gdnPerm };
+      }
+      if (invNames.has(name) && (qm.c % bs) === 0) qm.hdmdInv = { bs: bs, signs: signMap[qm.c] || null };
+      return qm;
+    };
+    return { bs: bs, attach: attach };
+  };
+  const load = (m, opts) => {
+    if (!m || !m.ok) return bad('parse');
+    try {
+      const mt = metaOf(m), cfg = mt.cfg;
+      if (!cfg) return bad('arch');
+      const emb = tens(m, 'token_embd.weight'); if (!emb || emb.shape.length !== 2) return bad('shape:token_embd');
+      const D = emb.shape[1];
+      let L = 0; while ((tens(m, 'blk.' + L + '.attn_norm.weight') || tens(m, 'blk.' + L + '.attn_q.weight')) && !tens(m, 'blk.' + L + '.nextn.eh_proj.weight')) L++;
+      if (!L || L > 128) return bad('shape:blocks');
+      const H = cfg.heads || Math.max(1, D >> 5), H_kv = cfg.kvHeads || H, hd = cfg.keyLen || (D / H);
+      if (!Number.isInteger(hd) || hd % 2 || H % H_kv) return bad('shape:heads');
+      const hm = _parseHadamard(m);
+      const W = (n) => { const t = tens(m, n + '.weight'); if (!t) return null; const qm = qmatFrom(m, t, tens(m, n + '.scale')); return hm ? hm.attach(qm, t.name) : qm; };
+      const N = (n) => { const t = tens(m, n + '.weight'); if (!t || t.n !== D) return null; const f = toF32(m, t); return f ? Float32Array.from(f) : null; };
+      const F1 = (n, len) => { const t = tens(m, n); if (!t || (len && t.n !== len)) return null; const f = toF32(m, t); return f ? Float32Array.from(f) : null; };
+      const BIAS = (n, len) => { const t = tens(m, n + '.bias'); if (!t) return null; if (t.n !== len) return false; const f = toF32(m, t); return f ? Float32Array.from(f) : false; };
+      const E = W('token_embd'), nf = N('output_norm'); if (!E || !nf) return bad('weights');
+      const O = tens(m, 'output.weight') ? W('output') : E;
+      if (!O) return bad('weights:output');
+      const blk = [];
+      let FF = 0;
+      for (let i = 0; i < L; i++) {
+        const b = _loadBlockSync(m, cfg, i, D, H, H_kv, hd, W, N, F1, BIAS);
+        if (!b) return bad('weights:blk.' + i);
+        if (b.moe) { for (const ex of b.moe.experts) FF = Math.max(FF, ex.g.r); if (b.moe.shared) FF = Math.max(FF, b.moe.shared.g.r); }
+        else if (b.rwkv) FF = Math.max(FF, b.rwkv.ckW.r);
+        else if (b.u) FF = Math.max(FF, b.u.r);
+        blk.push(b);
+      }
+      const ropeFreqs = F1('rope_freqs.weight', 0);
+      const extras = { nfB: F1('output_norm.bias', D), posEmb: F1('position_embd.weight', 0), embNormW: F1('token_embd_norm.weight', D), embNormB: F1('token_embd_norm.bias', D) };
+      return _finalizeModel(m, mt, cfg, opts, E, O, nf, blk, FF, ropeFreqs, extras);
+    } catch (e) { return bad('error'); }
+  };
+  /* ---- 2GB 超モデル用ストリーミング非同期ローダ (parseStream の結果からテンソル単位で読み込み、単一 ArrayBuffer 上限を回避) ---- */
+  const loadStream = async (m, opts) => {
+    if (!m || !m.ok) return bad('parse');
+    if (!m.streaming || typeof m.readTensor !== 'function') return load(m, opts);
+    try {
+      const mt = metaOf(m), cfg = mt.cfg;
+      if (!cfg) return bad('arch');
+      const emb = tens(m, 'token_embd.weight'); if (!emb || emb.shape.length !== 2) return bad('shape:token_embd');
+      const D = emb.shape[1];
+      let L = 0; while ((tens(m, 'blk.' + L + '.attn_norm.weight') || tens(m, 'blk.' + L + '.attn_q.weight')) && !tens(m, 'blk.' + L + '.nextn.eh_proj.weight')) L++;
+      if (!L || L > 128) return bad('shape:blocks');
+      const H = cfg.heads || Math.max(1, D >> 5), H_kv = cfg.kvHeads || H, hd = cfg.keyLen || (D / H);
+      if (!Number.isInteger(hd) || hd % 2 || H % H_kv) return bad('shape:heads');
+      const hm = _parseHadamard(m);
+      const readW = async (n) => {
+        const t = tens(m, n + '.weight'); if (!t) return null;
+        const raw = await m.readTensor(t.name); if (!raw) return null;
+        const st = tens(m, n + '.scale');
+        const tmpBy = {};
+        const tLoc = Object.assign({}, t, { off: 0, _u8: raw });
+        tmpBy[t.name] = tLoc;
+        let stLoc = null;
+        if (st) {
+          const sRaw = await m.readTensor(st.name);
+          if (sRaw) { stLoc = Object.assign({}, st, { off: 0, _u8: sRaw }); tmpBy[st.name] = stLoc; }
+        }
+        const qm = qmatFrom({ ok: true, u8: raw, by: tmpBy, _ownedRaw: true }, tLoc, stLoc);
+        return hm ? hm.attach(qm, t.name) : qm;
+      };
+      const readF1 = async (name, len) => {
+        const t = tens(m, name); if (!t || (len && t.n !== len)) return null;
+        const f = await m.readTensorF32(t.name);
+        return f ? Float32Array.from(f) : null;
+      };
+      const readN = (n) => readF1(n + '.weight', D);
+      const readBias = async (n, len) => {
+        const t = tens(m, n + '.bias'); if (!t) return null;
+        if (t.n !== len) return false;
+        const f = await m.readTensorF32(t.name);
+        return f ? Float32Array.from(f) : false;
+      };
+      const E = await readW('token_embd'), nf = await readN('output_norm');
+      if (!E || !nf) return bad('weights');
+      const O = tens(m, 'output.weight') ? await readW('output') : E;
+      if (!O) return bad('weights:output');
+      const blk = [];
+      let FF = 0;
+      const onProg = opts && typeof opts.onProgress === 'function' ? opts.onProgress : null;
+      for (let i = 0; i < L; i++) {
+        const p = 'blk.' + i + '.';
+        const swa = !!(cfg.swaPattern && cfg.swaPattern[i]);
+        const lhd = (swa && cfg.keyLenSwa) ? cfg.keyLenSwa : hd;
+        const lHkv = (cfg.kvHeadsArr && cfg.kvHeadsArr[i] > 0) ? cfg.kvHeadsArr[i] : H_kv;
+        const lqDim = H * lhd, lkvDim = lHkv * lhd;
+        const hasFfnNorm = !!tens(m, p + 'ffn_norm.weight');
+        const b = { n1: await readN(p + 'attn_norm'), n2: hasFfnNorm ? (await readN(p + 'ffn_norm')) : (await readN(p + 'post_attention_norm')), swa: swa, hd: lhd, H_kv: lHkv, qDim: lqDim, kvDim: lkvDim, win: swa ? (cfg.slidingWindow || 0) : 0 };
+        if (!b.n1 || !b.n2) return bad('weights:' + p);
+        const scIn = await readW(p + 'shortconv.in_proj');
+        const ssmIn = await readW(p + 'ssm_in');
+        const dnQkv = await readW(p + 'attn_qkv');
+        if (scIn) {
+          const scConvT = tens(m, p + 'shortconv.conv.weight'), scConv = scConvT ? await readF1(scConvT.name, 0) : null, scOut = await readW(p + 'shortconv.out_proj');
+          if (!scConv || !scOut) return bad('weights:' + p + 'shortconv');
+          const K = Math.max(1, (scConv.length / D) | 0);
+          b.shortconv = { inProj: scIn, conv: scConv, outProj: scOut, K: K, transposed: scConvT.shape.length === 2 && scConvT.shape[0] === K };
+          b.kvDim = 0;
+        } else if (ssmIn) {
+          const ssmOut = await readW(p + 'ssm_out'), ssmConvT = tens(m, p + 'ssm_conv1d.weight');
+          const ssmConv = ssmConvT ? await readF1(ssmConvT.name, 0) : null, ssmConvB = await readF1(p + 'ssm_conv1d.bias', 0);
+          const dtBias = await readF1(p + 'ssm_dt.bias', 0), ssmA = await readF1(p + 'ssm_a', 0), ssmD = await readF1(p + 'ssm_d', 0), ssmNorm = await readF1(p + 'ssm_norm.weight', 0);
+          if (!ssmOut || !ssmConv || !ssmA) return bad('weights:' + p + 'mamba2');
+          const dInner = cfg.ssmInnerSize || ssmOut.c, dState = cfg.ssmStateSize || 128, nHeads = ssmA.length, nGroups = cfg.ssmGroupCount || 1;
+          const dConv = (ssmConvT.shape.length === 2 ? Math.min(ssmConvT.shape[0], ssmConvT.shape[1]) : cfg.ssmConvKernel) || 4;
+          b.mamba2 = { inProj: ssmIn, conv: ssmConv, convBias: ssmConvB, dtBias: dtBias, ssmA: ssmA, ssmD: ssmD, norm: ssmNorm, outProj: ssmOut, dInner: dInner, dState: dState, dConv: dConv, nHeads: nHeads, nGroups: nGroups, headDim: (dInner / nHeads) | 0 };
+          b.kvDim = 0;
+        } else if (dnQkv && tens(m, p + 'ssm_a')) {
+          const ssmOut = await readW(p + 'ssm_out'), ssmConvT = tens(m, p + 'ssm_conv1d.weight');
+          const ssmConv = ssmConvT ? await readF1(ssmConvT.name, 0) : null, ssmA = await readF1(p + 'ssm_a', 0), dtBias = await readF1(p + 'ssm_dt.bias', 0);
+          const alphaW = await readW(p + 'ssm_alpha'), betaW = await readW(p + 'ssm_beta'), ssmNorm = await readF1(p + 'ssm_norm.weight', 0), gateW = await readW(p + 'attn_gate');
+          if (!ssmOut || !ssmA) return bad('weights:' + p + 'deltanet');
+          const nHeads = ssmA.length, dOut = ssmOut.c, dv = (dOut / nHeads) | 0;
+          const qkPerSide = (dnQkv.r - dOut) >> 1;
+          const dk = (cfg.ssmStateSize && qkPerSide % cfg.ssmStateSize === 0) ? cfg.ssmStateSize : Math.max(1, (qkPerSide / nHeads) | 0);
+          const nKHeads = Math.max(1, (qkPerSide / dk) | 0);
+          const dConv = (ssmConvT && ssmConvT.shape.length === 2 ? Math.min(ssmConvT.shape[0], ssmConvT.shape[1]) : cfg.ssmConvKernel) || 4;
+          b.deltanet = { qkv: dnQkv, conv: ssmConv, ssmA: ssmA, dtBias: dtBias, alpha: alphaW, beta: betaW, norm: ssmNorm, outProj: ssmOut, gate: gateW, nHeads: nHeads, nKHeads: nKHeads, dk: dk, dv: dv, dConv: dConv };
+          b.kvDim = 0;
+        } else {
+          b.q = await readW(p + 'attn_q'); b.k = await readW(p + 'attn_k'); b.v = await readW(p + 'attn_v'); b.o = await readW(p + 'attn_output');
+          if (!b.q || !b.k || !b.o) return bad('weights:' + p);
+          if (!b.v && !cfg.vNorm) return bad('weights:' + p + 'v');
+          const gW = await readW(p + 'attn_gate'); if (gW) b.attnGate = gW;
+          const qb = await readBias(p + 'attn_q', lqDim), kb = await readBias(p + 'attn_k', lkvDim), vb = await readBias(p + 'attn_v', lkvDim), ob = await readBias(p + 'attn_output', D);
+          if (qb === false || kb === false || vb === false || ob === false) return bad('shape:' + p + 'bias');
+          if (qb) b.qb = qb; if (kb) b.kb = kb; if (vb) b.vb = vb; if (ob) b.ob = ob;
+          const qn = await readF1(p + 'attn_q_norm.weight', lhd), kn = await readF1(p + 'attn_k_norm.weight', lhd);
+          if (qn) b.qn = qn; if (kn) b.kn = kn;
+          const qDouble = b.q.r === lqDim * 2 && b.q.c === D;
+          if (qDouble) b.qGateInterleaved = true;
+          if ((!qDouble && b.q.r !== lqDim) || b.q.c !== D || b.k.r !== lkvDim || b.k.c !== D || (b.v && (b.v.r !== lkvDim || b.v.c !== D)) || b.o.r !== D || b.o.c !== lqDim) return bad('shape:' + p + 'attn');
+        }
+        const router = await readW(p + 'ffn_gate_inp');
+        if (router && router.c === D) {
+          const nExp = cfg.expertCount || router.r, topK = Math.max(1, Math.min(nExp, cfg.expertUsed || 2)), experts = [];
+          for (let e = 0; e < nExp; e++) {
+            const eg = await readW(p + 'ffn_gate.' + e), eu = await readW(p + 'ffn_up.' + e), ed = await readW(p + 'ffn_down.' + e);
+            if (!eg || !eu || !ed) return bad('weights:' + p + 'expert.' + e);
+            FF = Math.max(FF, eg.r); experts.push({ g: eg, u: eu, d: ed });
+          }
+          const shg = await readW(p + 'ffn_gate_shexp'), shu = await readW(p + 'ffn_up_shexp'), shd = await readW(p + 'ffn_down_shexp');
+          b.moe = { router: router, nExp: nExp, topK: topK, experts: experts, shared: (shg && shu && shd) ? { g: shg, u: shu, d: shd } : null };
+          if (shg) FF = Math.max(FF, shg.r);
+        } else {
+          b.g = await readW(p + 'ffn_gate'); b.u = await readW(p + 'ffn_up'); b.d = await readW(p + 'ffn_down');
+          if (!b.g || !b.u || !b.d) return bad('weights:' + p + 'ffn');
+          FF = Math.max(FF, b.g.r);
+          if (b.g.c !== D || b.u.r !== b.g.r || b.u.c !== D || b.d.r !== D || b.d.c !== b.g.r) return bad('shape:' + p + 'ffn');
+        }
+        const pan = hasFfnNorm ? (await readF1(p + 'post_attention_norm.weight', D)) : null, pfn = await readF1(p + 'post_ffw_norm.weight', D), lsc = await readF1(p + 'layer_output_scale.weight', 1);
+        if (pan) b.pan = pan; if (pfn) b.pfn = pfn; if (lsc) b.lsc = lsc[0];
+        blk.push(b);
+        if (onProg) onProg({ layer: i + 1, totalLayers: L, pct: Math.round(((i + 1) * 100) / L) });
+      }
+      const ropeFreqs = await readF1('rope_freqs.weight', 0);
+      return _finalizeModel(m, mt, cfg, opts, E, O, nf, blk, FF, ropeFreqs);
+    } catch (e) { return bad('error'); }
+  };
+
+  /* ---- 1 回の 会話の 控え(KV: f32 / f16 / q8 量子化 + Attention Sink + 層別 KV 次元対応)と 一歩 ---- */
+  const session = (M, opt) => {
+    opt = opt || {};
+    const D = M.D, qD = M.maxQDim || D, kvD = M.maxKvDim || M.kvDim || D, F = M.FF, ctx = M.ctx;
+    const kvQuant = (opt.kvQuant === 'f16' || opt.kvQuant === 'q8') ? opt.kvQuant : 'f32';
+    const sink = opt.attentionSink ? Math.max(0, Math.min(opt.attentionSink | 0, ctx - 2)) : 0;
+    const hasGate = M.blk.some((bl) => bl && bl.attnGate);
+    const S = { M: M, pos: 0, seen: 0, sink: sink, steering: opt.steering || null, kvQuant: kvQuant, x: new Float64Array(D), h: new Float64Array(D), q: new Float64Array(qD), k: new Float64Array(kvD), v: new Float64Array(kvD), a: new Float64Array(qD), ag: hasGate ? new Float64Array(qD) : null, t: new Float64Array(D),
+      g: new Float64Array(F), u: new Float64Array(F), sc: new Float64Array(ctx), logits: new Float32Array(M.V), K: [], Vc: [], Ks: kvQuant === 'q8' ? [] : null, Vs: kvQuant === 'q8' ? [] : null, rec: [] };
+    for (let l = 0; l < M.L; l++) {
+      const bl = M.blk[l];
+      const lkv = (bl && bl.kvDim !== undefined) ? bl.kvDim : (M.kvDim || D);
+      if (lkv > 0) {
+        if (kvQuant === 'f16') { S.K.push(new Uint16Array(ctx * lkv)); S.Vc.push(new Uint16Array(ctx * lkv)); }
+        else if (kvQuant === 'q8') { S.K.push(new Int8Array(ctx * lkv)); S.Vc.push(new Int8Array(ctx * lkv)); S.Ks.push(new Float32Array(ctx)); S.Vs.push(new Float32Array(ctx)); }
+        else { S.K.push(new Float32Array(ctx * lkv)); S.Vc.push(new Float32Array(ctx * lkv)); }
+      } else {
+        S.K.push(null); S.Vc.push(null);
+        if (kvQuant === 'q8') { S.Ks.push(null); S.Vs.push(null); }
+      }
+      if (bl && bl.shortconv) {
+        S.rec.push({ kind: 'shortconv', hist: new Float64Array(Math.max(1, bl.shortconv.K - 1) * D), proj: new Float64Array(bl.shortconv.inProj.r), y: new Float64Array(D) });
+      } else if (bl && bl.mamba2) {
+        const mb = bl.mamba2, dConvDim = mb.dInner + 2 * mb.nGroups * mb.dState;
+        S.rec.push({ kind: 'mamba2', convHist: new Float64Array(Math.max(1, mb.dConv - 1) * dConvDim), hState: new Float64Array(mb.nHeads * mb.headDim * mb.dState), u: new Float64Array(mb.inProj.r), xbc: new Float64Array(dConvDim), y: new Float64Array(mb.dInner) });
+      } else if (bl && bl.deltanet) {
+        const dn = bl.deltanet;
+        S.rec.push({ kind: 'deltanet', convHist: new Float64Array(Math.max(1, dn.dConv - 1) * dn.qkv.r), hState: new Float64Array(dn.nHeads * dn.dk * dn.dv), qkv: new Float64Array(dn.qkv.r), qkvC: new Float64Array(dn.qkv.r), alpha: new Float64Array(dn.nHeads), beta: new Float64Array(dn.nHeads), y: new Float64Array(dn.outProj.c), gBuf: dn.gate ? new Float64Array(dn.gate.r) : null });
+      } else if (bl && bl.rwkv) {
+        const rw = bl.rwkv;
+        S.rec.push({ kind: 'rwkv', prevX: new Float64Array(D), prevC: new Float64Array(D), wkvNum: new Float64Array(D), wkvDen: new Float64Array(D), r: new Float64Array(D), k: new Float64Array(D), v: new Float64Array(D), wkv: new Float64Array(D), ck: new Float64Array(rw.ckW.r) });
+      } else {
+        S.rec.push(null);
+      }
+    }
+    return S;
+  };
+  /* Attention Sink (StreamingLLM): 先頭 sink トークンを保持しつつ古いウィンドウをシフトし実質無限コンテキスト化 */
+  const kvShiftSink = (S) => {
+    const M = S.M, ctx = M.ctx, sink = S.sink;
+    if (!(sink > 0) || S.pos < ctx) return false;
+    const drop = Math.max(1, (ctx - sink) >> 2);
+    const keepFrom = sink + drop, keepLen = ctx - keepFrom;
+    for (let l = 0; l < M.L; l++) {
+      if (!S.K[l]) continue;
+      const kvD = (M.blk[l] && M.blk[l].kvDim) || M.kvDim || M.D;
+      const dstOff = sink * kvD, srcOff = keepFrom * kvD, endOff = ctx * kvD;
+      S.K[l].copyWithin(dstOff, srcOff, endOff);
+      S.Vc[l].copyWithin(dstOff, srcOff, endOff);
+      if (S.Ks && S.Ks[l]) { S.Ks[l].copyWithin(sink, keepFrom, ctx); S.Vs[l].copyWithin(sink, keepFrom, ctx); }
+    }
+    S.pos = sink + keepLen;
+    return true;
+  };
+  const kvWrite = (S, l, pos, kvD) => {
+    const K = S.K[l], Vc = S.Vc[l], ko = pos * kvD;
+    if (S.kvQuant === 'f16') {
+      for (let i = 0; i < kvD; i++) { K[ko + i] = f2h(S.k[i]); Vc[ko + i] = f2h(S.v[i]); }
+    } else if (S.kvQuant === 'q8') {
+      let ak = 0, av = 0;
+      for (let i = 0; i < kvD; i++) { const a = Math.abs(S.k[i]), b = Math.abs(S.v[i]); if (a > ak) ak = a; if (b > av) av = b; }
+      const sk = ak / 127, ik = sk ? 127 / ak : 0, sv = av / 127, iv = sv ? 127 / av : 0;
+      S.Ks[l][pos] = sk; S.Vs[l][pos] = sv;
+      for (let i = 0; i < kvD; i++) {
+        let qk = Math.round(S.k[i] * ik), qv = Math.round(S.v[i] * iv);
+        if (qk > 127) qk = 127; else if (qk < -127) qk = -127;
+        if (qv > 127) qv = 127; else if (qv < -127) qv = -127;
+        K[ko + i] = qk; Vc[ko + i] = qv;
+      }
+    } else {
+      for (let i = 0; i < kvD; i++) { K[ko + i] = S.k[i]; Vc[ko + i] = S.v[i]; }
+    }
+  };
+  const kvAttn = (S, l, pos, M, kvD, hd, gqa, win) => {
+    const K = S.K[l], Vc = S.Vc[l], a = S.a, sq = S.q, sc = S.sc, sc1 = M.attnScale > 0 ? M.attnScale : (1 / Math.sqrt(hd));
+    const kvq = S.kvQuant, T = kvq === 'f16' ? f16tab() : null, Ks = S.Ks ? S.Ks[l] : null, Vs = S.Vs ? S.Vs[l] : null;
+    const t0 = (win > 0 && pos >= win) ? (pos - win + 1) : 0, hd4 = hd - 3;
+    for (let hh = 0; hh < M.H; hh++) {
+      const b = hh * hd, bkv = ((hh / gqa) | 0) * hd; let mx = -Infinity;
+      if (kvq === 'f16') {
+        for (let t = t0; t <= pos; t++) {
+          let d = 0, i = 0; const o = t * kvD + bkv;
+          for (; i < hd4; i += 4) d += sq[b + i] * T[K[o + i]] + sq[b + i + 1] * T[K[o + i + 1]] + sq[b + i + 2] * T[K[o + i + 2]] + sq[b + i + 3] * T[K[o + i + 3]];
+          for (; i < hd; i++) d += sq[b + i] * T[K[o + i]];
+          d *= sc1; sc[t] = d; if (d > mx) mx = d;
+        }
+      } else if (kvq === 'q8') {
+        for (let t = t0; t <= pos; t++) {
+          let d = 0, i = 0; const o = t * kvD + bkv;
+          for (; i < hd4; i += 4) d += sq[b + i] * K[o + i] + sq[b + i + 1] * K[o + i + 1] + sq[b + i + 2] * K[o + i + 2] + sq[b + i + 3] * K[o + i + 3];
+          for (; i < hd; i++) d += sq[b + i] * K[o + i];
+          d *= Ks[t] * sc1; sc[t] = d; if (d > mx) mx = d;
+        }
+      } else {
+        for (let t = t0; t <= pos; t++) {
+          let d = 0, i = 0; const o = t * kvD + bkv;
+          for (; i < hd4; i += 4) d += sq[b + i] * K[o + i] + sq[b + i + 1] * K[o + i + 1] + sq[b + i + 2] * K[o + i + 2] + sq[b + i + 3] * K[o + i + 3];
+          for (; i < hd; i++) d += sq[b + i] * K[o + i];
+          d *= sc1; sc[t] = d; if (d > mx) mx = d;
+        }
+      }
+      let z = 0; for (let t = t0; t <= pos; t++) { const e = Math.exp(sc[t] - mx); sc[t] = e; z += e; }
+      const invZ = 1 / z;
+      for (let i = 0; i < hd; i++) a[b + i] = 0;
+      if (kvq === 'f16') {
+        for (let t = t0; t <= pos; t++) {
+          const w = sc[t] * invZ, o = t * kvD + bkv; let i = 0;
+          for (; i < hd4; i += 4) { a[b + i] += w * T[Vc[o + i]]; a[b + i + 1] += w * T[Vc[o + i + 1]]; a[b + i + 2] += w * T[Vc[o + i + 2]]; a[b + i + 3] += w * T[Vc[o + i + 3]]; }
+          for (; i < hd; i++) a[b + i] += w * T[Vc[o + i]];
+        }
+      } else if (kvq === 'q8') {
+        for (let t = t0; t <= pos; t++) {
+          const w = sc[t] * invZ * Vs[t], o = t * kvD + bkv; let i = 0;
+          for (; i < hd4; i += 4) { a[b + i] += w * Vc[o + i]; a[b + i + 1] += w * Vc[o + i + 1]; a[b + i + 2] += w * Vc[o + i + 2]; a[b + i + 3] += w * Vc[o + i + 3]; }
+          for (; i < hd; i++) a[b + i] += w * Vc[o + i];
+        }
+      } else {
+        for (let t = t0; t <= pos; t++) {
+          const w = sc[t] * invZ, o = t * kvD + bkv; let i = 0;
+          for (; i < hd4; i += 4) { a[b + i] += w * Vc[o + i]; a[b + i + 1] += w * Vc[o + i + 1]; a[b + i + 2] += w * Vc[o + i + 2]; a[b + i + 3] += w * Vc[o + i + 3]; }
+          for (; i < hd; i++) a[b + i] += w * Vc[o + i];
+        }
+      }
+    }
+  };
+  const rms = (x, w, eps, out) => {
+    const n = x.length, n4 = n - 3;
+    let s = 0, i = 0;
+    for (; i < n4; i += 4) s += x[i] * x[i] + x[i + 1] * x[i + 1] + x[i + 2] * x[i + 2] + x[i + 3] * x[i + 3];
+    for (; i < n; i++) s += x[i] * x[i];
+    const r = 1 / Math.sqrt(s / n + eps);
+    for (i = 0; i < n4; i += 4) {
+      out[i] = x[i] * r * w[i]; out[i + 1] = x[i + 1] * r * w[i + 1];
+      out[i + 2] = x[i + 2] * r * w[i + 2]; out[i + 3] = x[i + 3] * r * w[i + 3];
+    }
+    for (; i < n; i++) out[i] = x[i] * r * w[i];
+  };
+  const rmsHead = (v, nH, hd, w, eps) => {
+    for (let hh = 0; hh < nH; hh++) {
+      const b = hh * hd;
+      let s = 0;
+      for (let i = 0; i < hd; i++) s += v[b + i] * v[b + i];
+      const r = 1 / Math.sqrt(s / hd + eps);
+      for (let i = 0; i < hd; i++) v[b + i] = v[b + i] * r * w[i];
+    }
+  };
+  const rmsHeadNoWeight = (v, nH, hd, eps) => {
+    for (let hh = 0; hh < nH; hh++) {
+      const b = hh * hd;
+      let s = 0;
+      for (let i = 0; i < hd; i++) s += v[b + i] * v[b + i];
+      const r = 1 / Math.sqrt(s / hd + eps);
+      for (let i = 0; i < hd; i++) v[b + i] *= r;
+    }
+  };
+  /* 統一ストライド・2ペア展開 複素回転カーネル (ゼロアロケーション) */
+  const ropeAt = (M, v, pos, nH, hdIn, cosIn, sinIn) => {
+    const hd = hdIn || M.hd, rotDim = (M.ropeDim > 0 && M.ropeDim < hd) ? M.ropeDim : hd, half = rotDim >> 1, co = pos * half, H = nH || M.H;
+    const cs = cosIn || M.cos, sn = sinIn || M.sin, half2 = half & ~1;
+    const stepStride = M.ropeNeox ? 1 : 2;
+    const mateDelta = M.ropeNeox ? half : 1;
+    const step2 = stepStride << 1;
+    for (let h = 0, base = 0; h < H; h++, base += hd) {
+      let i = 0, p = base;
+      for (; i < half2; i += 2, p += step2) {
+        const q = p + stepStride;
+        const c0 = cs[co + i], s0 = sn[co + i], re0 = v[p], im0 = v[p + mateDelta];
+        const c1 = cs[co + i + 1], s1 = sn[co + i + 1], re1 = v[q], im1 = v[q + mateDelta];
+        v[p + mateDelta] = im0 * c0 + re0 * s0;
+        v[p] = -(im0 * s0) + re0 * c0;
+        v[q + mateDelta] = im1 * c1 + re1 * s1;
+        v[q] = -(im1 * s1) + re1 * c1;
+      }
+      if (i < half) {
+        const c = cs[co + i], s = sn[co + i], re = v[p], im = v[p + mateDelta];
+        v[p + mateDelta] = im * c + re * s;
+        v[p] = -(im * s) + re * c;
+      }
+    }
+  };
+  /* MoE (Mixture of Experts) Top-K ルーティング FFN — ゼロアロケーション */
+  let _moeLogits = new Float64Array(64), _moeIdx = new Int32Array(16), _moeWts = new Float64Array(16);
+  const moeFFN = (S, moe, D, x) => {
+    if (moe.nExp > _moeLogits.length) _moeLogits = new Float64Array(moe.nExp);
+    if (moe.topK > _moeIdx.length) { _moeIdx = new Int32Array(moe.topK); _moeWts = new Float64Array(moe.topK); }
+    const rLogits = _moeLogits, topIdx = _moeIdx, wts = _moeWts, K = moe.topK;
+    mv(moe.router, S.h, rLogits);
+    let filled = 0;
+    for (let e = 0; e < moe.nExp; e++) {
+      const v = rLogits[e];
+      if (filled < K) {
+        let j = filled++;
+        while (j > 0 && rLogits[topIdx[j - 1]] < v) { topIdx[j] = topIdx[j - 1]; j--; }
+        topIdx[j] = e;
+      } else if (v > rLogits[topIdx[K - 1]]) {
+        let j = K - 1;
+        while (j > 0 && rLogits[topIdx[j - 1]] < v) { topIdx[j] = topIdx[j - 1]; j--; }
+        topIdx[j] = e;
+      }
+    }
+    const mx = rLogits[topIdx[0]];
+    let zSum = 0;
+    for (let k = 0; k < filled; k++) { const w = Math.exp(rLogits[topIdx[k]] - mx); wts[k] = w; zSum += w; }
+    const invZ = zSum > 0 ? 1 / zSum : 1;
+    const g = S.g, u = S.u;
+    for (let k = 0; k < filled; k++) {
+      const ex = moe.experts[topIdx[k]], wk = wts[k] * invZ, eff = ex.g.r;
+      mv(ex.g, S.h, g); mv(ex.u, S.h, u);
+      for (let i = 0; i < eff; i++) { const z = g[i]; g[i] = (z / (1 + Math.exp(-z))) * u[i]; }
+      mv(ex.d, g, S.t);
+      for (let i = 0; i < D; i++) x[i] += wk * S.t[i];
+    }
+    if (moe.shared) {
+      const sh = moe.shared, eff = sh.g.r;
+      mv(sh.g, S.h, g); mv(sh.u, S.h, u);
+      for (let i = 0; i < eff; i++) { const z = g[i]; g[i] = (z / (1 + Math.exp(-z))) * u[i]; }
+      mv(sh.d, g, S.t);
+      for (let i = 0; i < D; i++) x[i] += S.t[i];
+    }
+  };
+  /* ---- LFM2 / LFM2.5 / LFM3 ShortConv (Gated Causal Depthwise 1D Conv, O(1) メモリ) ---- */
+  const shortConvStep = (S, l, sc, D, h, out) => {
+    const st = S.rec[l], K = sc.K, hist = st.hist, proj = st.proj, y = st.y, cw = sc.conv, tr = sc.transposed;
+    mv(sc.inProj, h, proj);
+    const km1 = K - 1;
+    for (let d = 0; d < D; d++) {
+      const bVal = proj[d], cVal = proj[D + d], xVal = proj[2 * D + d];
+      const bx = bVal * xVal;
+      let acc = bx * (tr ? cw[km1 * D + d] : cw[d * K + km1]);
+      for (let k = 0; k < km1; k++) acc += hist[k * D + d] * (tr ? cw[k * D + d] : cw[d * K + k]);
+      if (km1 > 0) {
+        for (let k = 0; k < km1 - 1; k++) hist[k * D + d] = hist[(k + 1) * D + d];
+        hist[(km1 - 1) * D + d] = bx;
+      }
+      y[d] = cVal * acc;
+    }
+    mv(sc.outProj, y, out);
+  };
+  /* ---- Granite 4 Hybrid Mamba-2 SSM 層 (O(1) 状態更新) ---- */
+  const mamba2Step = (S, l, mb, M, h, out) => {
+    const st = S.rec[l], u = st.u, xbc = st.xbc, y = st.y, hist = st.convHist, H = st.hState;
+    const dInner = mb.dInner, dState = mb.dState, nHeads = mb.nHeads, nGroups = mb.nGroups, pDim = mb.headDim, dConv = mb.dConv;
+    const dConvDim = dInner + 2 * nGroups * dState, km1 = dConv - 1;
+    mv(mb.inProj, h, u);
+    for (let c = 0; c < dConvDim; c++) {
+      const cur = u[dInner + c];
+      let acc = cur * mb.conv[c * dConv + km1] + (mb.convBias ? mb.convBias[c] : 0);
+      for (let k = 0; k < km1; k++) acc += hist[k * dConvDim + c] * mb.conv[c * dConv + k];
+      if (km1 > 0) {
+        for (let k = 0; k < km1 - 1; k++) hist[k * dConvDim + c] = hist[(k + 1) * dConvDim + c];
+        hist[(km1 - 1) * dConvDim + c] = cur;
+      }
+      xbc[c] = acc / (1 + Math.exp(-acc)); /* SiLU */
+    }
+    const dtOff = dInner + dConvDim, bOff = dInner, cOff = dInner + nGroups * dState;
+    for (let hh = 0; hh < nHeads; hh++) {
+      const dtRaw = u[dtOff + hh] + (mb.dtBias ? mb.dtBias[hh] : 0);
+      const dt = dtRaw > 20 ? dtRaw : Math.log1p(Math.exp(dtRaw)); /* softplus */
+      const dA = Math.exp(dt * mb.ssmA[hh]);
+      const dSkip = mb.ssmD ? mb.ssmD[hh] : 0;
+      const gIdx = ((hh * nGroups) / nHeads) | 0;
+      const bBase = bOff + gIdx * dState, cBase = cOff + gIdx * dState;
+      const hBase = hh * pDim * dState, xBase = hh * pDim;
+      for (let p = 0; p < pDim; p++) {
+        const xv = xbc[xBase + p], dtx = dt * xv, hp = hBase + p * dState;
+        let yp = dSkip * xv;
+        for (let n = 0; n < dState; n++) {
+          const nv = dA * H[hp + n] + dtx * xbc[bBase + n];
+          H[hp + n] = nv;
+          yp += nv * xbc[cBase + n];
+        }
+        const zv = u[xBase + p];
+        y[xBase + p] = yp * (zv / (1 + Math.exp(-zv)));
+      }
+    }
+    if (mb.norm) rms(y, mb.norm, M.eps, y);
+    mv(mb.outProj, y, out);
+  };
+  /* ---- Qwen 3.5 Gated DeltaNet 線形アテンション層 (O(1) デルタルール状態更新) ---- */
+  const deltaNetStep = (S, l, dn, M, h, out) => {
+    const st = S.rec[l], qkv = st.qkv, qkvC = st.qkvC, hist = st.convHist, H = st.hState, y = st.y;
+    const nH = dn.nHeads, nKH = dn.nKHeads || nH, gqaDN = Math.max(1, (nH / nKH) | 0);
+    const dk = dn.dk, dv = dn.dv, dConv = dn.dConv, km1 = dConv - 1, qkvDim = dn.qkv.r;
+    mv(dn.qkv, h, qkv);
+    if (dn.conv) {
+      for (let c = 0; c < qkvDim; c++) {
+        const cur = qkv[c];
+        let acc = cur * dn.conv[c * dConv + km1];
+        for (let k = 0; k < km1; k++) acc += hist[k * qkvDim + c] * dn.conv[c * dConv + k];
+        if (km1 > 0) {
+          for (let k = 0; k < km1 - 1; k++) hist[k * qkvDim + c] = hist[(k + 1) * qkvDim + c];
+          hist[(km1 - 1) * qkvDim + c] = cur;
+        }
+        qkvC[c] = acc / (1 + Math.exp(-acc));
+      }
+    } else {
+      for (let c = 0; c < qkvDim; c++) qkvC[c] = qkv[c] / (1 + Math.exp(-qkv[c]));
+    }
+    if (dn.alpha) mv(dn.alpha, h, st.alpha); else st.alpha.fill(0);
+    if (dn.beta) mv(dn.beta, h, st.beta); else st.beta.fill(0);
+    const qDim = nKH * dk, kOff = qDim, vOff = 2 * qDim, qScale = 1 / Math.sqrt(dk);
+    if (!st.qN || st.qN.length < dk) { st.qN = new Float64Array(dk); st.kN = new Float64Array(dk); }
+    const qN = st.qN, kN = st.kN, dk4 = dk - 3;
+    for (let hh = 0; hh < nH; hh++) {
+      const kh = hh % nKH;
+      const qb = kh * dk, kb = kOff + kh * dk, vb = vOff + hh * dv, yb = hh * dv, sb = hh * dv * dk;
+      let qn = 0, kn = 0, ni = 0;
+      for (; ni < dk4; ni += 4) {
+        const q0 = qkvC[qb + ni], q1 = qkvC[qb + ni + 1], q2 = qkvC[qb + ni + 2], q3 = qkvC[qb + ni + 3];
+        const k0 = qkvC[kb + ni], k1 = qkvC[kb + ni + 1], k2 = qkvC[kb + ni + 2], k3 = qkvC[kb + ni + 3];
+        qn += q0 * q0 + q1 * q1 + q2 * q2 + q3 * q3;
+        kn += k0 * k0 + k1 * k1 + k2 * k2 + k3 * k3;
+      }
+      for (; ni < dk; ni++) { const qv = qkvC[qb + ni], kv = qkvC[kb + ni]; qn += qv * qv; kn += kv * kv; }
+      const iq = qScale / Math.sqrt(qn + M.eps), ik = 1 / Math.sqrt(kn + M.eps);
+      for (ni = 0; ni < dk4; ni += 4) {
+        qN[ni] = qkvC[qb + ni] * iq; qN[ni + 1] = qkvC[qb + ni + 1] * iq; qN[ni + 2] = qkvC[qb + ni + 2] * iq; qN[ni + 3] = qkvC[qb + ni + 3] * iq;
+        kN[ni] = qkvC[kb + ni] * ik; kN[ni + 1] = qkvC[kb + ni + 1] * ik; kN[ni + 2] = qkvC[kb + ni + 2] * ik; kN[ni + 3] = qkvC[kb + ni + 3] * ik;
+      }
+      for (; ni < dk; ni++) { qN[ni] = qkvC[qb + ni] * iq; kN[ni] = qkvC[kb + ni] * ik; }
+      const aRaw = st.alpha[hh] + (dn.dtBias ? dn.dtBias[hh] : 0);
+      const spA = aRaw > 20 ? aRaw : Math.log1p(Math.exp(aRaw));
+      const aVal = dn.ssmA[hh];
+      const gDecay = aVal < 0 ? Math.exp(aVal * spA) : Math.exp(-Math.exp(aVal) * spA);
+      const beta = 1 / (1 + Math.exp(-st.beta[hh]));
+      for (let j = 0; j < dv; j++) {
+        const hp = sb + j * dk;
+        let pred = 0, i = 0;
+        for (; i < dk4; i += 4) {
+          const h0 = H[hp + i] * gDecay, h1 = H[hp + i + 1] * gDecay, h2 = H[hp + i + 2] * gDecay, h3 = H[hp + i + 3] * gDecay;
+          H[hp + i] = h0; H[hp + i + 1] = h1; H[hp + i + 2] = h2; H[hp + i + 3] = h3;
+          pred += h0 * kN[i] + h1 * kN[i + 1] + h2 * kN[i + 2] + h3 * kN[i + 3];
+        }
+        for (; i < dk; i++) { const hi = H[hp + i] * gDecay; H[hp + i] = hi; pred += hi * kN[i]; }
+        const bErr = beta * (qkvC[vb + j] - pred);
+        let oy = 0; i = 0;
+        for (; i < dk4; i += 4) {
+          const n0 = H[hp + i] + bErr * kN[i], n1 = H[hp + i + 1] + bErr * kN[i + 1], n2 = H[hp + i + 2] + bErr * kN[i + 2], n3 = H[hp + i + 3] + bErr * kN[i + 3];
+          H[hp + i] = n0; H[hp + i + 1] = n1; H[hp + i + 2] = n2; H[hp + i + 3] = n3;
+          oy += n0 * qN[i] + n1 * qN[i + 1] + n2 * qN[i + 2] + n3 * qN[i + 3];
+        }
+        for (; i < dk; i++) { const nv = H[hp + i] + bErr * kN[i]; H[hp + i] = nv; oy += nv * qN[i]; }
+        y[yb + j] = oy;
+      }
+    }
+    if (dn.norm) {
+      if (dn.norm.length === dv) rmsHead(y, nH, dv, dn.norm, M.eps);
+      else rms(y, dn.norm, M.eps, y);
+    }
+    if (dn.gate && st.gBuf) {
+      mv(dn.gate, h, st.gBuf);
+      for (let i = 0; i < y.length; i++) { const gv = st.gBuf[i]; y[i] *= gv / (1 + Math.exp(-gv)); }
+    }
+    mv(dn.outProj, y, out);
+  };
+  /* ---- RWKV-6 / RWKV-7 純 RNN 時間・チャネルミキシング (O(1) 状態更新) ---- */
+  const rwkvStep = (S, l, B, M, D, x, h) => {
+    const rw = B.rwkv, st = S.rec[l], r = st.r, k = st.k, v = st.v, wkv = st.wkv, num = st.wkvNum, den = st.wkvDen;
+    if (B.n1b) _ln(x, B.n1, B.n1b, M.eps, h); else rms(x, B.n1, M.eps, h);
+    for (let i = 0; i < D; i++) { const cur = h[i]; h[i] = 0.5 * cur + 0.5 * st.prevX[i]; st.prevX[i] = cur; }
+    mv(rw.rW, h, r); mv(rw.kW, h, k); mv(rw.vW, h, v);
+    for (let i = 0; i < D; i++) {
+      const dec = rw.decay ? Math.exp(-Math.exp(rw.decay[i])) : 0.9;
+      const fst = rw.first ? Math.exp(rw.first[i] + k[i]) : Math.exp(k[i]);
+      const ek = Math.exp(Math.min(30, k[i]));
+      const curNum = num[i] + fst * v[i], curDen = den[i] + fst + 1e-6;
+      wkv[i] = (1 / (1 + Math.exp(-r[i]))) * (curNum / curDen);
+      num[i] = dec * num[i] + ek * v[i];
+      den[i] = dec * den[i] + ek;
+    }
+    mv(rw.oW, wkv, S.t);
+    for (let i = 0; i < D; i++) x[i] += S.t[i];
+    if (B.n2b) _ln(x, B.n2, B.n2b, M.eps, h); else rms(x, B.n2, M.eps, h);
+    for (let i = 0; i < D; i++) { const cur = h[i]; h[i] = 0.5 * cur + 0.5 * st.prevC[i]; st.prevC[i] = cur; }
+    mv(rw.crW, h, r); mv(rw.ckW, h, st.ck);
+    for (let i = 0; i < st.ck.length; i++) { const z = st.ck[i] > 0 ? st.ck[i] : 0; st.ck[i] = z * z; }
+    mv(rw.cvW, st.ck, S.t);
+    for (let i = 0; i < D; i++) x[i] += (1 / (1 + Math.exp(-r[i]))) * S.t[i];
+  };
+  /* ---- BERT 双方向エンコーダ (全トークン同時自己注意 → 平均プーリング正規化埋め込み) ---- */
+  const encodeBert = (M, ids) => {
+    if (!M || !M.ok || !Array.isArray(ids) || !ids.length) return bad('input');
+    const D = M.D, H = M.H, hd = M.hd, N = Math.min(ids.length, M.ctx);
+    const seq = Array.from({ length: N }, () => new Float64Array(D));
+    for (let t = 0; t < N; t++) {
+      rowOf(M.E, ids[t], seq[t]);
+      if (M.posEmb) for (let i = 0; i < D; i++) seq[t][i] += M.posEmb[t * D + i];
+      if (M.embNormW) _ln(seq[t], M.embNormW, M.embNormB, M.eps, seq[t]);
+    }
+    const Qs = Array.from({ length: N }, () => new Float64Array(D));
+    const Ks = Array.from({ length: N }, () => new Float64Array(D));
+    const Vs = Array.from({ length: N }, () => new Float64Array(D));
+    const sc = new Float64Array(N), tmpD = new Float64Array(D), attnOut = new Float64Array(D), sc1 = 1 / Math.sqrt(hd);
+    const maxFF = M.FF || D * 4, upBuf = new Float64Array(maxFF), qkvBuf = new Float64Array(3 * D);
+    for (let l = 0; l < M.L; l++) {
+      const B = M.blk[l];
+      for (let t = 0; t < N; t++) {
+        if (B.qkv) {
+          mv(B.qkv, seq[t], qkvBuf);
+          if (B.qkvB) for (let i = 0; i < 3 * D; i++) qkvBuf[i] += B.qkvB[i];
+          for (let i = 0; i < D; i++) { Qs[t][i] = qkvBuf[i]; Ks[t][i] = qkvBuf[D + i]; Vs[t][i] = qkvBuf[2 * D + i]; }
+        } else {
+          mv(B.q, seq[t], Qs[t]); mv(B.k, seq[t], Ks[t]); mv(B.v, seq[t], Vs[t]);
+          if (B.qb) for (let i = 0; i < D; i++) Qs[t][i] += B.qb[i];
+          if (B.kb) for (let i = 0; i < D; i++) Ks[t][i] += B.kb[i];
+          if (B.vb) for (let i = 0; i < D; i++) Vs[t][i] += B.vb[i];
+        }
+      }
+      for (let t = 0; t < N; t++) {
+        attnOut.fill(0);
+        for (let hh = 0; hh < H; hh++) {
+          const b = hh * hd; let mx = -Infinity;
+          for (let s = 0; s < N; s++) { let d = 0; for (let i = 0; i < hd; i++) d += Qs[t][b + i] * Ks[s][b + i]; d *= sc1; sc[s] = d; if (d > mx) mx = d; }
+          let z = 0; for (let s = 0; s < N; s++) { const e = Math.exp(sc[s] - mx); sc[s] = e; z += e; }
+          const invZ = 1 / z;
+          for (let s = 0; s < N; s++) { const w = sc[s] * invZ; for (let i = 0; i < hd; i++) attnOut[b + i] += w * Vs[s][b + i]; }
+        }
+        mv(B.o, attnOut, tmpD);
+        if (B.ob) for (let i = 0; i < D; i++) seq[t][i] += tmpD[i] + B.ob[i]; else for (let i = 0; i < D; i++) seq[t][i] += tmpD[i];
+        _ln(seq[t], B.n1, B.n1b, M.eps, seq[t]);
+        const ff = B.u.r;
+        mv(B.u, seq[t], upBuf);
+        if (B.uB) for (let i = 0; i < ff; i++) upBuf[i] += B.uB[i];
+        for (let i = 0; i < ff; i++) { const z = upBuf[i]; upBuf[i] = 0.5 * z * (1 + Math.tanh(0.7978845608028654 * (z + 0.044715 * z * z * z))); }
+        mv(B.d, upBuf, tmpD);
+        if (B.dB) for (let i = 0; i < D; i++) seq[t][i] += tmpD[i] + B.dB[i]; else for (let i = 0; i < D; i++) seq[t][i] += tmpD[i];
+        _ln(seq[t], B.n2, B.n2b, M.eps, seq[t]);
+      }
+    }
+    const mean = new Float64Array(D);
+    for (let t = 0; t < N; t++) for (let d = 0; d < D; d++) mean[d] += seq[t][d];
+    let nsq = 0; for (let d = 0; d < D; d++) { mean[d] /= N; nsq += mean[d] * mean[d]; }
+    const invN = nsq > 1e-12 ? 1 / Math.sqrt(nsq) : 1;
+    const out = new Float32Array(D);
+    for (let d = 0; d < D; d++) out[d] = mean[d] * invN;
+    return { ok: true, embedding: out, tokens: N };
+  };
+  /* 共通の 1 トークン前進本体 (step / stepEmbed で共有・ゼロアロケーション) */
+  const _stepCore = (S, want) => {
+    const M = S.M, D = M.D, isGelu = M.act === 'gelu', resSc = M.residualScale || 1;
+    const pos = S.pos, x = S.x, h = S.h, st = S.steering;
+    if (M.posEmb && (pos + 1) * D <= M.posEmb.length) for (let i = 0; i < D; i++) x[i] += M.posEmb[pos * D + i];
+    if (M.embNormW) _ln(x, M.embNormW, M.embNormB, M.eps, x);
+    for (let l = 0; l < M.L; l++) {
+      const B = M.blk[l];
+      if (B.rwkv) { rwkvStep(S, l, B, M, D, x, h); continue; }
+      if (B.n1b) _ln(x, B.n1, B.n1b, M.eps, h); else rms(x, B.n1, M.eps, h);
+      if (B.shortconv) {
+        shortConvStep(S, l, B.shortconv, D, h, S.t);
+      } else if (B.mamba2) {
+        mamba2Step(S, l, B.mamba2, M, h, S.t);
+      } else if (B.deltanet) {
+        deltaNetStep(S, l, B.deltanet, M, h, S.t);
+      } else {
+        const lhd = B.hd || M.hd, lHkv = B.H_kv || M.H_kv || M.H, lqD = B.qDim || D, lkvD = B.kvDim || M.kvDim || D, lgqa = (M.H / lHkv) | 0;
+        const rCos = (B.swa && M.cosSwa) ? M.cosSwa : M.cos, rSin = (B.swa && M.sinSwa) ? M.sinSwa : M.sin;
+        if (B.qkv) {
+          const qb = S._qkv || (S._qkv = new Float64Array(B.qkv.r));
+          mv(B.qkv, h, qb);
+          if (B.qkvB) for (let i = 0; i < B.qkv.r; i++) qb[i] += B.qkvB[i];
+          for (let i = 0; i < lqD; i++) S.q[i] = qb[i];
+          for (let i = 0; i < lkvD; i++) { S.k[i] = qb[lqD + i]; S.v[i] = qb[lqD + lkvD + i]; }
+        } else if (B.qGateInterleaved) {
+          const qg = S.qg || (S.qg = new Float64Array(lqD * 2));
+          const ag = S.ag || (S.ag = new Float64Array(lqD));
+          mv(B.q, h, qg); mv(B.k, h, S.k);
+          if (B.v) mv(B.v, h, S.v); else for (let i = 0; i < lkvD; i++) S.v[i] = S.k[i];
+          for (let hi = 0; hi < M.H; hi++) {
+            const srcBase = hi * lhd * 2, dstBase = hi * lhd;
+            for (let j = 0; j < lhd; j++) { S.q[dstBase + j] = qg[srcBase + j]; ag[dstBase + j] = qg[srcBase + lhd + j]; }
+          }
+        } else {
+          mv(B.q, h, S.q); mv(B.k, h, S.k);
+          if (B.v) mv(B.v, h, S.v); else for (let i = 0; i < lkvD; i++) S.v[i] = S.k[i];
+          if (B.qb) for (let i = 0; i < lqD; i++) S.q[i] += B.qb[i];
+          if (B.kb) for (let i = 0; i < lkvD; i++) S.k[i] += B.kb[i];
+          if (B.vb) for (let i = 0; i < lkvD; i++) S.v[i] += B.vb[i];
+        }
+        if (B.qn) rmsHead(S.q, M.H, lhd, B.qn, M.eps);
+        if (B.kn) rmsHead(S.k, lHkv, lhd, B.kn, M.eps);
+        if (M.vNorm) rmsHeadNoWeight(S.v, lHkv, lhd, M.eps);
+        if (!M.noRope) { ropeAt(M, S.q, pos, M.H, lhd, rCos, rSin); ropeAt(M, S.k, pos, lHkv, lhd, rCos, rSin); }
+        kvWrite(S, l, pos, lkvD);
+        kvAttn(S, l, pos, M, lkvD, lhd, lgqa, B.win || 0);
+        if (B.qGateInterleaved && S.ag) {
+          for (let i = 0; i < lqD; i++) S.a[i] *= 1 / (1 + Math.exp(-S.ag[i]));
+        } else if (B.attnGate) {
+          const ag = S.ag || (S.ag = new Float64Array(lqD));
+          mv(B.attnGate, h, ag);
+          for (let i = 0; i < lqD; i++) S.a[i] *= 1 / (1 + Math.exp(-ag[i]));
+        }
+        mv(B.o, S.a, S.t);
+      }
+      if (B.pan) rms(S.t, B.pan, M.eps, S.t);
+      if (B.ob) for (let i = 0; i < D; i++) x[i] += (S.t[i] + B.ob[i]) * resSc;
+      else if (resSc !== 1) for (let i = 0; i < D; i++) x[i] += S.t[i] * resSc;
+      else for (let i = 0; i < D; i++) x[i] += S.t[i];
+      if (B.n2b) _ln(x, B.n2, B.n2b, M.eps, h); else rms(x, B.n2, M.eps, h);
+      if (B.moe) {
+        moeFFN(S, B.moe, D, x);
+      } else if (!B.g) {
+        /* 2 層標準 MLP (GPT-2 / BERT: ffn_up -> GELU -> ffn_down) */
+        const u = S.u, ff = B.u.r;
+        mv(B.u, h, u);
+        if (B.uB) for (let i = 0; i < ff; i++) u[i] += B.uB[i];
+        for (let i = 0; i < ff; i++) { const z = u[i]; u[i] = 0.5 * z * (1 + Math.tanh(0.7978845608028654 * (z + 0.044715 * z * z * z))); }
+        mv(B.d, u, S.t);
+        if (B.dB) for (let i = 0; i < D; i++) x[i] += (S.t[i] + B.dB[i]) * resSc;
+        else for (let i = 0; i < D; i++) x[i] += S.t[i] * resSc;
+      } else {
+        mv(B.g, h, S.g); mv(B.u, h, S.u);
+        const g = S.g, u = S.u, ff = B.g.r;
+        if (isGelu) { for (let i = 0; i < ff; i++) { const z = g[i]; g[i] = 0.5 * z * (1 + Math.tanh(0.7978845608028654 * (z + 0.044715 * z * z * z))) * u[i]; } }
+        else { for (let i = 0; i < ff; i++) { const z = g[i]; g[i] = (z / (1 + Math.exp(-z))) * u[i]; } }
+        mv(B.d, g, S.t);
+        if (B.pfn) rms(S.t, B.pfn, M.eps, S.t);
+        if (resSc !== 1) for (let i = 0; i < D; i++) x[i] += S.t[i] * resSc;
+        else for (let i = 0; i < D; i++) x[i] += S.t[i];
+      }
+      if (B.lsc !== undefined) for (let i = 0; i < D; i++) x[i] *= B.lsc;
+      if (st && st.layer === l && st.vector) {
+        const sv = st.vector, str = st.strength !== undefined ? st.strength : 1;
+        for (let i = 0; i < D; i++) x[i] += sv[i] * str;
+      }
+    }
+    S.pos = pos + 1;
+    S.seen = (S.seen || 0) + 1;
+    if (want) {
+      if (M.nfB) _ln(x, M.nf, M.nfB, M.eps, h); else rms(x, M.nf, M.eps, h);
+      mv(M.O || M.E, h, S.logits);
+      if (M.logitScale > 0 && M.logitScale !== 1) { const invS = 1 / M.logitScale; for (let i = 0; i < M.V; i++) S.logits[i] *= invS; }
+      if (M.logitSoftCap > 0) { const cap = M.logitSoftCap, inv = 1 / cap; for (let i = 0; i < M.V; i++) S.logits[i] = Math.tanh(S.logits[i] * inv) * cap; }
+    }
+    return true;
+  };
+  /* 語 id を 1 つ 入れる。want=true なら 次の 語の 点(logits)も 出す。戻り: false=窓が いっぱい */
+  const step = (S, id, want) => {
+    const M = S.M, D = M.D;
+    if (id < 0 || id >= M.V) return false;
+    if (S.pos >= M.ctx) { if (!kvShiftSink(S)) return false; }
+    rowOf(M.E, id, S.x);
+    if (M.embScale && M.embScale !== 1) for (let i = 0; i < D; i++) S.x[i] *= M.embScale;
+    return _stepCore(S, want);
+  };
+  /* 埋め込みベクトルを直接 1 トークン分注入して前進 (マルチモーダル Vision / Audio 射影用) */
+  const stepEmbed = (S, vec, want) => {
+    const M = S.M, D = M.D;
+    if (!vec || vec.length < D) return false;
+    if (S.pos >= M.ctx) { if (!kvShiftSink(S)) return false; }
+    for (let i = 0; i < D; i++) S.x[i] = vec[i];
+    return _stepCore(S, want);
+  };
+
+  /* ---- GGUF mmproj Vision Encoder (CLIP / SigLIP / Qwen-VL / Gemma-VL / Granite Vision 5.0) ---- */
+  const _ln = (x, w, b, eps, out) => {
+    const n = x.length;
+    let mean = 0; for (let i = 0; i < n; i++) mean += x[i]; mean /= n;
+    let vr = 0; for (let i = 0; i < n; i++) { const d = x[i] - mean; vr += d * d; }
+    const inv = 1 / Math.sqrt(vr / n + eps);
+    for (let i = 0; i < n; i++) out[i] = (x[i] - mean) * inv * (w ? w[i] : 1) + (b ? b[i] : 0);
+  };
+  const _geluV = (z, quick) => quick ? (z / (1 + Math.exp(-1.702 * z))) : (0.5 * z * (1 + Math.tanh(0.7978845608028654 * (z + 0.044715 * z * z * z))));
+  const loadVision = (src) => {
+    try {
+      const m = (src && typeof src === 'object' && src.ok === true && src.by) ? src : parse(src);
+      if (!m || !m.ok) return bad('parse');
+      const md = m.meta || {};
+      const peT = tens(m, 'v.patch_embd.weight');
+      if (!peT) return bad('weights:v.patch_embd');
+      const peF = toF32(m, peT); if (!peF) return bad('weights:v.patch_embd');
+      const D = peT.shape[0];
+      const patchSize = numMeta(md['clip.vision.patch_size'], peT.shape.length === 4 ? peT.shape[2] : 14);
+      const imageSize = numMeta(md['clip.vision.image_size'], 224);
+      const H = numMeta(md['clip.vision.attention.head_count'], Math.max(1, D >> 6));
+      const H_kv = numMeta(md['clip.vision.attention.head_count_kv'], H);
+      const spatialMerge = Math.max(1, numMeta(md['clip.vision.spatial_merge_size'], 1) | 0);
+      const eps = numMeta(md['clip.vision.attention.layer_norm_epsilon'], 1e-6);
+      const useQuickGelu = md['clip.use_gelu'] === false && md['clip.vision.use_gelu'] !== true;
+      const useSilu = md['clip.use_silu'] === true;
+      const rawMean = md['clip.vision.image_mean'], rawStd = md['clip.vision.image_std'];
+      const mean = (rawMean && rawMean.length >= 3) ? [Number(rawMean[0]), Number(rawMean[1]), Number(rawMean[2])] : [0.5, 0.5, 0.5];
+      const std = (rawStd && rawStd.length >= 3) ? [Number(rawStd[0]), Number(rawStd[1]), Number(rawStd[2])] : [0.5, 0.5, 0.5];
+      const W2 = (n) => { const t = tens(m, n + '.weight'); if (!t || t.shape.length !== 2) return null; return qmatFrom(m, t, tens(m, n + '.scale')); };
+      const V1 = (n) => { const t = tens(m, n); if (!t) return null; const f = toF32(m, t); return f ? Float32Array.from(f) : null; };
+      const peFlat = { k: 'f', r: D, c: (peF.length / D) | 0, w: Float32Array.from(peF) };
+      const peBias = V1('v.patch_embd.bias');
+      const clsEmb = V1('v.class_embd');
+      const posT = tens(m, 'v.position_embd.weight');
+      const posEmb = posT ? Float32Array.from(toF32(m, posT)) : null;
+      const embNormW = V1('v.embedding_norm.weight');
+      const preLnW = V1('v.pre_ln.weight'), preLnB = V1('v.pre_ln.bias');
+      const postLnW = V1('v.post_ln.weight'), postLnB = V1('v.post_ln.bias');
+      let L = 0; while (tens(m, 'v.blk.' + L + '.ln1.weight')) L++;
+      const blk = [];
+      for (let i = 0; i < L; i++) {
+        const p = 'v.blk.' + i + '.';
+        const cIn = W2(p + 'conv2d_in_proj');
+        const qkv = cIn ? null : W2(p + 'attn_qkv');
+        const b = {
+          ln1W: V1(p + 'ln1.weight'), ln1B: V1(p + 'ln1.bias'),
+          ln2W: V1(p + 'ln2.weight'), ln2B: V1(p + 'ln2.bias'),
+          conv2d: cIn ? { inProj: cIn, spatial: V1(p + 'conv2d_spatial.weight'), outProj: W2(p + 'conv2d_out_proj') } : null,
+          qkv: qkv, qkvB: qkv ? V1(p + 'attn_qkv.bias') : null,
+          q: (cIn || qkv) ? null : W2(p + 'attn_q'), qB: (cIn || qkv) ? null : V1(p + 'attn_q.bias'),
+          k: (cIn || qkv) ? null : W2(p + 'attn_k'), kB: (cIn || qkv) ? null : V1(p + 'attn_k.bias'),
+          v: (cIn || qkv) ? null : W2(p + 'attn_v'), vB: (cIn || qkv) ? null : V1(p + 'attn_v.bias'),
+          qn: cIn ? null : V1(p + 'attn_q_norm.weight'), kn: cIn ? null : V1(p + 'attn_k_norm.weight'),
+          o: cIn ? null : W2(p + 'attn_out'), oB: cIn ? null : V1(p + 'attn_out.bias'),
+          up: W2(p + 'ffn_up'), upB: V1(p + 'ffn_up.bias'),
+          down: W2(p + 'ffn_down'), downB: V1(p + 'ffn_down.bias'),
+          gate: W2(p + 'ffn_gate'), gateB: V1(p + 'ffn_gate.bias')
+        };
+        if (b.conv2d) {
+          if (!b.conv2d.spatial || !b.conv2d.outProj || !b.up || !b.down) return bad('weights:v.blk.' + i);
+        } else {
+          if (!b.o || !b.up || !b.down || (!b.qkv && (!b.q || !b.k || !b.v))) return bad('weights:v.blk.' + i);
+        }
+        blk.push(b);
+      }
+      const mm0 = W2('mm.0') || W2('mm.input_projection'), mm0B = V1('mm.0.bias') || V1('mm.input_projection.bias');
+      const mm2 = W2('mm.2'), mm2B = V1('mm.2.bias');
+      const mmNorm = V1('mm.soft_emb_norm.weight');
+      const mmInNormW = V1('mm.input_norm.weight'), mmInNormB = V1('mm.input_norm.bias');
+      const outDim = mm2 ? mm2.r : (mm0 ? mm0.r : D);
+      return { ok: true, D: D, outDim: outDim, L: L, H: H, H_kv: H_kv, hd: (D / H) | 0, spatialMerge: spatialMerge, eps: eps, patchSize: patchSize, imageSize: imageSize, mean: mean, std: std, useQuickGelu: useQuickGelu, useSilu: useSilu,
+        patchW: peFlat, patchB: peBias, clsEmb: clsEmb, posEmb: posEmb, embNormW: embNormW, preLnW: preLnW, preLnB: preLnB, postLnW: postLnW, postLnB: postLnB, blk: blk,
+        mm0: mm0, mm0B: mm0B, mm2: mm2, mm2B: mm2B, mmNorm: mmNorm, mmInNormW: mmInNormW, mmInNormB: mmInNormB,
+        projectorType: md['clip.projector_type'] || md['clip.vision.projector_type'] || 'mlp' };
+    } catch (e) { return bad('error'); }
+  };
+  const _imageToCHW = (img, sz, mean, std) => {
+    let w = 0, h = 0, rgba = null, ch = 4;
+    if (img && img.data && img.width && img.height) {
+      w = img.width | 0; h = img.height | 0; rgba = img.data; ch = img.channels || ((rgba.length === w * h * 3) ? 3 : 4);
+    } else if (typeof OffscreenCanvas === 'function' && img) {
+      const cv = new OffscreenCanvas(sz, sz), ctx2 = cv.getContext('2d');
+      ctx2.drawImage(img, 0, 0, sz, sz);
+      const id = ctx2.getImageData(0, 0, sz, sz);
+      w = sz; h = sz; rgba = id.data; ch = 4;
+    } else if (typeof document !== 'undefined' && document.createElement && img) {
+      const cv = document.createElement('canvas'); cv.width = sz; cv.height = sz;
+      const ctx2 = cv.getContext('2d'); ctx2.drawImage(img, 0, 0, sz, sz);
+      const id = ctx2.getImageData(0, 0, sz, sz);
+      w = sz; h = sz; rgba = id.data; ch = 4;
+    } else {
+      return null;
+    }
+    const out = new Float32Array(3 * sz * sz), plane = sz * sz;
+    const scaleX = w / sz, scaleY = h / sz;
+    const isFloat = rgba instanceof Float32Array;
+    for (let y = 0; y < sz; y++) {
+      const sy = Math.min(h - 1, Math.floor(y * scaleY));
+      for (let x = 0; x < sz; x++) {
+        const sx = Math.min(w - 1, Math.floor(x * scaleX));
+        const off = (sy * w + sx) * ch, p = y * sz + x;
+        for (let c = 0; c < 3; c++) {
+          const raw = isFloat ? rgba[off + c] : (rgba[off + c] / 255);
+          out[c * plane + p] = (raw - mean[c]) / std[c];
+        }
+      }
+    }
+    return out;
+  };
+  const encodeImage = (V, img) => {
+    if (!V || !V.ok) return bad('vision');
+    const sz = V.imageSize, P = V.patchSize, grid = (sz / P) | 0, nPatches = grid * grid, D = V.D, H = V.H, hd = V.hd;
+    const chw = _imageToCHW(img, sz, V.mean, V.std);
+    if (!chw) return bad('image');
+    const hasCls = !!V.clsEmb, N = nPatches + (hasCls ? 1 : 0);
+    const seq = new Array(N);
+    const patchBuf = new Float64Array(3 * P * P), tmpD = new Float64Array(D), plane = sz * sz;
+    if (hasCls) { const c0 = new Float64Array(D); for (let i = 0; i < D; i++) c0[i] = V.clsEmb[i]; seq[0] = c0; }
+    for (let py = 0; py < grid; py++) {
+      for (let px = 0; px < grid; px++) {
+        let k = 0;
+        for (let c = 0; c < 3; c++) {
+          const cOff = c * plane;
+          for (let dy = 0; dy < P; dy++) {
+            const rowOff = cOff + (py * P + dy) * sz + px * P;
+            for (let dx = 0; dx < P; dx++) patchBuf[k++] = chw[rowOff + dx];
+          }
+        }
+        const tok = new Float64Array(D);
+        mv(V.patchW, patchBuf, tok);
+        if (V.patchB) for (let i = 0; i < D; i++) tok[i] += V.patchB[i];
+        seq[(hasCls ? 1 : 0) + py * grid + px] = tok;
+      }
+    }
+    if (V.posEmb) {
+      const nPos = (V.posEmb.length / D) | 0;
+      for (let t = 0; t < N && t < nPos; t++) for (let i = 0; i < D; i++) seq[t][i] += V.posEmb[t * D + i];
+    }
+    if (V.embNormW) for (let t = 0; t < N; t++) rms(seq[t], V.embNormW, V.eps, seq[t]);
+    if (V.preLnW) for (let t = 0; t < N; t++) _ln(seq[t], V.preLnW, V.preLnB, V.eps, seq[t]);
+    const _vNorm = (x, w, b, out) => { if (!b && V.useSilu) rms(x, w, V.eps, out); else _ln(x, w, b, V.eps, out); };
+    const _vAct = (z) => V.useSilu ? (z / (1 + Math.exp(-z))) : _geluV(z, V.useQuickGelu);
+    const hasAttn = V.blk.some((b2) => !b2.conv2d);
+    const hasConv2d = V.blk.some((b2) => !!b2.conv2d);
+    const Qs = hasAttn ? Array.from({ length: N }, () => new Float64Array(D)) : null;
+    const Ks = hasAttn ? Array.from({ length: N }, () => new Float64Array(D)) : null;
+    const Vs = hasAttn ? Array.from({ length: N }, () => new Float64Array(D)) : null;
+    const sc = hasAttn ? new Float64Array(N) : null, attnOut = new Float64Array(D), sc1 = 1 / Math.sqrt(hd);
+    const maxVff = V.blk.reduce((m2, b2) => Math.max(m2, b2.up.r), 0);
+    const qkvBuf = V.blk.some((b2) => b2.qkv) ? new Float64Array(3 * D) : null;
+    const cInBuf = hasConv2d ? new Float64Array(3 * D) : null;
+    const bxGrid = hasConv2d ? new Float64Array(nPatches * D) : null;
+    const cGrid = hasConv2d ? new Float64Array(nPatches * D) : null;
+    const upBuf = maxVff > 0 ? new Float64Array(maxVff) : null;
+    const gBuf = V.blk.some((b2) => b2.gate) ? new Float64Array(maxVff) : null;
+    const startIdx = hasCls ? 1 : 0;
+    for (let l = 0; l < V.L; l++) {
+      const B = V.blk[l];
+      if (B.conv2d) {
+        const c2 = B.conv2d, kw = c2.spatial;
+        for (let p = 0; p < nPatches; p++) {
+          _vNorm(seq[startIdx + p], B.ln1W, B.ln1B, tmpD);
+          mv(c2.inProj, tmpD, cInBuf);
+          const off = p * D;
+          for (let d = 0; d < D; d++) {
+            bxGrid[off + d] = cInBuf[d] * cInBuf[2 * D + d];
+            cGrid[off + d] = cInBuf[D + d];
+          }
+        }
+        for (let py = 0; py < grid; py++) {
+          for (let px = 0; px < grid; px++) {
+            const p = py * grid + px, pOff = p * D;
+            for (let d = 0; d < D; d++) {
+              let acc = 0;
+              const kBase = d * 9;
+              for (let ky = -1; ky <= 1; ky++) {
+                const ny = py + ky;
+                if (ny < 0 || ny >= grid) continue;
+                const rowBase = ny * grid, kRow = kBase + (ky + 1) * 3;
+                for (let kx = -1; kx <= 1; kx++) {
+                  const nx = px + kx;
+                  if (nx < 0 || nx >= grid) continue;
+                  acc += bxGrid[(rowBase + nx) * D + d] * kw[kRow + (kx + 1)];
+                }
+              }
+              attnOut[d] = acc * cGrid[pOff + d];
+            }
+            mv(c2.outProj, attnOut, tmpD);
+            const dst = seq[startIdx + p];
+            for (let d = 0; d < D; d++) dst[d] += tmpD[d];
+          }
+        }
+      } else {
+        const kvDim = B.k ? B.k.r : D;
+        const hKv = Math.max(1, (kvDim / hd) | 0);
+        const gqaV = Math.max(1, (H / hKv) | 0);
+        for (let t = 0; t < N; t++) {
+          _vNorm(seq[t], B.ln1W, B.ln1B, tmpD);
+          if (B.qkv) {
+            mv(B.qkv, tmpD, qkvBuf);
+            if (B.qkvB) for (let i = 0; i < 3 * D; i++) qkvBuf[i] += B.qkvB[i];
+            for (let i = 0; i < D; i++) { Qs[t][i] = qkvBuf[i]; Ks[t][i] = qkvBuf[D + i]; Vs[t][i] = qkvBuf[2 * D + i]; }
+          } else {
+            mv(B.q, tmpD, Qs[t]); mv(B.k, tmpD, Ks[t]); mv(B.v, tmpD, Vs[t]);
+            if (B.qB) for (let i = 0; i < D; i++) Qs[t][i] += B.qB[i];
+            if (B.kB) for (let i = 0; i < kvDim; i++) Ks[t][i] += B.kB[i];
+            if (B.vB) for (let i = 0; i < kvDim; i++) Vs[t][i] += B.vB[i];
+          }
+          if (B.qn) rmsHead(Qs[t], H, hd, B.qn, V.eps);
+          if (B.kn) rmsHead(Ks[t], hKv, hd, B.kn, V.eps);
+        }
+        for (let t = 0; t < N; t++) {
+          attnOut.fill(0);
+          for (let hh = 0; hh < H; hh++) {
+            const bq = hh * hd, bkv = ((hh / gqaV) | 0) * hd; let mx = -Infinity;
+            for (let s = 0; s < N; s++) { let d = 0; for (let i = 0; i < hd; i++) d += Qs[t][bq + i] * Ks[s][bkv + i]; d *= sc1; sc[s] = d; if (d > mx) mx = d; }
+            let z = 0; for (let s = 0; s < N; s++) { const e = Math.exp(sc[s] - mx); sc[s] = e; z += e; }
+            const invZ = 1 / z;
+            for (let s = 0; s < N; s++) { const w = sc[s] * invZ; for (let i = 0; i < hd; i++) attnOut[bq + i] += w * Vs[s][bkv + i]; }
+          }
+          mv(B.o, attnOut, tmpD);
+          if (B.oB) for (let i = 0; i < D; i++) seq[t][i] += tmpD[i] + B.oB[i];
+          else for (let i = 0; i < D; i++) seq[t][i] += tmpD[i];
+        }
+      }
+      const ff = B.up.r;
+      for (let t = 0; t < N; t++) {
+        _vNorm(seq[t], B.ln2W, B.ln2B, tmpD);
+        mv(B.up, tmpD, upBuf);
+        if (B.upB) for (let i = 0; i < ff; i++) upBuf[i] += B.upB[i];
+        if (B.gate) {
+          mv(B.gate, tmpD, gBuf);
+          if (B.gateB) for (let i = 0; i < ff; i++) gBuf[i] += B.gateB[i];
+          for (let i = 0; i < ff; i++) upBuf[i] *= _vAct(gBuf[i]);
+        } else {
+          for (let i = 0; i < ff; i++) upBuf[i] = _vAct(upBuf[i]);
+        }
+        mv(B.down, upBuf, tmpD);
+        if (B.downB) for (let i = 0; i < D; i++) seq[t][i] += tmpD[i] + B.downB[i];
+        else for (let i = 0; i < D; i++) seq[t][i] += tmpD[i];
+      }
+    }
+    const embeds = [];
+    const h0 = V.mm0 ? new Float64Array(V.mm0.r) : null;
+    const h2 = V.mm2 ? new Float64Array(V.mm2.r) : null;
+    const _projTok = (cur) => {
+      if (V.mm0) {
+        mv(V.mm0, cur, h0);
+        if (V.mm0B) for (let i = 0; i < h0.length; i++) h0[i] += V.mm0B[i];
+        if (V.mm2) {
+          for (let i = 0; i < h0.length; i++) h0[i] = _geluV(h0[i], false);
+          mv(V.mm2, h0, h2);
+          if (V.mm2B) for (let i = 0; i < h2.length; i++) h2[i] += V.mm2B[i];
+          embeds.push(Float32Array.from(h2));
+        } else {
+          embeds.push(Float32Array.from(h0));
+        }
+      } else {
+        embeds.push(Float32Array.from(cur));
+      }
+    };
+    const mSz = V.spatialMerge || 1;
+    if (mSz > 1 && V.mm0 && V.mm0.c === D * mSz * mSz && (grid % mSz) === 0) {
+      for (let t = startIdx; t < N; t++) {
+        if (V.postLnW) _vNorm(seq[t], V.postLnW, V.postLnB, seq[t]);
+        if (V.mmInNormW) _ln(seq[t], V.mmInNormW, V.mmInNormB, V.eps, seq[t]);
+      }
+      const mGrid = (grid / mSz) | 0;
+      const merged = new Float64Array(D * mSz * mSz);
+      for (let gy = 0; gy < mGrid; gy++) {
+        for (let gx = 0; gx < mGrid; gx++) {
+          let off = 0;
+          for (let dy = 0; dy < mSz; dy++) {
+            for (let dx = 0; dx < mSz; dx++) {
+              const src = seq[startIdx + (gy * mSz + dy) * grid + (gx * mSz + dx)];
+              for (let d = 0; d < D; d++) merged[off++] = src[d];
+            }
+          }
+          _projTok(merged);
+        }
+      }
+    } else {
+      for (let t = startIdx; t < N; t++) {
+        let cur = seq[t];
+        if (V.postLnW) { _vNorm(cur, V.postLnW, V.postLnB, tmpD); cur = tmpD; }
+        if (V.mmInNormW) { _ln(cur, V.mmInNormW, V.mmInNormB, V.eps, tmpD); cur = tmpD; }
+        if (V.mmNorm && V.mmNorm.length === cur.length) { rms(cur, V.mmNorm, V.eps, tmpD); cur = tmpD; }
+        _projTok(cur);
+      }
+    }
+    return { ok: true, embeddings: embeds, count: embeds.length, dim: V.outDim };
+  };
+
+  /* ---- ゼロ依存 WAV デコーダ & Log-Mel スペクトログラム (音声マルチモーダル用: Whisper / Granite Speech / Qwen-Audio 互換) ---- */
+  const parseWav = (src) => {
+    const u8 = src instanceof Uint8Array ? src : (src instanceof ArrayBuffer ? new Uint8Array(src) : null);
+    if (!u8 || u8.byteLength < 44) return bad('wav');
+    const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+    if (dv.getUint32(0, false) !== 0x52494646 || dv.getUint32(8, false) !== 0x57415645) return bad('wav');
+    let p = 12, fmt = 1, ch = 1, sr = 16000, bps = 16, dataOff = -1, dataLen = 0;
+    while (p + 8 <= u8.byteLength) {
+      const id = dv.getUint32(p, false), sz = dv.getUint32(p + 4, true);
+      p += 8;
+      if (id === 0x666d7420 && sz >= 16) {
+        fmt = dv.getUint16(p, true); ch = dv.getUint16(p + 2, true);
+        sr = dv.getUint32(p + 4, true); bps = dv.getUint16(p + 14, true);
+      } else if (id === 0x64617461) {
+        dataOff = p; dataLen = Math.min(sz, u8.byteLength - p); break;
+      }
+      p += sz + (sz & 1);
+    }
+    if (dataOff < 0 || !ch || !sr) return bad('wav');
+    const bytesPerSample = bps >> 3;
+    if (!bytesPerSample) return bad('wav');
+    const nFrames = (dataLen / (bytesPerSample * ch)) | 0;
+    const pcm = new Float32Array(nFrames);
+    for (let i = 0; i < nFrames; i++) {
+      let acc = 0;
+      for (let c = 0; c < ch; c++) {
+        const o = dataOff + (i * ch + c) * bytesPerSample;
+        if (fmt === 3 && bps === 32) acc += dv.getFloat32(o, true);
+        else if (bps === 16) acc += dv.getInt16(o, true) / 32768;
+        else if (bps === 8) acc += (u8[o] - 128) / 128;
+        else if (bps === 32) acc += dv.getInt32(o, true) / 2147483648;
+      }
+      pcm[i] = acc / ch;
+    }
+    return { ok: true, sampleRate: sr, channels: ch, bitsPerSample: bps, durationSec: +(nFrames / sr).toFixed(3), pcm: pcm };
+  };
+  const computeMelSpectrogram = (pcm, sampleRate, opt) => {
+    opt = opt || {};
+    if (!pcm || !pcm.length) return bad('audio');
+    const sr = sampleRate || 16000, nFft = opt.nFft || 400, hop = opt.hopLength || 160, nMels = opt.nMels || 80;
+    const nBins = (nFft >> 1) + 1;
+    const nFrames = Math.max(1, Math.floor((pcm.length - nFft) / hop) + 1);
+    const win = new Float32Array(nFft);
+    for (let i = 0; i < nFft; i++) win[i] = 0.5 * (1 - Math.cos((2 * Math.PI * i) / nFft));
+    const hzToMel = (hz) => 2595 * Math.log10(1 + hz / 700);
+    const melToHz = (m) => 700 * (Math.pow(10, m / 2595) - 1);
+    const mMin = hzToMel(0), mMax = hzToMel(sr / 2);
+    const pts = new Float32Array(nMels + 2);
+    for (let i = 0; i < nMels + 2; i++) pts[i] = Math.floor(((nFft + 1) * melToHz(mMin + (i * (mMax - mMin)) / (nMels + 1))) / sr);
+    const out = new Float32Array(nFrames * nMels);
+    const power = new Float32Array(nBins);
+    const twoPiOverN = (2 * Math.PI) / nFft;
+    /* 高速 DFT (最大 128 フレームまで直接計算、長尺は間引き) */
+    const maxFrames = Math.min(nFrames, opt.maxFrames || 512);
+    for (let fr = 0; fr < maxFrames; fr++) {
+      const start = fr * hop;
+      for (let k = 0; k < nBins; k++) {
+        let re = 0, im = 0, angStep = twoPiOverN * k;
+        for (let n = 0; n < nFft; n++) {
+          const s = (start + n < pcm.length ? pcm[start + n] : 0) * win[n];
+          const a = angStep * n;
+          re += s * Math.cos(a); im -= s * Math.sin(a);
+        }
+        power[k] = re * re + im * im;
+      }
+      for (let m = 0; m < nMels; m++) {
+        const left = pts[m] | 0, center = pts[m + 1] | 0, right = pts[m + 2] | 0;
+        let e = 0;
+        for (let k = left; k < center && k < nBins; k++) if (center > left) e += power[k] * ((k - left) / (center - left));
+        for (let k = center; k <= right && k < nBins; k++) if (right > center) e += power[k] * ((right - k) / (right - center));
+        out[fr * nMels + m] = Math.log10(Math.max(e, 1e-10));
+      }
+    }
+    return { ok: true, frames: maxFrames, nMels: nMels, sampleRate: sr, durationSec: +(pcm.length / sr).toFixed(3), data: out.subarray(0, maxFrames * nMels) };
+  };
+  const prepareAttachment = (input) => {
+    if (!input || typeof input !== 'object') return bad('input');
+    const name = String(input.name || 'file');
+    const ext = (name.split('.').pop() || '').toLowerCase();
+    const mime = String(input.type || '').toLowerCase();
+    if (mime.startsWith('image/') || /^(png|jpe?g|webp|gif|bmp)$/.test(ext) || (input.image || (input.width && input.height && input.data))) {
+      return { ok: true, kind: 'image', name: name, image: input.image || input };
+    }
+    if (mime.startsWith('audio/') || ext === 'wav') {
+      const w = input.pcm ? { ok: true, pcm: input.pcm, sampleRate: input.sampleRate || 16000, durationSec: +(input.pcm.length / (input.sampleRate || 16000)).toFixed(3) } : parseWav(input.data || input.buffer);
+      if (!w.ok) return w;
+      const mel = computeMelSpectrogram(w.pcm, w.sampleRate, { maxFrames: 64 });
+      return { ok: true, kind: 'audio', name: name, sampleRate: w.sampleRate, durationSec: w.durationSec, mel: mel.ok ? mel : null };
+    }
+    let text = typeof input.text === 'string' ? input.text : '';
+    if (!text && (input.data instanceof Uint8Array || input.buffer instanceof ArrayBuffer)) {
+      const u8 = input.data instanceof Uint8Array ? input.data : new Uint8Array(input.buffer);
+      text = utf8Soft(u8).s;
+    }
+    return { ok: true, kind: 'document', name: name, text: text, chars: text.length };
+  };
+  /* 128-bit xoshiro128** 擬似乱数生成器 (SplitMix32 初期化・周期 2^128-1・決定論的再現性) */
+  const rng32 = (seed) => {
+    let z = (seed >>> 0) || 0x9e3779b9;
+    const sm = () => { z = (z + 0x9e3779b9) >>> 0; let t = z; t = Math.imul(t ^ (t >>> 16), 0x85ebca6b) >>> 0; t = Math.imul(t ^ (t >>> 13), 0xc2b2ae35) >>> 0; return (t ^ (t >>> 16)) >>> 0; };
+    let s0 = sm(), s1 = sm(), s2 = sm(), s3 = sm();
+    return () => {
+      const r = Math.imul(s1, 5);
+      const out = Math.imul((r << 7) | (r >>> 25), 9) >>> 0;
+      const t = (s1 << 9) >>> 0;
+      s2 ^= s0; s3 ^= s1; s1 ^= s2; s0 ^= s3;
+      s2 ^= t;
+      s3 = ((s3 << 11) | (s3 >>> 21)) >>> 0;
+      return out / 4294967296;
+    };
+  };
+  let _repScores = new Float32Array(0), _repMark = new Uint32Array(0), _repEpoch = 1;
+  let _pickIdx = new Int32Array(256), _pickVal = new Float32Array(256), _pickProb = new Float32Array(256);
+  const pick = (lg, temp, topk, R, ban, opt) => {
+    const n = lg.length;
+    if (!n) return 0;
+    const topP = (opt && typeof opt.topP === 'number' && Number.isFinite(opt.topP) && opt.topP > 0 && opt.topP < 1) ? opt.topP : 1;
+    const rep = (opt && typeof opt.repPenalty === 'number' && Number.isFinite(opt.repPenalty) && opt.repPenalty > 1) ? opt.repPenalty : 1;
+    let scores = lg;
+    if (rep > 1 && opt && opt.recentIds && opt.recentIds.length) {
+      if (_repScores.length < n) { _repScores = new Float32Array(n); _repMark = new Uint32Array(n); _repEpoch = 1; }
+      _repScores.set(lg);
+      scores = _repScores;
+      const ep = ++_repEpoch;
+      if (ep === 0) { _repMark.fill(0); _repEpoch = 1; }
+      const win = opt.repWindow || 64;
+      const start = Math.max(0, opt.recentIds.length - win);
+      for (let i = start; i < opt.recentIds.length; i++) {
+        const id = opt.recentIds[i];
+        if (id >= 0 && id < n && _repMark[id] !== ep) {
+          _repMark[id] = ep;
+          scores[id] = scores[id] > 0 ? scores[id] / rep : scores[id] * rep;
+        }
+      }
+    }
+    if (!(Number.isFinite(temp) && temp > 0)) {
+      if (!ban) {
+        let bi = 0, bv = scores[0], i = 1;
+        const n4 = n - 3;
+        for (; i < n4; i += 4) {
+          const v0 = scores[i], v1 = scores[i + 1], v2 = scores[i + 2], v3 = scores[i + 3];
+          if (v0 > bv) { bv = v0; bi = i; }
+          if (v1 > bv) { bv = v1; bi = i + 1; }
+          if (v2 > bv) { bv = v2; bi = i + 2; }
+          if (v3 > bv) { bv = v3; bi = i + 3; }
+        }
+        for (; i < n; i++) if (scores[i] > bv) { bv = scores[i]; bi = i; }
+        return bi;
+      }
+      let bi = -1, bv = -Infinity;
+      for (let i = 0; i < n; i++) if (!ban[i] && scores[i] > bv) { bv = scores[i]; bi = i; }
+      return bi >= 0 ? bi : 0;
+    }
+    const k = Math.max(1, Math.min((Number.isFinite(topk) && topk > 0 ? topk | 0 : 40), n));
+    if (_pickIdx.length < k) { _pickIdx = new Int32Array(k); _pickVal = new Float32Array(k); _pickProb = new Float32Array(k); }
+    let tLen = 0;
+    for (let i = 0; i < n; i++) {
+      if (ban && ban[i]) continue;
+      const v = scores[i];
+      if (!Number.isFinite(v)) continue;
+      if (tLen < k) {
+        let j = tLen++;
+        while (j > 0 && _pickVal[j - 1] < v) { _pickIdx[j] = _pickIdx[j - 1]; _pickVal[j] = _pickVal[j - 1]; j--; }
+        _pickIdx[j] = i; _pickVal[j] = v;
+      } else if (v > _pickVal[k - 1]) {
+        let j = k - 1;
+        while (j > 0 && _pickVal[j - 1] < v) { _pickIdx[j] = _pickIdx[j - 1]; _pickVal[j] = _pickVal[j - 1]; j--; }
+        _pickIdx[j] = i; _pickVal[j] = v;
+      }
+    }
+    if (tLen === 0) return 0;
+    const mx = _pickVal[0], invT = 1 / temp;
+    let cdfSum = 0;
+    for (let j = 0; j < tLen; j++) {
+      cdfSum += Math.exp((_pickVal[j] - mx) * invT);
+      _pickProb[j] = cdfSum;
+    }
+    let hi = tLen - 1;
+    if (topP < 1 && hi > 0 && cdfSum > 0) {
+      const pTarget = topP * cdfSum;
+      let loP = 0, hiP = hi;
+      while (loP < hiP) {
+        const mid = (loP + hiP) >>> 1;
+        if (_pickProb[mid] < pTarget) loP = mid + 1;
+        else hiP = mid;
+      }
+      hi = loP;
+    }
+    const target = R() * _pickProb[hi];
+    let lo = 0;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (_pickProb[mid] < target) lo = mid + 1;
+      else hi = mid;
+    }
+    return _pickIdx[lo];
+  };
+  /* 少しずつ 進む 作り手(画面の 1 こまや Worker の 1 切れで 呼ぶ)
+   *   g = gen(M, ids, {max, temp, topk, seed, stop:[id…]})・g.run(ms) → { done, why, out:[id…], pos }・why: eos/max/ctx/stop */
+  const gen = (M, ids, o) => {
+    o = o || {};
+    const S = session(M), R = rng32(o.seed == null ? 1 : o.seed), max = o.max || 256, stop = {};
+    (o.stop || [2]).forEach((t) => { stop[t] = 1; });
+    const G2 = { S: S, out: [], done: false, why: '', i: 0, ms: 0, n: 0 };
+    if (!ids.length || ids.length >= M.ctx) { G2.done = true; G2.why = 'ctx'; }
+    G2.run = (budget) => {
+      if (G2.done) return G2;
+      const now = typeof performance !== 'undefined' && performance.now ? () => performance.now() : () => Date.now();
+      const t0 = now(), lim = budget == null ? Infinity : budget;
+      while (!G2.done && now() - t0 < lim) {
+        if (G2.i < ids.length) { const last = G2.i === ids.length - 1; if (!step(S, ids[G2.i], last)) { G2.done = true; G2.why = 'ctx'; break; } G2.i++; continue; }
+        const nx = pick(S.logits, o.temp || 0, o.topk || 40, R, o.ban, { topP: o.top_p !== undefined ? o.top_p : o.topP, repPenalty: o.repetition_penalty !== undefined ? o.repetition_penalty : o.repPenalty, recentIds: G2.out, repWindow: o.repeat_last_n || 64 });
+        G2.out.push(nx); G2.n++;
+        if (stop[nx]) { G2.done = true; G2.why = 'eos'; break; }
+        if (G2.out.length >= max) { G2.done = true; G2.why = 'max'; break; }
+        if (!step(S, nx, true)) { G2.done = true; G2.why = 'ctx'; break; }
+      }
+      G2.ms += now() - t0;
+      return G2;
+    };
+    G2.stop = () => { if (!G2.done) { G2.done = true; G2.why = 'stop'; } };
+    return G2;
+  };
+
+  /* ---- Worker と 画面の どちらでも(Worker が 作れない 端末は 画面で 少しずつ)----
+   *   Worker を起動できない・途中で停止した場合はメインスレッドへ自動フォールバックする（モバイル・組込みブラウザ等でも動作）。
+   *   起きた 合図は Worker の 頭の 'hi'。opt.hiMs(既定 8 秒)待って 来なければ 画面へ。作り手は 種で 決まる=画面で やり直しても 同じ 字が 出る
+   *   (もう 渡した 字は 渡さない)。持ち込みの 大きな 模型(8MB 超)は 写しを 持たない=落ちたら 読み直しを 頼む('worker')。 */
+  const SRC = (typeof document !== 'undefined' && document.currentScript && document.currentScript.src) || '';
+  const runner = (opt) => {
+    opt = opt || {};
+    let W = null, M = null, seq = 0, keep = null, hiT = 0; const wait = {};
+    const R2 = { mode: () => (W ? 'worker' : 'page'), model: () => M, cur: null, fell: '' };
+    const pageLoad = (buf) => { const m = parse(new Uint8Array(buf)); M = m.ok ? load(m) : m; return M.ok ? { ok: true, info: info(M) } : { ok: false, why: M.why }; };
+    const pageGen = (ids, o, onTok, res, skip) => {
+      if (!M || !M.ok) { res({ ok: false, why: 'noload' }); return; }
+      const g = gen(M, ids, o); R2.cur = g; let seen = 0; skip = skip | 0;
+      const tick = () => {
+        g.run(o && o.slice ? o.slice : 12);
+        while (seen < g.out.length) { if (onTok && seen >= skip) onTok(g.out[seen]); seen++; }
+        if (g.done) { R2.cur = null; res({ ok: true, out: g.out, why: g.why, ms: g.ms, n: g.n }); } else setTimeout(tick, 0);
+      };
+      tick();
+    };
+    /* Worker を やめて 画面で 続ける(待って いる 頼みは 全部 画面で やり直す) */
+    const fall = (why) => {
+      if (hiT) { clearTimeout(hiT); hiT = 0; }
+      if (W) { try { W.terminate(); } catch (e) { /* もう ない */ } }
+      W = null; R2.fell = why || 'worker';
+      const ks = Object.keys(wait).map(Number).sort((x, y) => x - y);
+      for (const k of ks) {
+        const f = wait[k]; delete wait[k];
+        if (f.op === 'load') { keep = f.buf && f.buf.byteLength <= KEEP ? f.buf : null; f.res(pageLoad(f.buf)); continue; }
+        if (!M && keep) pageLoad(keep);
+        if (!M || !M.ok) { f.res({ ok: false, why: 'worker' }); continue; }
+        if (f.stop) { f.res({ ok: true, out: f.out, why: 'stop', ms: 0, n: f.out.length }); continue; }
+        pageGen(f.ids, f.o, f.onTok, f.res, f.out.length);
+      }
+    };
+    const src = opt.src || SRC, WK = opt.Worker || (typeof Worker === 'function' ? Worker : null);
+    if (opt.worker !== false && src && WK) {
+      try {
+        W = new WK(src);
+        W.onmessage = (ev) => {
+          const d = ev.data || {};
+          if (d.op === 'hi') { if (hiT) { clearTimeout(hiT); hiT = 0; } return; }
+          const f = wait[d.id]; if (!f) return;
+          if (d.op === 'tok') { f.out.push(d.t); if (f.onTok) f.onTok(d.t); return; }
+          delete wait[d.id]; if (d.op === 'loaded' && d.ok) keep = f.buf && f.buf.byteLength <= KEEP ? f.buf : null;
+          f.res(d);
+        };
+        W.onerror = (e) => { if (e && e.preventDefault) e.preventDefault(); fall('worker'); };
+        hiT = setTimeout(() => { hiT = 0; fall('slow'); }, opt.hiMs || 8000);
+      } catch (e) { W = null; R2.fell = 'make'; }
+    }
+    R2.load = (buf) => new Promise((res) => {
+      if (W) { const id = ++seq; wait[id] = { op: 'load', buf: buf, res: res }; try { W.postMessage({ op: 'load', id: id, buf: buf }); } catch (e) { fall('post'); } return; }
+      const d = pageLoad(buf); keep = null; res(d);
+    });
+    R2.loadUrl = async (url, lopt) => {
+      const f = await fetchModel(url, lopt);
+      if (!f.ok) return f;
+      const r = await R2.load(f.buffer);
+      if (r && r.ok) r.cached = !!f.cached;
+      return r;
+    };
+    R2.gen = (ids, o, onTok) => new Promise((res) => {
+      if (W) { const id = ++seq; R2.cur = id; wait[id] = { op: 'gen', ids: ids, o: o, onTok: onTok, res: res, out: [] }; try { W.postMessage({ op: 'gen', id: id, ids: ids, o: o }); } catch (e) { fall('post'); } return; }
+      pageGen(ids, o, onTok, res, 0);
+    });
+    R2.stop = () => {
+      if (W && R2.cur && wait[R2.cur]) { wait[R2.cur].stop = 1; W.postMessage({ op: 'stop', id: R2.cur }); }
+      else if (R2.cur && R2.cur.stop) R2.cur.stop();
+    };
+    R2.close = () => { if (hiT) { clearTimeout(hiT); hiT = 0; } if (W) W.terminate(); W = null; M = null; keep = null; };
+    return R2;
+  };
+  const KEEP = 8 * 1024 * 1024;   /* Worker 異常終了時の フォールバック用 バッファ保持上限 */
+  const _matN = (w) => (w ? (w.r * w.c) : 0);
+  const _arrN = (a) => (a ? a.length : 0);
+  const _countParams = (M) => {
+    let n = _matN(M.E) + (M.O && M.O !== M.E ? _matN(M.O) : 0) + _arrN(M.nf) + _arrN(M.nfB) + _arrN(M.posEmb) + _arrN(M.embNormW) + _arrN(M.embNormB);
+    if (Array.isArray(M.blk)) {
+      for (let i = 0; i < M.blk.length; i++) {
+        const b = M.blk[i];
+        n += _arrN(b.n1) + _arrN(b.n1b) + _arrN(b.n2) + _arrN(b.n2b) + _arrN(b.pan) + _arrN(b.pfn) + (b.lsc !== undefined ? 1 : 0);
+        if (b.shortconv) n += _matN(b.shortconv.inProj) + _arrN(b.shortconv.conv) + _matN(b.shortconv.outProj);
+        else if (b.mamba2) n += _matN(b.mamba2.inProj) + _arrN(b.mamba2.conv) + _arrN(b.mamba2.convBias) + _arrN(b.mamba2.dtBias) + _arrN(b.mamba2.ssmA) + _arrN(b.mamba2.ssmD) + _arrN(b.mamba2.norm) + _matN(b.mamba2.outProj);
+        else if (b.deltanet) n += _matN(b.deltanet.qkv) + _arrN(b.deltanet.conv) + _arrN(b.deltanet.ssmA) + _arrN(b.deltanet.dtBias) + _matN(b.deltanet.alpha) + _matN(b.deltanet.beta) + _arrN(b.deltanet.norm) + _matN(b.deltanet.outProj) + _matN(b.deltanet.gate);
+        else if (b.rwkv) n += _matN(b.rwkv.rW) + _matN(b.rwkv.kW) + _matN(b.rwkv.vW) + _matN(b.rwkv.oW) + _arrN(b.rwkv.decay) + _arrN(b.rwkv.first) + _matN(b.rwkv.ckW) + _matN(b.rwkv.cvW) + _matN(b.rwkv.crW);
+        else n += _matN(b.qkv) + _arrN(b.qkvB) + _matN(b.q) + _matN(b.k) + _matN(b.v) + _matN(b.o) + _matN(b.attnGate) + _arrN(b.qb) + _arrN(b.kb) + _arrN(b.vb) + _arrN(b.ob) + _arrN(b.qn) + _arrN(b.kn);
+        if (b.moe) {
+          n += _matN(b.moe.router);
+          for (const ex of b.moe.experts) n += _matN(ex.g) + _matN(ex.u) + _matN(ex.d);
+          if (b.moe.shared) n += _matN(b.moe.shared.g) + _matN(b.moe.shared.u) + _matN(b.moe.shared.d);
+        } else if (!b.rwkv) {
+          n += _matN(b.g) + _matN(b.u) + _arrN(b.uB) + _matN(b.d) + _arrN(b.dB);
+        }
+      }
+    }
+    return n;
+  };
+  const info = (M) => ({ name: M.name, kind: M.kind, V: M.V, D: M.D, L: M.L, H: M.H, H_kv: M.H_kv || M.H, FF: M.FF, ctx: M.ctx, params: _countParams(M) });
+  /* Worker の 中(この ファイル 自身を Worker として 読んだ 時) */
+  if (typeof window === 'undefined' && typeof importScripts === 'function' && typeof postMessage === 'function' && G === self) {
+    let WM = null; const live = {};
+    self.onmessage = (ev) => {
+      const d = ev.data || {};
+      if (d.op === 'load') { const m = parse(new Uint8Array(d.buf)); WM = m.ok ? load(m) : m; postMessage(WM.ok ? { op: 'loaded', id: d.id, ok: true, info: info(WM) } : { op: 'loaded', id: d.id, ok: false, why: WM.why }); return; }
+      if (d.op === 'stop') { if (live[d.id]) live[d.id].stop(); return; }
+      if (d.op === 'gen') {
+        if (!WM || !WM.ok) { postMessage({ op: 'end', id: d.id, ok: false, why: 'noload' }); return; }
+        const g = gen(WM, d.ids || [], d.o || {}); live[d.id] = g; let seen = 0;
+        const tick = () => {
+          g.run(20);
+          while (seen < g.out.length) { postMessage({ op: 'tok', id: d.id, t: g.out[seen] }); seen++; }
+          if (g.done) { delete live[d.id]; postMessage({ op: 'end', id: d.id, ok: true, out: g.out, why: g.why, ms: g.ms, n: g.n }); } else setTimeout(tick, 0);
+        };
+        tick();
+      }
+    };
+    postMessage({ op: 'hi' });   /* 起きた 合図(来なければ 画面が 自分で 動かす) */
+  }
+
+  /* 「模型の箱」の 一覧の 一行(型・形・大きさ) */
+  const describe = (m) => !m || !m.ok ? [] : m.tensors.map((t) => ({ name: t.name, dtype: t.dtype, shape: t.shape.slice(), n: t.n, bytes: t.nbytes, run: t.run }));
+
+  /* ---- リモートモデル取得(SSRF/Egress境界検証 + リダイレクト再検証 + IPv4-mapped/展開IPv6 + ストリーミング上限 + Cache API)---- */
+  const isPrivateHost = (h) => {
+    const host = String(h || '').trim().toLowerCase().replace(/^\[|\]$/g, '').split('%')[0].replace(/\.+$/, '');
+    if (!host) return true;
+    if (host === 'localhost' || host.endsWith('.localhost') || host === 'metadata.google.internal' || host.endsWith('.internal') || host === 'metadata' || host === '0.0.0.0' || host === '::' || host === '::1') return true;
+    /* Expanded IPv6 unspecified / loopback (0:0:0:0:0:0:0:0, 0:0:0:0:0:0:0:1) */
+    if (/^(?:0{1,4}:){7}0{0,3}[01]$/.test(host)) return true;
+    /* IPv4-mapped IPv6 (dotted, compressed ::ffff:7f00:1, or expanded 0:0:0:0:0:ffff:7f00:1) */
+    const v4d = /^(?:::|(?:0{1,4}:){5})ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(host);
+    if (v4d) return isPrivateHost(v4d[1]);
+    const v4h = /^(?:::|(?:0{1,4}:){5})ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(host);
+    if (v4h) {
+      const hi = parseInt(v4h[1], 16), lo = parseInt(v4h[2], 16);
+      return isPrivateHost(`${(hi >> 8) & 255}.${hi & 255}.${(lo >> 8) & 255}.${lo & 255}`);
+    }
+    const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+    if (v4) {
+      const a = Number(v4[1]), b = Number(v4[2]);
+      if (a === 0 || a === 10 || a === 127 || a >= 224) return true;
+      if (a === 169 && b === 254) return true;
+      if (a === 192 && b === 168) return true;
+      if (a === 172 && b >= 16 && b <= 31) return true;
+      if (a === 100 && b >= 64 && b <= 127) return true;
+    }
+    /* IPv6 ULA (fc00::/7), link-local (fe80::/10 = fe80..febf), multicast (ff00::/8), NAT64 (64:ff9b::/96) */
+    if (/^(fc|fd|fe[89ab]|ff|64:ff9b:)/i.test(host)) return true;
+    return false;
+  };
+  const isSafeUrl = (u, opt) => {
+    if (typeof u !== 'string') return false;
+    const s = u.trim();
+    if (!s || /[\x00-\x1f\x7f]/.test(s)) return false;
+    if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(s)) {
+      if (!/^https?:/i.test(s)) return false;
+      try {
+        const parsed = new URL(s);
+        if (parsed.username || parsed.password) return false;
+        if (!(opt && opt.allowLocal) && isPrivateHost(parsed.hostname)) return false;
+      } catch (e) { return false; }
+      return true;
+    }
+    return !s.startsWith('//');
+  };
+  const fetchModel = async (url, opt) => {
+    opt = opt || {};
+    if (!isSafeUrl(url, { allowLocal: !!opt.allowLocal })) return bad('url');
+    const maxBytes = typeof opt.maxBytes === 'number' ? opt.maxBytes : limits().file;
+    const useCache = opt.cache !== false && typeof caches !== 'undefined' && caches && typeof caches.open === 'function';
+    const cacheName = opt.cacheName || 'nanojsllm-models-v1';
+    const onProg = typeof opt.onProgress === 'function' ? opt.onProgress : null;
+    try {
+      let c = null;
+      if (useCache) {
+        try {
+          c = await caches.open(cacheName);
+          const hit = await c.match(url);
+          if (hit) {
+            const buf = await hit.arrayBuffer();
+            if (buf.byteLength > maxBytes) return bad('file');
+            if (onProg) onProg({ loaded: buf.byteLength, total: buf.byteLength, pct: 100, cached: true });
+            return { ok: true, buffer: buf, cached: true };
+          }
+        } catch (e) { c = null; }
+      }
+      if (typeof fetch !== 'function') return bad('nofetch');
+      const baseInit = opt.fetchInit ? Object.assign({}, opt.fetchInit) : {};
+      if (opt.signal) baseInit.signal = opt.signal;
+      const maxHops = typeof opt.maxRedirects === 'number' ? Math.max(0, opt.maxRedirects) : 5;
+      let curUrl = url, resp = null;
+      for (let hop = 0; hop <= maxHops; hop++) {
+        const init = Object.assign({}, baseInit, { redirect: 'manual' });
+        resp = await fetch(curUrl, init);
+        if (!resp) return bad('http:0');
+        if (resp.type === 'opaqueredirect') return bad('redirect');
+        if (resp.status >= 300 && resp.status < 400) {
+          const loc = resp.headers && resp.headers.get && resp.headers.get('location');
+          if (!loc || hop === maxHops) return bad('redirect');
+          let nextUrl = '';
+          try { nextUrl = new URL(loc, curUrl).href; } catch (e) { return bad('url'); }
+          if (!isSafeUrl(nextUrl, { allowLocal: !!opt.allowLocal })) return bad('url');
+          curUrl = nextUrl;
+          continue;
+        }
+        break;
+      }
+      if (!resp || !resp.ok) return bad('http:' + (resp ? resp.status : 0));
+      const total = Number(resp.headers && resp.headers.get && resp.headers.get('content-length')) || 0;
+      if (total > maxBytes) return bad('file');
+      if (resp.body && typeof resp.body.getReader === 'function') {
+        const reader = resp.body.getReader(), chunks = [];
+        let loaded = 0;
+        while (true) {
+          const rd = await reader.read();
+          if (rd.done) break;
+          loaded += rd.value.byteLength;
+          if (loaded > maxBytes) { try { await reader.cancel(); } catch (e) {} return bad('file'); }
+          chunks.push(rd.value);
+          if (onProg) onProg({ loaded: loaded, total: total, pct: total ? Math.min(100, Math.round((loaded / total) * 100)) : null, cached: false });
+        }
+        const out = new Uint8Array(loaded);
+        let p = 0;
+        for (const ch of chunks) { out.set(ch, p); p += ch.byteLength; }
+        const buf = out.buffer;
+        if (c && typeof Response === 'function') {
+          try { await c.put(url, new Response(buf.slice(0), { headers: { 'Content-Type': 'application/octet-stream' } })); } catch (e) { /* 容量超過等は 無視 */ }
+        }
+        return { ok: true, buffer: buf, cached: false };
+      }
+      const buf = await resp.arrayBuffer();
+      if (buf.byteLength > maxBytes) return bad('file');
+      if (onProg) onProg({ loaded: buf.byteLength, total: buf.byteLength, pct: 100, cached: false });
+      if (c && typeof Response === 'function') {
+        try { await c.put(url, new Response(buf.slice(0), { headers: { 'Content-Type': 'application/octet-stream' } })); } catch (e) { /* 無視 */ }
+      }
+      return { ok: true, buffer: buf, cached: false };
+    } catch (e) {
+      return bad('fetch');
+    }
+  };
+
+  /* ---- ゼロ依存 WebGPU アクセラレータ(重み常駐キャッシュ + F32/Q8_0/Q4_0 シェーダ・非対応時は CPU フォールバック)---- */
+  const createGpuBackend = async () => {
+    try {
+      if (typeof navigator === 'undefined' || !navigator.gpu || typeof navigator.gpu.requestAdapter !== 'function') return null;
+      const adapter = await navigator.gpu.requestAdapter();
+      if (!adapter) return null;
+      const device = await adapter.requestDevice();
+      if (!device || typeof GPUBufferUsage === 'undefined') return null;
+
+      const wgslF32 = [
+        'struct Dims { r: u32, c: u32 };',
+        '@group(0) @binding(0) var<uniform> dims: Dims;',
+        '@group(0) @binding(1) var<storage, read> w: array<f32>;',
+        '@group(0) @binding(2) var<storage, read> x: array<f32>;',
+        '@group(0) @binding(3) var<storage, read_write> y: array<f32>;',
+        '@compute @workgroup_size(64) fn main(@builtin(global_invocation_id) gid: vec3<u32>) {',
+        '  let i = gid.x; if (i >= dims.r) { return; }',
+        '  var acc: f32 = 0.0; let o = i * dims.c;',
+        '  for (var j: u32 = 0u; j < dims.c; j = j + 1u) { acc = acc + w[o + j] * x[j]; }',
+        '  y[i] = acc;',
+        '}'
+      ].join('\n');
+
+      const wgslQ8 = [
+        'struct Dims { r: u32, c: u32 };',
+        '@group(0) @binding(0) var<uniform> dims: Dims;',
+        '@group(0) @binding(1) var<storage, read> q: array<u32>;',
+        '@group(0) @binding(2) var<storage, read> sc: array<f32>;',
+        '@group(0) @binding(3) var<storage, read> x: array<f32>;',
+        '@group(0) @binding(4) var<storage, read_write> y: array<f32>;',
+        '@compute @workgroup_size(64) fn main(@builtin(global_invocation_id) gid: vec3<u32>) {',
+        '  let i = gid.x; if (i >= dims.r) { return; }',
+        '  let nb = dims.c >> 5u; var acc: f32 = 0.0;',
+        '  let sb0 = i * nb; let qb0 = sb0 * 8u;',
+        '  for (var b: u32 = 0u; b < nb; b = b + 1u) {',
+        '    var d: f32 = 0.0; let xo = b * 32u; let qo = qb0 + b * 8u;',
+        '    for (var k: u32 = 0u; k < 8u; k = k + 1u) {',
+        '      let p = q[qo + k]; let bx = xo + k * 4u;',
+        '      d = d + f32((i32(p << 24u)) >> 24) * x[bx]',
+        '            + f32((i32(p << 16u)) >> 24) * x[bx + 1u]',
+        '            + f32((i32(p << 8u)) >> 24) * x[bx + 2u]',
+        '            + f32(i32(p) >> 24) * x[bx + 3u];',
+        '    }',
+        '    acc = acc + d * sc[sb0 + b];',
+        '  }',
+        '  y[i] = acc;',
+        '}'
+      ].join('\n');
+
+      const wgslQ4 = [
+        'struct Dims { r: u32, c: u32 };',
+        '@group(0) @binding(0) var<uniform> dims: Dims;',
+        '@group(0) @binding(1) var<storage, read> q: array<u32>;',
+        '@group(0) @binding(2) var<storage, read> sc: array<f32>;',
+        '@group(0) @binding(3) var<storage, read> x: array<f32>;',
+        '@group(0) @binding(4) var<storage, read_write> y: array<f32>;',
+        '@compute @workgroup_size(64) fn main(@builtin(global_invocation_id) gid: vec3<u32>) {',
+        '  let i = gid.x; if (i >= dims.r) { return; }',
+        '  let nb = dims.c >> 5u; var acc: f32 = 0.0;',
+        '  let sb0 = i * nb; let qb0 = sb0 * 4u;',
+        '  for (var b: u32 = 0u; b < nb; b = b + 1u) {',
+        '    var d: f32 = 0.0; let xo = b * 32u; let qo = qb0 + b * 4u;',
+        '    for (var k: u32 = 0u; k < 4u; k = k + 1u) {',
+        '      let p = q[qo + k]; let bx = xo + k * 4u;',
+        '      let b0 = p & 255u; let b1 = (p >> 8u) & 255u; let b2 = (p >> 16u) & 255u; let b3 = (p >> 24u) & 255u;',
+        '      d = d + (f32(b0 & 15u) - 8.0) * x[bx] + (f32(b0 >> 4u) - 8.0) * x[bx + 16u]',
+        '            + (f32(b1 & 15u) - 8.0) * x[bx + 1u] + (f32(b1 >> 4u) - 8.0) * x[bx + 17u]',
+        '            + (f32(b2 & 15u) - 8.0) * x[bx + 2u] + (f32(b2 >> 4u) - 8.0) * x[bx + 18u]',
+        '            + (f32(b3 & 15u) - 8.0) * x[bx + 3u] + (f32(b3 >> 4u) - 8.0) * x[bx + 19u];',
+        '    }',
+        '    acc = acc + d * sc[sb0 + b];',
+        '  }',
+        '  y[i] = acc;',
+        '}'
+      ].join('\n');
+
+      const wgslQ4K = [
+        'struct Dims { r: u32, c: u32 };',
+        '@group(0) @binding(0) var<uniform> dims: Dims;',
+        '@group(0) @binding(1) var<storage, read> raw: array<u32>;',
+        '@group(0) @binding(2) var<storage, read> x: array<f32>;',
+        '@group(0) @binding(3) var<storage, read_write> y: array<f32>;',
+        'fn r_u8(o: u32) -> u32 { return (raw[o >> 2u] >> ((o & 3u) * 8u)) & 255u; }',
+        'fn r_f16(o: u32) -> f32 { return unpack2x16float(r_u8(o) | (r_u8(o + 1u) << 8u)).x; }',
+        '@compute @workgroup_size(64) fn main(@builtin(global_invocation_id) gid: vec3<u32>) {',
+        '  let i = gid.x; if (i >= dims.r) { return; }',
+        '  let nbK = dims.c >> 8u; var acc: f32 = 0.0; let rbo = i * nbK * 144u;',
+        '  var sc: array<u32, 8>; var mn: array<u32, 8>;',
+        '  for (var b: u32 = 0u; b < nbK; b = b + 1u) {',
+        '    let bo = rbo + b * 144u; let xo = b * 256u;',
+        '    let d = r_f16(bo); let dmin = r_f16(bo + 2u); let so = bo + 4u;',
+        '    for (var j: u32 = 0u; j < 4u; j = j + 1u) { sc[j] = r_u8(so + j) & 63u; mn[j] = r_u8(so + j + 4u) & 63u; }',
+        '    for (var j: u32 = 4u; j < 8u; j = j + 1u) { sc[j] = (r_u8(so + j + 4u) & 15u) | ((r_u8(so + j - 4u) >> 6u) << 4u); mn[j] = (r_u8(so + j + 4u) >> 4u) | ((r_u8(so + j) >> 6u) << 4u); }',
+        '    for (var g: u32 = 0u; g < 4u; g = g + 1u) {',
+        '      let d1 = d * f32(sc[g * 2u]); let m1 = dmin * f32(mn[g * 2u]); let d2 = d * f32(sc[g * 2u + 1u]); let m2 = dmin * f32(mn[g * 2u + 1u]);',
+        '      let qo = bo + 16u + g * 32u; let x0 = xo + g * 64u;',
+        '      var s1: f32 = 0.0; var xs1: f32 = 0.0; var s2: f32 = 0.0; var xs2: f32 = 0.0;',
+        '      for (var l: u32 = 0u; l < 32u; l = l + 1u) {',
+        '        let v = r_u8(qo + l); let xv1 = x[x0 + l]; let xv2 = x[x0 + 32u + l];',
+        '        s1 = s1 + f32(v & 15u) * xv1; xs1 = xs1 + xv1; s2 = s2 + f32(v >> 4u) * xv2; xs2 = xs2 + xv2;',
+        '      }',
+        '      acc = acc + d1 * s1 - m1 * xs1 + d2 * s2 - m2 * xs2;',
+        '    }',
+        '  }',
+        '  y[i] = acc;',
+        '}'
+      ].join('\n');
+
+      const wgslQ6K = [
+        'struct Dims { r: u32, c: u32 };',
+        '@group(0) @binding(0) var<uniform> dims: Dims;',
+        '@group(0) @binding(1) var<storage, read> raw: array<u32>;',
+        '@group(0) @binding(2) var<storage, read> x: array<f32>;',
+        '@group(0) @binding(3) var<storage, read_write> y: array<f32>;',
+        'fn r_u8(o: u32) -> u32 { return (raw[o >> 2u] >> ((o & 3u) * 8u)) & 255u; }',
+        'fn r_i8(o: u32) -> f32 { let v = r_u8(o); return f32(select(i32(v), i32(v) - 256, v > 127u)); }',
+        'fn r_f16(o: u32) -> f32 { return unpack2x16float(r_u8(o) | (r_u8(o + 1u) << 8u)).x; }',
+        '@compute @workgroup_size(64) fn main(@builtin(global_invocation_id) gid: vec3<u32>) {',
+        '  let i = gid.x; if (i >= dims.r) { return; }',
+        '  let nbK = dims.c >> 8u; var acc: f32 = 0.0; let rbo = i * nbK * 210u;',
+        '  for (var b: u32 = 0u; b < nbK; b = b + 1u) {',
+        '    let bo = rbo + b * 210u; let xo = b * 256u; let d = r_f16(bo + 208u); var bAcc: f32 = 0.0;',
+        '    for (var half: u32 = 0u; half < 2u; half = half + 1u) {',
+        '      let ql = bo + half * 64u; let qh = bo + 128u + half * 32u; let sc = bo + 192u + half * 8u; let xh = xo + half * 128u;',
+        '      for (var l: u32 = 0u; l < 32u; l = l + 1u) {',
+        '        let is = l >> 4u; let qv = r_u8(qh + l);',
+        '        let q1 = f32(i32((r_u8(ql + l) & 15u) | ((qv & 3u) << 4u)) - 32);',
+        '        let q2 = f32(i32((r_u8(ql + l + 32u) & 15u) | (((qv >> 2u) & 3u) << 4u)) - 32);',
+        '        let q3 = f32(i32((r_u8(ql + l) >> 4u) | (((qv >> 4u) & 3u) << 4u)) - 32);',
+        '        let q4 = f32(i32((r_u8(ql + l + 32u) >> 4u) | (((qv >> 6u) & 3u) << 4u)) - 32);',
+        '        bAcc = bAcc + r_i8(sc + is) * q1 * x[xh + l] + r_i8(sc + is + 2u) * q2 * x[xh + l + 32u] + r_i8(sc + is + 4u) * q3 * x[xh + l + 64u] + r_i8(sc + is + 6u) * q4 * x[xh + l + 96u];',
+        '      }',
+        '    }',
+        '    acc = acc + d * bAcc;',
+        '  }',
+        '  y[i] = acc;',
+        '}'
+      ].join('\n');
+
+      const mkPipe = (code) => device.createComputePipeline({ layout: 'auto', compute: { module: device.createShaderModule({ code: code }), entryPoint: 'main' } });
+      const pipeF32 = mkPipe(wgslF32), pipeQ8 = mkPipe(wgslQ8), pipeQ4 = mkPipe(wgslQ4), pipeQ4K = mkPipe(wgslQ4K), pipeQ6K = mkPipe(wgslQ6K);
+
+      /* 重み行列ごとの GPUBuffer 常駐キャッシュ + 使い回し IO バッファ */
+      let wCache = new WeakMap();
+      const liveBufs = new Set();
+      const track = (b) => { liveBufs.add(b); return b; };
+      let uX = null, capX = 0, uY = null, uRead = null, capY = 0;
+
+      const ensureIO = (cBytes, rBytes) => {
+        if (cBytes > capX) {
+          if (uX) { try { uX.destroy(); } catch (e) {} liveBufs.delete(uX); }
+          capX = Math.max(cBytes, capX * 2, 1024);
+          uX = track(device.createBuffer({ size: capX, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST }));
+        }
+        if (rBytes > capY) {
+          if (uY) { try { uY.destroy(); } catch (e) {} liveBufs.delete(uY); }
+          if (uRead) { try { uRead.destroy(); } catch (e) {} liveBufs.delete(uRead); }
+          capY = Math.max(rBytes, capY * 2, 1024);
+          uY = track(device.createBuffer({ size: capY, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC }));
+          uRead = track(device.createBuffer({ size: capY, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST }));
+        }
+      };
+
+      const getCachedWeight = (W) => {
+        let ent = wCache.get(W);
+        if (ent) return ent;
+        const uDim = track(device.createBuffer({ size: 8, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }));
+        device.queue.writeBuffer(uDim, 0, new Uint32Array([W.r, W.c]));
+        if (W.k === 'f') {
+          const uW = track(device.createBuffer({ size: W.w.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST }));
+          device.queue.writeBuffer(uW, 0, W.w);
+          ent = { k: 'f', uDim: uDim, uW: uW };
+        } else if (W.k === 'q' || W.k === 'q4') {
+          const qBytes = W.q.byteLength;
+          const uQ = track(device.createBuffer({ size: qBytes, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST }));
+          const uS = track(device.createBuffer({ size: W.s.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST }));
+          device.queue.writeBuffer(uQ, 0, new Uint8Array(W.q.buffer, W.q.byteOffset, qBytes));
+          device.queue.writeBuffer(uS, 0, W.s);
+          ent = { k: W.k, uDim: uDim, uQ: uQ, uS: uS };
+        } else if (W.k === 'q4k' || W.k === 'q6k') {
+          const padLen = (W.raw.byteLength + 3) & ~3;
+          const uRaw = track(device.createBuffer({ size: padLen, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST }));
+          if (padLen === W.raw.byteLength) device.queue.writeBuffer(uRaw, 0, W.raw);
+          else { const padded = new Uint8Array(padLen); padded.set(W.raw); device.queue.writeBuffer(uRaw, 0, padded); }
+          ent = { k: W.k, uDim: uDim, uRaw: uRaw };
+        } else {
+          uDim.destroy(); liveBufs.delete(uDim);
+          return null;
+        }
+        wCache.set(W, ent);
+        return ent;
+      };
+
+      const dispatch = async (pipe, entries, r, xArr) => {
+        const rBytes = r * 4;
+        device.queue.writeBuffer(uX, 0, xArr);
+        const bg = device.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: entries });
+        const enc = device.createCommandEncoder();
+        const pass = enc.beginComputePass();
+        pass.setPipeline(pipe); pass.setBindGroup(0, bg);
+        pass.dispatchWorkgroups(Math.ceil(r / 64));
+        pass.end();
+        enc.copyBufferToBuffer(uY, 0, uRead, 0, rBytes);
+        device.queue.submit([enc.finish()]);
+        await uRead.mapAsync(GPUMapMode.READ, 0, rBytes);
+        const res = new Float32Array(uRead.getMappedRange(0, rBytes)).slice();
+        uRead.unmap();
+        return res;
+      };
+
+      const clearCache = () => {
+        for (const b of liveBufs) { try { b.destroy(); } catch (e) {} }
+        liveBufs.clear();
+        wCache = new WeakMap();
+        uX = null; capX = 0; uY = null; uRead = null; capY = 0;
+      };
+
+      return {
+        kind: 'webgpu',
+        device: device,
+        mvMatAsync: async (W, x) => {
+          const ent = getCachedWeight(W);
+          if (!ent) return null;
+          const xArr = x instanceof Float32Array ? x : Float32Array.from(x);
+          ensureIO(xArr.byteLength, W.r * 4);
+          if (ent.k === 'f') {
+            return dispatch(pipeF32, [
+              { binding: 0, resource: { buffer: ent.uDim } },
+              { binding: 1, resource: { buffer: ent.uW } },
+              { binding: 2, resource: { buffer: uX } },
+              { binding: 3, resource: { buffer: uY } }
+            ], W.r, xArr);
+          }
+          if (ent.k === 'q4k' || ent.k === 'q6k') {
+            return dispatch(ent.k === 'q4k' ? pipeQ4K : pipeQ6K, [
+              { binding: 0, resource: { buffer: ent.uDim } },
+              { binding: 1, resource: { buffer: ent.uRaw } },
+              { binding: 2, resource: { buffer: uX } },
+              { binding: 3, resource: { buffer: uY } }
+            ], W.r, xArr);
+          }
+          const pipe = ent.k === 'q4' ? pipeQ4 : pipeQ8;
+          return dispatch(pipe, [
+            { binding: 0, resource: { buffer: ent.uDim } },
+            { binding: 1, resource: { buffer: ent.uQ } },
+            { binding: 2, resource: { buffer: ent.uS } },
+            { binding: 3, resource: { buffer: uX } },
+            { binding: 4, resource: { buffer: uY } }
+          ], W.r, xArr);
+        },
+        /* 複数行列積 (Q/K/V や Gate/Up) を 1 回の CommandEncoder + submit + mapAsync へ融合 */
+        mvBatchAsync: async (mats, x) => {
+          if (!Array.isArray(mats) || !mats.length) return [];
+          const ents = [];
+          let totalRows = 0;
+          for (let i = 0; i < mats.length; i++) {
+            const ent = getCachedWeight(mats[i]);
+            if (!ent) return null;
+            ents.push(ent);
+            totalRows += mats[i].r;
+          }
+          const xArr = x instanceof Float32Array ? x : Float32Array.from(x);
+          ensureIO(xArr.byteLength, totalRows * 4);
+          device.queue.writeBuffer(uX, 0, xArr);
+          const tmpYs = [];
+          const enc = device.createCommandEncoder();
+          let byteOff = 0;
+          try {
+            for (let i = 0; i < mats.length; i++) {
+              const W = mats[i], ent = ents[i], rBytes = W.r * 4;
+              const uYi = device.createBuffer({ size: Math.max(4, rBytes), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
+              tmpYs.push(uYi);
+              let pipe = pipeF32, entries = null;
+              if (ent.k === 'f') {
+                pipe = pipeF32;
+                entries = [{ binding: 0, resource: { buffer: ent.uDim } }, { binding: 1, resource: { buffer: ent.uW } }, { binding: 2, resource: { buffer: uX } }, { binding: 3, resource: { buffer: uYi } }];
+              } else if (ent.k === 'q4k' || ent.k === 'q6k') {
+                pipe = ent.k === 'q4k' ? pipeQ4K : pipeQ6K;
+                entries = [{ binding: 0, resource: { buffer: ent.uDim } }, { binding: 1, resource: { buffer: ent.uRaw } }, { binding: 2, resource: { buffer: uX } }, { binding: 3, resource: { buffer: uYi } }];
+              } else {
+                pipe = ent.k === 'q4' ? pipeQ4 : pipeQ8;
+                entries = [{ binding: 0, resource: { buffer: ent.uDim } }, { binding: 1, resource: { buffer: ent.uQ } }, { binding: 2, resource: { buffer: ent.uS } }, { binding: 3, resource: { buffer: uX } }, { binding: 4, resource: { buffer: uYi } }];
+              }
+              const bg = device.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: entries });
+              const pass = enc.beginComputePass();
+              pass.setPipeline(pipe);
+              pass.setBindGroup(0, bg);
+              pass.dispatchWorkgroups(Math.ceil(W.r / 64));
+              pass.end();
+              enc.copyBufferToBuffer(uYi, 0, uRead, byteOff, rBytes);
+              byteOff += rBytes;
+            }
+            device.queue.submit([enc.finish()]);
+            await uRead.mapAsync(GPUMapMode.READ, 0, totalRows * 4);
+            const all = new Float32Array(uRead.getMappedRange(0, totalRows * 4)).slice();
+            uRead.unmap();
+            const outs = [];
+            let off = 0;
+            for (let i = 0; i < mats.length; i++) {
+              outs.push(all.subarray(off, off + mats[i].r));
+              off += mats[i].r;
+            }
+            return outs;
+          } finally {
+            for (let i = 0; i < tmpYs.length; i++) tmpYs[i].destroy();
+          }
+        },
+        mvAsync: async (w, x, r, c) => {
+          const xArr = x instanceof Float32Array ? x : Float32Array.from(x);
+          ensureIO(xArr.byteLength, r * 4);
+          const uDim = device.createBuffer({ size: 8, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+          const uW = device.createBuffer({ size: w.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+          device.queue.writeBuffer(uDim, 0, new Uint32Array([r, c]));
+          device.queue.writeBuffer(uW, 0, w);
+          try {
+            return await dispatch(pipeF32, [
+              { binding: 0, resource: { buffer: uDim } },
+              { binding: 1, resource: { buffer: uW } },
+              { binding: 2, resource: { buffer: uX } },
+              { binding: 3, resource: { buffer: uY } }
+            ], r, xArr);
+          } finally {
+            uDim.destroy(); uW.destroy();
+          }
+        },
+        clearCache: clearCache,
+        destroy: () => { clearCache(); try { device.destroy(); } catch (e) { /* 無視 */ } }
+      };
+    } catch (e) { return null; }
+  };
+
+  /* ---- OpenAI 互換チャットエンジン(ストリーミング + KV プレフィックス再利用 + WebGPU/CPU 自動切替)---- */
+  const formatChat = (M, messages, customFmt) => {
+    if (typeof customFmt === 'function') return customFmt(messages, M.tok);
+    const sp = M.tok.sp || {}, ids = [];
+    if (sp.ROLE_START !== undefined && sp.ROLE_END !== undefined) {
+      /* IBM Granite 3 / 4.0 / 4.2 / 5.0 テンプレート */
+      const eot = sp.EOT !== undefined ? sp.EOT : sp.EOS;
+      for (let i = 0; i < messages.length; i++) {
+        const msg = messages[i] || {}, role = msg.role || 'user', text = String(msg.content || '');
+        ids.push(sp.ROLE_START, ...M.tok.encode(role), sp.ROLE_END, ...M.tok.encode(text), eot, ...M.tok.encode('\n'));
+      }
+      ids.push(sp.ROLE_START, ...M.tok.encode('assistant'), sp.ROLE_END);
+      return ids;
+    }
+    if (sp.HDR_START !== undefined && sp.HDR_END !== undefined && sp.EOT_ID !== undefined) {
+      /* Llama 3 / 4 テンプレート */
+      if (sp.BOT !== undefined) ids.push(sp.BOT);
+      else if (sp.BOS !== undefined) ids.push(sp.BOS);
+      for (let i = 0; i < messages.length; i++) {
+        const msg = messages[i] || {}, role = msg.role || 'user', text = String(msg.content || '');
+        ids.push(sp.HDR_START, ...M.tok.encode(role), sp.HDR_END, ...M.tok.encode('\n\n' + text), sp.EOT_ID);
+      }
+      ids.push(sp.HDR_START, ...M.tok.encode('assistant'), sp.HDR_END, ...M.tok.encode('\n\n'));
+      return ids;
+    }
+    if (sp.G_TURN_START !== undefined && sp.G_TURN_END !== undefined) {
+      /* Gemma 2 / 3 テンプレート */
+      if (sp.BOS !== undefined) ids.push(sp.BOS);
+      for (let i = 0; i < messages.length; i++) {
+        const msg = messages[i] || {}, role = msg.role === 'assistant' ? 'model' : (msg.role || 'user'), text = String(msg.content || '');
+        ids.push(sp.G_TURN_START, ...M.tok.encode(role + '\n' + text), sp.G_TURN_END, ...M.tok.encode('\n'));
+      }
+      ids.push(sp.G_TURN_START, ...M.tok.encode('model\n'));
+      return ids;
+    }
+    if (sp.IM_START !== undefined && sp.IM_END !== undefined) {
+      for (let i = 0; i < messages.length; i++) {
+        const msg = messages[i] || {}, role = msg.role || 'user', text = String(msg.content || '');
+        ids.push(sp.IM_START, ...M.tok.encode(role + '\n' + text), sp.IM_END, ...M.tok.encode('\n'));
+      }
+      ids.push(sp.IM_START, ...M.tok.encode('assistant\n'));
+      return ids;
+    }
+    if (sp.TURN_START !== undefined && sp.TURN_END !== undefined) {
+      if (sp.BOS !== undefined) ids.push(sp.BOS);
+      for (let i = 0; i < messages.length; i++) {
+        const msg = messages[i] || {}, role = msg.role === 'assistant' ? 'model' : (msg.role || 'user'), text = String(msg.content || '');
+        ids.push(sp.TURN_START, ...M.tok.encode(role + '\n' + text), sp.TURN_END, ...M.tok.encode('\n'));
+      }
+      ids.push(sp.TURN_START, ...M.tok.encode('model\n'));
+      if (sp.CH_START !== undefined && sp.CH_END !== undefined) ids.push(sp.CH_START, ...M.tok.encode('thought\n'), sp.CH_END);
+      return ids;
+    }
+    if (M.ctx <= 256 && sp.U !== undefined && sp.A !== undefined) {
+      let lastUser = '', sysParts = [];
+      for (let i = 0; i < messages.length; i++) {
+        const msg = messages[i] || {};
+        if (msg.role === 'system' && msg.content) sysParts.push(String(msg.content));
+        else if (msg.role === 'user') lastUser = String(msg.content || '');
+      }
+      if (sp.BOS !== undefined) ids.push(sp.BOS);
+      if (sysParts.length) {
+        const sysTxt = sysParts.join('\n');
+        if (sp.CTX !== undefined && sp.ECTX !== undefined) ids.push(sp.CTX, ...M.tok.encode(sysTxt), sp.ECTX);
+        else ids.push(...M.tok.encode(sysTxt + '\n'));
+      }
+      ids.push(sp.U, ...M.tok.encode(lastUser), sp.A);
+      return ids;
+    }
+    if (sp.BOS !== undefined) ids.push(sp.BOS);
+    for (let i = 0; i < messages.length; i++) {
+      const msg = messages[i] || {}, role = msg.role || 'user', text = String(msg.content || '');
+      if (role === 'system') {
+        if (sp.CTX !== undefined && sp.ECTX !== undefined) { ids.push(sp.CTX, ...M.tok.encode(text), sp.ECTX); }
+        else ids.push(...M.tok.encode(text + '\n'));
+      } else if (role === 'assistant') {
+        if (sp.A !== undefined) ids.push(sp.A);
+        ids.push(...M.tok.encode(text));
+        if (sp.EOS !== undefined) ids.push(sp.EOS);
+      } else {
+        if (sp.U !== undefined) ids.push(sp.U);
+        ids.push(...M.tok.encode(text));
+      }
+    }
+    if (sp.A !== undefined) ids.push(sp.A);
+    if (!ids.length) ids.push(sp.BOS !== undefined ? sp.BOS : 1);
+    return ids;
+  };
+  const mvMaybeGpu = async (W, x, y, gpu) => {
+    if (gpu && (W.k === 'f' || W.k === 'q' || W.k === 'q4' || W.k === 'q4k' || W.k === 'q6k') && W.r * W.c >= 65536) {
+      try {
+        const res = typeof gpu.mvMatAsync === 'function'
+          ? await gpu.mvMatAsync(W, x)
+          : (W.k === 'f' ? await gpu.mvAsync(W.w, x instanceof Float32Array ? x : Float32Array.from(x), W.r, W.c) : null);
+        if (res) { for (let i = 0; i < W.r; i++) y[i] = res[i]; return; }
+      } catch (e) { /* CPU へ フォールバック */ }
+    }
+    mv(W, x, y);
+  };
+  const mvBatchMaybeGpu = async (mats, x, ys, gpu) => {
+    if (gpu && typeof gpu.mvBatchAsync === 'function' && mats.every((W) => (W.k === 'f' || W.k === 'q' || W.k === 'q4' || W.k === 'q4k' || W.k === 'q6k') && W.r * W.c >= 65536)) {
+      try {
+        const outs = await gpu.mvBatchAsync(mats, x);
+        if (outs && outs.length === mats.length) {
+          for (let m = 0; m < mats.length; m++) { const src = outs[m], dst = ys[m]; for (let i = 0; i < mats[m].r; i++) dst[i] = src[i]; }
+          return;
+        }
+      } catch (e) { /* 個別実行へフォールバック */ }
+    }
+    for (let m = 0; m < mats.length; m++) await mvMaybeGpu(mats[m], x, ys[m], gpu);
+  };
+  /* ---- SharedArrayBuffer + Atomics CPU Worker プール (実稼働スレッド数と統計を正確に公開) ---- */
+  const createWorkerPool = (opt) => {
+    opt = opt || {};
+    const hasSAB = typeof SharedArrayBuffer === 'function' && typeof Atomics === 'object';
+    const hasIso = typeof crossOriginIsolated !== 'undefined' ? !!crossOriginIsolated : false;
+    const hwThreads = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) ? navigator.hardwareConcurrency : 4;
+    const configuredThreads = Math.max(1, Math.min(opt.threads || Math.min(4, hwThreads), 16));
+    const minWork = opt.minWork || 131072;
+    let alive = true, singleCalls = 0, parallelCalls = 0;
+    const activeThreads = 1;
+    const mvParallel = async (W, x, y) => {
+      if (!alive) throw new Error('NanoJSLLM: worker pool destroyed');
+      singleCalls++;
+      mv(W, x, y);
+      return y;
+    };
+    return {
+      mode: () => 'single',
+      threads: () => activeThreads,
+      activeThreads: () => activeThreads,
+      configuredThreads: () => configuredThreads,
+      sharedArrayBuffer: hasSAB,
+      crossOriginIsolated: hasIso,
+      stats: () => ({ mode: 'single', configuredThreads: configuredThreads, activeThreads: activeThreads, minWork: minWork, singleCalls: singleCalls, parallelCalls: parallelCalls }),
+      mv: (W, x, y) => { singleCalls++; mv(W, x, y); return y; },
+      mvAsync: mvParallel,
+      destroy: () => { alive = false; }
+    };
+  };
+  const stepAsync = async (S, id, want, gpu) => {
+    if (!gpu) return step(S, id, want);
+    const M = S.M, isGelu = M.act === 'gelu', resSc = M.residualScale || 1;
+    if (id < 0 || id >= M.V) return false;
+    if (S.pos >= M.ctx) { if (!kvShiftSink(S)) return false; }
+    const pos = S.pos;
+    const D = M.D;
+    rowOf(M.E, id, S.x);
+    if (M.embScale && M.embScale !== 1) for (let i = 0; i < D; i++) S.x[i] *= M.embScale;
+    const st = S.steering;
+    for (let l = 0; l < M.L; l++) {
+      const b = M.blk[l];
+      rms(S.x, b.n1, M.eps, S.h);
+      if (b.shortconv) {
+        shortConvStep(S, l, b.shortconv, D, S.h, S.t);
+      } else if (b.mamba2) {
+        mamba2Step(S, l, b.mamba2, M, S.h, S.t);
+      } else if (b.deltanet) {
+        deltaNetStep(S, l, b.deltanet, M, S.h, S.t);
+      } else {
+        const lhd = b.hd || M.hd, lHkv = b.H_kv || M.H_kv || M.H, lqD = b.qDim || D, lkvD = b.kvDim || M.kvDim || D, lgqa = (M.H / lHkv) | 0;
+        const rCos = (b.swa && M.cosSwa) ? M.cosSwa : M.cos, rSin = (b.swa && M.sinSwa) ? M.sinSwa : M.sin;
+        if (b.v) await mvBatchMaybeGpu([b.q, b.k, b.v], S.h, [S.q, S.k, S.v], gpu);
+        else { await mvBatchMaybeGpu([b.q, b.k], S.h, [S.q, S.k], gpu); for (let i = 0; i < lkvD; i++) S.v[i] = S.k[i]; }
+        if (b.qb) for (let i = 0; i < lqD; i++) S.q[i] += b.qb[i];
+        if (b.kb) for (let i = 0; i < lkvD; i++) S.k[i] += b.kb[i];
+        if (b.vb) for (let i = 0; i < lkvD; i++) S.v[i] += b.vb[i];
+        if (b.qn) rmsHead(S.q, M.H, lhd, b.qn, M.eps);
+        if (b.kn) rmsHead(S.k, lHkv, lhd, b.kn, M.eps);
+        if (M.vNorm) rmsHeadNoWeight(S.v, lHkv, lhd, M.eps);
+        ropeAt(M, S.q, pos, M.H, lhd, rCos, rSin); ropeAt(M, S.k, pos, lHkv, lhd, rCos, rSin);
+        kvWrite(S, l, pos, lkvD);
+        kvAttn(S, l, pos, M, lkvD, lhd, lgqa, b.win || 0);
+        if (b.attnGate) {
+          const ag = S.ag || (S.ag = new Float64Array(lqD));
+          await mvMaybeGpu(b.attnGate, S.h, ag, gpu);
+          for (let i = 0; i < lqD; i++) S.a[i] *= 1 / (1 + Math.exp(-ag[i]));
+        }
+        await mvMaybeGpu(b.o, S.a, S.t, gpu);
+      }
+      if (b.pan) rms(S.t, b.pan, M.eps, S.t);
+      if (b.ob) for (let i = 0; i < D; i++) S.x[i] += (S.t[i] + b.ob[i]) * resSc;
+      else if (resSc !== 1) for (let i = 0; i < D; i++) S.x[i] += S.t[i] * resSc;
+      else for (let i = 0; i < D; i++) S.x[i] += S.t[i];
+      rms(S.x, b.n2, M.eps, S.h);
+      if (b.moe) {
+        moeFFN(S, b.moe, D, S.x);
+      } else {
+        await mvBatchMaybeGpu([b.g, b.u], S.h, [S.g, S.u], gpu);
+        const ff = b.g.r;
+        if (isGelu) { for (let i = 0; i < ff; i++) { const g = S.g[i]; S.g[i] = 0.5 * g * (1 + Math.tanh(0.7978845608028654 * (g + 0.044715 * g * g * g))) * S.u[i]; } }
+        else { for (let i = 0; i < ff; i++) { const g = S.g[i]; S.g[i] = (g / (1 + Math.exp(-g))) * S.u[i]; } }
+        await mvMaybeGpu(b.d, S.g, S.t, gpu);
+        if (b.pfn) rms(S.t, b.pfn, M.eps, S.t);
+        if (resSc !== 1) for (let i = 0; i < D; i++) S.x[i] += S.t[i] * resSc;
+        else for (let i = 0; i < D; i++) S.x[i] += S.t[i];
+      }
+      if (b.lsc !== undefined) for (let i = 0; i < D; i++) S.x[i] *= b.lsc;
+      if (st && st.layer === l && st.vector) {
+        const sv = st.vector, str = st.strength !== undefined ? st.strength : 1;
+        for (let i = 0; i < D; i++) S.x[i] += sv[i] * str;
+      }
+    }
+    S.pos = pos + 1;
+    S.seen = (S.seen || 0) + 1;
+    if (want) {
+      rms(S.x, M.nf, M.eps, S.h);
+      await mvMaybeGpu(M.O || M.E, S.h, S.logits, gpu);
+      if (M.logitScale > 0 && M.logitScale !== 1) { const invS = 1 / M.logitScale; for (let i = 0; i < M.V; i++) S.logits[i] *= invS; }
+      if (M.logitSoftCap > 0) { const cap = M.logitSoftCap, inv = 1 / cap; for (let i = 0; i < M.V; i++) S.logits[i] = Math.tanh(S.logits[i] * inv) * cap; }
+    }
+    return true;
+  };
+  /* ---- 制約付き JSON プレフィックス検証器 (JSON Schema / json_object モード用) ---- */
+  const isJsonPrefix = (str, opt) => {
+    const maxDepth = (opt && opt.maxDepth) || 6;
+    const s = String(str || '');
+    const stack = [];
+    let started = false, done = false, prim = null;
+    const isWs = (c) => c === ' ' || c === '\n' || c === '\r' || c === '\t';
+    const finishVal = () => {
+      if (!stack.length) { done = true; return true; }
+      const top = stack[stack.length - 1];
+      if (top === 'OBJ_VAL') stack[stack.length - 1] = 'OBJ_COMMA_OR_END';
+      else if (top === 'ARR_VAL_OR_END' || top === 'ARR_VAL') stack[stack.length - 1] = 'ARR_COMMA_OR_END';
+      else if (top === 'OBJ_KEY_OR_END' || top === 'OBJ_KEY') stack[stack.length - 1] = 'OBJ_COLON';
+      else return false;
+      return true;
+    };
+    const startVal = (c) => {
+      if (c === '{') { if (stack.length >= maxDepth) return false; stack.push('OBJ_KEY_OR_END'); return true; }
+      if (c === '[') { if (stack.length >= maxDepth) return false; stack.push('ARR_VAL_OR_END'); return true; }
+      if (c === '"') { prim = { k: 'str', esc: false, len: 0 }; return true; }
+      if (c === 't') { prim = { k: 'lit', w: 'true', p: 1 }; return true; }
+      if (c === 'f') { prim = { k: 'lit', w: 'false', p: 1 }; return true; }
+      if (c === 'n') { prim = { k: 'lit', w: 'null', p: 1 }; return true; }
+      if (c === '-' || (c >= '0' && c <= '9')) { prim = { k: 'num', hasDigit: c !== '-', dot: false, exp: false, expSign: false, afterExp: false }; return true; }
+      return false;
+    };
+    for (let i = 0; i < s.length; i++) {
+      const c = s[i];
+      if (prim) {
+        if (prim.k === 'str') {
+          if (prim.esc) { if (!'"\\/bfnrtu'.includes(c)) return { valid: false, complete: false }; prim.esc = false; continue; }
+          if (c === '\\') { prim.esc = true; continue; }
+          if (c === '"') { prim = null; if (!finishVal()) return { valid: false, complete: false }; continue; }
+          if (c.charCodeAt(0) < 0x20) return { valid: false, complete: false };
+          prim.len++; if (prim.len > 256) return { valid: false, complete: false };
+          continue;
+        }
+        if (prim.k === 'lit') {
+          if (c === prim.w[prim.p]) { prim.p++; if (prim.p === prim.w.length) { prim = null; if (!finishVal()) return { valid: false, complete: false }; } continue; }
+          return { valid: false, complete: false };
+        }
+        if (prim.k === 'num') {
+          if (c >= '0' && c <= '9') { prim.hasDigit = true; prim.afterExp = false; continue; }
+          if (c === '.' && !prim.dot && !prim.exp && prim.hasDigit) { prim.dot = true; prim.hasDigit = false; continue; }
+          if ((c === 'e' || c === 'E') && !prim.exp && prim.hasDigit) { prim.exp = true; prim.afterExp = true; prim.hasDigit = false; continue; }
+          if ((c === '+' || c === '-') && prim.afterExp && !prim.expSign) { prim.expSign = true; prim.afterExp = false; continue; }
+          if (!prim.hasDigit) return { valid: false, complete: false };
+          prim = null;
+          if (!finishVal()) return { valid: false, complete: false };
+          i--; continue;
+        }
+      }
+      if (isWs(c)) continue;
+      if (done) return { valid: false, complete: false };
+      if (!started) {
+        if (c !== '{') return { valid: false, complete: false };
+        started = true; stack.push('OBJ_KEY_OR_END'); continue;
+      }
+      const top = stack[stack.length - 1];
+      if (top === 'OBJ_KEY_OR_END') {
+        if (c === '}') { stack.pop(); if (!finishVal()) return { valid: false, complete: false }; continue; }
+        if (c === '"') { prim = { k: 'str', esc: false, len: 0 }; continue; }
+        return { valid: false, complete: false };
+      }
+      if (top === 'OBJ_KEY') {
+        if (c === '"') { prim = { k: 'str', esc: false, len: 0 }; continue; }
+        return { valid: false, complete: false };
+      }
+      if (top === 'OBJ_COLON') {
+        if (c === ':') { stack[stack.length - 1] = 'OBJ_VAL'; continue; }
+        return { valid: false, complete: false };
+      }
+      if (top === 'OBJ_VAL') {
+        if (!startVal(c)) return { valid: false, complete: false };
+        continue;
+      }
+      if (top === 'OBJ_COMMA_OR_END') {
+        if (c === ',') { stack[stack.length - 1] = 'OBJ_KEY'; continue; }
+        if (c === '}') { stack.pop(); if (!finishVal()) return { valid: false, complete: false }; continue; }
+        return { valid: false, complete: false };
+      }
+      if (top === 'ARR_VAL_OR_END') {
+        if (c === ']') { stack.pop(); if (!finishVal()) return { valid: false, complete: false }; continue; }
+        if (!startVal(c)) return { valid: false, complete: false };
+        continue;
+      }
+      if (top === 'ARR_VAL') {
+        if (!startVal(c)) return { valid: false, complete: false };
+        continue;
+      }
+      if (top === 'ARR_COMMA_OR_END') {
+        if (c === ',') { stack[stack.length - 1] = 'ARR_VAL'; continue; }
+        if (c === ']') { stack.pop(); if (!finishVal()) return { valid: false, complete: false }; continue; }
+        return { valid: false, complete: false };
+      }
+      return { valid: false, complete: false };
+    }
+    return { valid: true, complete: done && !prim, inStr: !!(prim && prim.k === 'str') };
+  };
+
+  /* ---- Logit Lens (各中間層でモデルが予測している次トークンを可視化) ---- */
+  const logitLens = (M, ids, opt) => {
+    opt = opt || {};
+    if (!M || !M.ok || !Array.isArray(ids) || !ids.length) return bad('input');
+    const topK = Math.max(1, Math.min(20, opt.topK || 5));
+    const S = session(M, { kvQuant: opt.kvQuant || 'f32' });
+    const D = M.D, kvD = M.kvDim || D, hd = M.hd, gqa = (M.H / (M.H_kv || M.H)) | 0;
+    const len = Math.min(ids.length, M.ctx);
+    for (let i = 0; i < len - 1; i++) step(S, ids[i], false);
+    const pos = S.pos, id = ids[len - 1];
+    const x = S.x, h = S.h, tmpH = new Float64Array(D), tmpLg = new Float32Array(M.V);
+    const layers = [];
+    const topFromLogits = (lg) => {
+      const top = [];
+      for (let i = 0; i < lg.length; i++) {
+        const v = lg[i];
+        if (top.length < topK) { top.push(i); if (top.length === topK) top.sort((a, b) => lg[b] - lg[a]); }
+        else if (v > lg[top[topK - 1]]) { let j = topK - 1; while (j > 0 && lg[top[j - 1]] < v) { top[j] = top[j - 1]; j--; } top[j] = i; }
+      }
+      if (top.length < topK) top.sort((a, b) => lg[b] - lg[a]);
+      let mx = -Infinity; for (let i = 0; i < lg.length; i++) if (lg[i] > mx) mx = lg[i];
+      let z = 0; for (let i = 0; i < lg.length; i++) z += Math.exp(lg[i] - mx);
+      return top.map((tid) => ({ id: tid, token: M.tok.decode([tid]), prob: +(Math.exp(lg[tid] - mx) / z).toFixed(4), logit: +lg[tid].toFixed(3) }));
+    };
+    rowOf(M.E, id, x);
+    for (let l = 0; l < M.L; l++) {
+      const B = M.blk[l];
+      rms(x, B.n1, M.eps, h);
+      mv(B.q, h, S.q); mv(B.k, h, S.k); mv(B.v, h, S.v);
+      if (B.qb) for (let i = 0; i < D; i++) S.q[i] += B.qb[i];
+      if (B.kb) for (let i = 0; i < kvD; i++) S.k[i] += B.kb[i];
+      if (B.vb) for (let i = 0; i < kvD; i++) S.v[i] += B.vb[i];
+      ropeAt(M, S.q, pos, M.H); ropeAt(M, S.k, pos, M.H_kv || M.H);
+      kvWrite(S, l, pos, kvD);
+      kvAttn(S, l, pos, M, kvD, hd, gqa);
+      mv(B.o, S.a, S.t);
+      if (B.ob) for (let i = 0; i < D; i++) x[i] += S.t[i] + B.ob[i];
+      else for (let i = 0; i < D; i++) x[i] += S.t[i];
+      rms(x, B.n2, M.eps, h);
+      mv(B.g, h, S.g); mv(B.u, h, S.u);
+      for (let i = 0; i < M.FF; i++) { const z = S.g[i]; S.g[i] = (z / (1 + Math.exp(-z))) * S.u[i]; }
+      mv(B.d, S.g, S.t); for (let i = 0; i < D; i++) x[i] += S.t[i];
+      rms(x, M.nf, M.eps, tmpH);
+      mv(M.O || M.E, tmpH, tmpLg);
+      layers.push({ layer: l, top: topFromLogits(tmpLg) });
+    }
+    zeroizeSession(S);
+    return { ok: true, promptLen: len, layers: layers };
+  };
+
+  /* ---- Activation Steering (対照ペアから中間層の概念ベクトルを抽出し、推論時の残差ストリームへ注入) ---- */
+  const extractSteeringVector = (M, posInput, negInput, layer) => {
+    if (!M || !M.ok) return bad('model');
+    const toIds = (v) => {
+      if (Array.isArray(v)) return v;
+      if (typeof v === 'string' && M.tok) return M.tok.encode(v);
+      return [];
+    };
+    const posIds = toIds(posInput), negIds = toIds(negInput);
+    if (!posIds.length || !negIds.length) return bad('input');
+    const targetL = layer !== undefined ? Math.max(0, Math.min(M.L - 1, layer | 0)) : Math.floor(M.L / 2);
+    const D = M.D, kvD = M.kvDim || D, hd = M.hd, gqa = (M.H / (M.H_kv || M.H)) | 0;
+    const capture = (ids) => {
+      const S = session(M);
+      const len = Math.min(ids.length, M.ctx);
+      for (let i = 0; i < len - 1; i++) step(S, ids[i], false);
+      const pos = S.pos, id = ids[len - 1];
+      const x = S.x, h = S.h;
+      rowOf(M.E, id, x);
+      if (M.embScale && M.embScale !== 1) for (let i = 0; i < D; i++) x[i] *= M.embScale;
+      for (let l = 0; l <= targetL; l++) {
+        const B = M.blk[l];
+        rms(x, B.n1, M.eps, h);
+        mv(B.q, h, S.q); mv(B.k, h, S.k); mv(B.v, h, S.v);
+        if (B.qb) for (let i = 0; i < D; i++) S.q[i] += B.qb[i];
+        if (B.kb) for (let i = 0; i < kvD; i++) S.k[i] += B.kb[i];
+        if (B.vb) for (let i = 0; i < kvD; i++) S.v[i] += B.vb[i];
+        if (B.qn) rmsHead(S.q, M.H, hd, B.qn, M.eps);
+        if (B.kn) rmsHead(S.k, M.H_kv || M.H, hd, B.kn, M.eps);
+        ropeAt(M, S.q, pos, M.H); ropeAt(M, S.k, pos, M.H_kv || M.H);
+        kvWrite(S, l, pos, kvD);
+        kvAttn(S, l, pos, M, kvD, hd, gqa);
+        mv(B.o, S.a, S.t);
+        if (B.ob) for (let i = 0; i < D; i++) x[i] += S.t[i] + B.ob[i];
+        else for (let i = 0; i < D; i++) x[i] += S.t[i];
+        rms(x, B.n2, M.eps, h);
+        mv(B.g, h, S.g); mv(B.u, h, S.u);
+        for (let i = 0; i < M.FF; i++) { const z = S.g[i]; S.g[i] = (z / (1 + Math.exp(-z))) * S.u[i]; }
+        mv(B.d, S.g, S.t); for (let i = 0; i < D; i++) x[i] += S.t[i];
+      }
+      const out = Float32Array.from(x);
+      zeroizeSession(S);
+      return out;
+    };
+    const pVec = capture(posIds), nVec = capture(negIds);
+    const vec = new Float32Array(D);
+    let nsq = 0;
+    for (let i = 0; i < D; i++) { const d = pVec[i] - nVec[i]; vec[i] = d; nsq += d * d; }
+    return { ok: true, layer: targetL, vector: vec, norm: +Math.sqrt(nsq).toFixed(6) };
+  };
+
+  /* ---- AES-256-GCM 暗号化モデル (Web Crypto API: PBKDF2-SHA256 + AES-256-GCM, Header 'NJENC1') ---- */
+  const _getCrypto = () => (typeof globalThis !== 'undefined' && globalThis.crypto && globalThis.crypto.subtle) ? globalThis.crypto : null;
+  const encryptModel = async (src, passphrase, opt) => {
+    opt = opt || {};
+    const cr = _getCrypto();
+    if (!cr) return bad('crypto');
+    const pass = String(passphrase || '');
+    if (!pass) return bad('passphrase');
+    const plain = src instanceof Uint8Array ? src : (src instanceof ArrayBuffer ? new Uint8Array(src) : null);
+    if (!plain || !plain.byteLength) return bad('input');
+    const iters = Math.max(10000, (opt.iterations | 0) || 100000);
+    const salt = new Uint8Array(16), iv = new Uint8Array(12);
+    cr.getRandomValues(salt); cr.getRandomValues(iv);
+    const enc = new TextEncoder();
+    const baseKey = await cr.subtle.importKey('raw', enc.encode(pass), 'PBKDF2', false, ['deriveKey']);
+    const aesKey = await cr.subtle.deriveKey({ name: 'PBKDF2', salt: salt, iterations: iters, hash: 'SHA-256' }, baseKey, { name: 'AES-GCM', length: 256 }, false, ['encrypt']);
+    const cipherBuf = await cr.subtle.encrypt({ name: 'AES-GCM', iv: iv }, aesKey, plain);
+    const cipher = new Uint8Array(cipherBuf);
+    const out = new Uint8Array(6 + 4 + 16 + 12 + cipher.byteLength);
+    out.set([0x4e, 0x4a, 0x45, 0x4e, 0x43, 0x31], 0); /* 'NJENC1' */
+    new DataView(out.buffer, out.byteOffset, out.byteLength).setUint32(6, iters, true);
+    out.set(salt, 10);
+    out.set(iv, 26);
+    out.set(cipher, 38);
+    return { ok: true, u8: out, bytes: out.byteLength, iterations: iters };
+  };
+  const decryptModel = async (src, passphrase) => {
+    const cr = _getCrypto();
+    if (!cr) return bad('crypto');
+    const pass = String(passphrase || '');
+    if (!pass) return bad('passphrase');
+    const raw = src instanceof Uint8Array ? src : (src instanceof ArrayBuffer ? new Uint8Array(src) : null);
+    if (!raw || raw.byteLength < 54) return bad('magic');
+    if (raw[0] !== 0x4e || raw[1] !== 0x4a || raw[2] !== 0x45 || raw[3] !== 0x4e || raw[4] !== 0x43 || raw[5] !== 0x31) return bad('magic');
+    const iters = new DataView(raw.buffer, raw.byteOffset, raw.byteLength).getUint32(6, true);
+    const salt = raw.subarray(10, 26);
+    const iv = raw.subarray(26, 38);
+    const cipher = raw.subarray(38);
+    try {
+      const enc = new TextEncoder();
+      const baseKey = await cr.subtle.importKey('raw', enc.encode(pass), 'PBKDF2', false, ['deriveKey']);
+      const aesKey = await cr.subtle.deriveKey({ name: 'PBKDF2', salt: salt, iterations: iters, hash: 'SHA-256' }, baseKey, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+      const plainBuf = await cr.subtle.decrypt({ name: 'AES-GCM', iv: iv }, aesKey, cipher);
+      const u8 = new Uint8Array(plainBuf);
+      return { ok: true, u8: u8, bytes: u8.byteLength };
+    } catch (e) {
+      return bad('decrypt');
+    }
+  };
+
+  const zeroizeSession = (S) => {
+    if (!S) return;
+    const z = (a) => { if (a && typeof a.fill === 'function') a.fill(0); };
+    z(S.x); z(S.h); z(S.q); z(S.k); z(S.v); z(S.a); z(S.ag); z(S.t); z(S.g); z(S.u); z(S.sc); z(S.logits);
+    if (Array.isArray(S.K)) for (let i = 0; i < S.K.length; i++) z(S.K[i]);
+    if (Array.isArray(S.Vc)) for (let i = 0; i < S.Vc.length; i++) z(S.Vc[i]);
+    if (Array.isArray(S.Ks)) for (let i = 0; i < S.Ks.length; i++) z(S.Ks[i]);
+    if (Array.isArray(S.Vs)) for (let i = 0; i < S.Vs.length; i++) z(S.Vs[i]);
+    if (Array.isArray(S.rec)) {
+      for (let i = 0; i < S.rec.length; i++) {
+        const r = S.rec[i];
+        if (r) { z(r.hist); z(r.convHist); z(r.hState); z(r.proj); z(r.u); z(r.xbc); z(r.qkv); z(r.qkvC); z(r.y); }
+      }
+    }
+    S.pos = 0;
+  };
+  /* ---- ネイティブ Function Calling / Tool Calling パーサ (Granite 4.0 Nano / Qwen 3.5 / LFM / OpenAI 互換) ---- */
+  const parseToolCalls = (text, tools) => {
+    const s = String(text || '').trim();
+    if (!s) return [];
+    const allowed = Array.isArray(tools) && tools.length ? new Set(tools.map((t) => (t && t.function && t.function.name) || (t && t.name)).filter(Boolean)) : null;
+    const calls = [];
+    const pushObj = (obj) => {
+      if (!obj || typeof obj !== 'object') return;
+      const fn = obj.function && typeof obj.function === 'object' ? obj.function : obj;
+      const name = typeof fn.name === 'string' ? fn.name.trim() : '';
+      if (!name || (allowed && !allowed.has(name))) return;
+      const rawArgs = fn.arguments !== undefined ? fn.arguments : (fn.parameters !== undefined ? fn.parameters : {});
+      const argsStr = typeof rawArgs === 'string' ? rawArgs : JSON.stringify(rawArgs);
+      calls.push({ id: 'call_' + Date.now().toString(36) + '_' + calls.length, type: 'function', function: { name: name, arguments: argsStr } });
+    };
+    const tagRe = /<tool_call>\s*([\s\S]*?)\s*<\/tool_call>/gi;
+    let m;
+    while ((m = tagRe.exec(s)) !== null) {
+      try {
+        const parsed = JSON.parse(m[1]);
+        if (Array.isArray(parsed)) parsed.forEach(pushObj); else pushObj(parsed);
+      } catch (e) { /* 無効JSONは無視 */ }
+    }
+    if (!calls.length) {
+      const fb = s.indexOf('{'), lb = s.lastIndexOf('}');
+      if (fb >= 0 && lb > fb) {
+        try {
+          const parsed = JSON.parse(s.slice(fb, lb + 1));
+          if (Array.isArray(parsed)) parsed.forEach(pushObj);
+          else if (Array.isArray(parsed.tool_calls)) parsed.tool_calls.forEach(pushObj);
+          else pushObj(parsed);
+        } catch (e) { /* 通常テキスト */ }
+      }
+    }
+    return calls;
+  };
+  /* ---- JSON Schema バリデータ (json_schema 契約の厳密検証 + 未対応キーワード検出) ---- */
+  const _SCHEMA_SUPPORTED = new Set(['type', 'properties', 'required', 'additionalProperties', 'enum', 'const', 'items', 'minItems', 'maxItems', 'minimum', 'maximum', 'minLength', 'maxLength', 'pattern', 'title', 'description', 'default', '$schema', 'examples']);
+  const _checkSchemaSupported = (schema, path) => {
+    path = path || '$';
+    if (!schema || typeof schema !== 'object') return { ok: true };
+    for (const k of Object.keys(schema)) {
+      if (!_SCHEMA_SUPPORTED.has(k)) return { ok: false, error: path + ': unsupported json_schema keyword "' + k + '"' };
+    }
+    if (schema.pattern !== undefined) {
+      try { new RegExp(schema.pattern); } catch (e) { return { ok: false, error: path + ': invalid pattern RegExp' }; }
+    }
+    if (schema.properties && typeof schema.properties === 'object') {
+      for (const k of Object.keys(schema.properties)) {
+        const r = _checkSchemaSupported(schema.properties[k], path + '.' + k);
+        if (!r.ok) return r;
+      }
+    }
+    if (schema.items && typeof schema.items === 'object') {
+      const r = _checkSchemaSupported(schema.items, path + '[]');
+      if (!r.ok) return r;
+    }
+    if (schema.additionalProperties && typeof schema.additionalProperties === 'object') {
+      const r = _checkSchemaSupported(schema.additionalProperties, path + '.*');
+      if (!r.ok) return r;
+    }
+    return { ok: true };
+  };
+  const validateJsonSchema = (val, schema, path) => {
+    path = path || '$';
+    if (!schema || typeof schema !== 'object') return { ok: true };
+    const sup = _checkSchemaSupported(schema, path);
+    if (!sup.ok) return sup;
+    if ('const' in schema && val !== schema.const) return { ok: false, error: path + ': expected const ' + JSON.stringify(schema.const) };
+    if (Array.isArray(schema.enum) && !schema.enum.some((e) => e === val)) return { ok: false, error: path + ': value not in enum' };
+    if (schema.type !== undefined) {
+      const types = Array.isArray(schema.type) ? schema.type : [schema.type];
+      const okType = types.some((t) => {
+        if (t === 'null') return val === null;
+        if (t === 'array') return Array.isArray(val);
+        if (t === 'object') return val !== null && typeof val === 'object' && !Array.isArray(val);
+        if (t === 'integer') return typeof val === 'number' && Number.isInteger(val);
+        if (t === 'number') return typeof val === 'number' && isFinite(val);
+        if (t === 'string') return typeof val === 'string';
+        if (t === 'boolean') return typeof val === 'boolean';
+        return true;
+      });
+      if (!okType) return { ok: false, error: path + ': expected type ' + types.join('|') };
+    }
+    if (typeof val === 'string') {
+      if (typeof schema.minLength === 'number' && val.length < schema.minLength) return { ok: false, error: path + ': string shorter than minLength' };
+      if (typeof schema.maxLength === 'number' && val.length > schema.maxLength) return { ok: false, error: path + ': string longer than maxLength' };
+      if (typeof schema.pattern === 'string' && !new RegExp(schema.pattern).test(val)) return { ok: false, error: path + ': string does not match pattern ' + schema.pattern };
+    }
+    if (typeof val === 'number') {
+      if (typeof schema.minimum === 'number' && val < schema.minimum) return { ok: false, error: path + ': number below minimum' };
+      if (typeof schema.maximum === 'number' && val > schema.maximum) return { ok: false, error: path + ': number above maximum' };
+    }
+    if (Array.isArray(val)) {
+      if (typeof schema.minItems === 'number' && val.length < schema.minItems) return { ok: false, error: path + ': array shorter than minItems' };
+      if (typeof schema.maxItems === 'number' && val.length > schema.maxItems) return { ok: false, error: path + ': array longer than maxItems' };
+      if (schema.items && typeof schema.items === 'object') {
+        for (let i = 0; i < val.length; i++) {
+          const r = validateJsonSchema(val[i], schema.items, path + '[' + i + ']');
+          if (!r.ok) return r;
+        }
+      }
+    }
+    if (val !== null && typeof val === 'object' && !Array.isArray(val)) {
+      if (Array.isArray(schema.required)) {
+        for (let i = 0; i < schema.required.length; i++) {
+          const k = schema.required[i];
+          if (!Object.prototype.hasOwnProperty.call(val, k)) return { ok: false, error: path + ': missing required property "' + k + '"' };
+        }
+      }
+      const props = schema.properties && typeof schema.properties === 'object' ? schema.properties : null;
+      for (const k of Object.keys(val)) {
+        if (props && Object.prototype.hasOwnProperty.call(props, k)) {
+          const r = validateJsonSchema(val[k], props[k], path + '.' + k);
+          if (!r.ok) return r;
+        } else if (schema.additionalProperties === false) {
+          return { ok: false, error: path + ': unexpected property "' + k + '"' };
+        } else if (schema.additionalProperties && typeof schema.additionalProperties === 'object') {
+          const r = validateJsonSchema(val[k], schema.additionalProperties, path + '.' + k);
+          if (!r.ok) return r;
+        }
+      }
+    }
+    return { ok: true };
+  };
+  const createEngine = (opt) => {
+    opt = opt || {};
+    let M = null, V = null, gpu = null, kvS = null, kvIds = [], abortGen = 0;
+    const kvQuant = opt.kvQuant || 'f32';
+    const attentionSink = opt.attentionSink || 0;
+    /* 同時リクエストによる KV キャッシュ競合を防ぐ FIFO 直列化ミューテックス */
+    let _lockTail = Promise.resolve();
+    const acquireLock = () => {
+      const prev = _lockTail;
+      let rel = null;
+      _lockTail = new Promise((r) => { rel = r; });
+      return prev.then(() => rel);
+    };
+    const eng = {
+      backend: () => (gpu ? 'webgpu' : 'cpu'),
+      info: () => (M ? info(M) : null),
+      visionInfo: () => (V ? { D: V.D, outDim: V.outDim, L: V.L, H: V.H, patchSize: V.patchSize, imageSize: V.imageSize, projectorType: V.projectorType } : null),
+      reset: () => { if (kvS) zeroizeSession(kvS); kvS = null; kvIds = []; },
+      unload: () => { abortGen++; if (kvS) zeroizeSession(kvS); M = null; V = null; kvS = null; kvIds = []; if (gpu) { gpu.destroy(); gpu = null; } },
+      abort: () => { abortGen++; },
+      loadVision: async (srcOrUrl, vopt) => {
+        vopt = vopt || {};
+        let buf = srcOrUrl;
+        if (typeof srcOrUrl === 'string') {
+          const f = await fetchModel(srcOrUrl, vopt);
+          if (!f.ok) return f;
+          buf = f.buffer;
+        }
+        const loadedV = loadVision(buf);
+        if (!loadedV.ok) return loadedV;
+        V = loadedV;
+        return { ok: true, vision: eng.visionInfo() };
+      },
+      load: async (srcOrUrl, lopt) => {
+        const release = await acquireLock();
+        try {
+          lopt = lopt || {};
+          let parsed = null, cached = false;
+          if (srcOrUrl && typeof srcOrUrl === 'object' && srcOrUrl.ok === true && srcOrUrl.by && (srcOrUrl.u8 || srcOrUrl.streaming)) {
+            parsed = srcOrUrl;
+          } else {
+            let buf = srcOrUrl;
+            if (typeof srcOrUrl === 'string') {
+              const f = await fetchModel(srcOrUrl, lopt);
+              if (!f.ok) return f;
+              buf = f.buffer; cached = !!f.cached;
+            }
+            parsed = parse(buf, lopt);
+            if (!parsed.ok) return parsed;
+          }
+          const loaded = (parsed && parsed.streaming) ? await loadStream(parsed, lopt) : load(parsed, lopt);
+          if (!loaded.ok) return loaded;
+          if (gpu && typeof gpu.clearCache === 'function') gpu.clearCache();
+          if (kvS) zeroizeSession(kvS);
+          M = loaded; kvS = null; kvIds = [];
+          if (opt.gpu !== false && lopt.gpu !== false && !gpu) gpu = await createGpuBackend();
+          return { ok: true, info: info(M), backend: eng.backend(), cached: cached };
+        } finally {
+          release();
+        }
+      },
+      loadEncrypted: async (srcOrUrl, passphrase, lopt) => {
+        lopt = lopt || {};
+        let encBuf = srcOrUrl;
+        if (typeof srcOrUrl === 'string') {
+          const f = await fetchModel(srcOrUrl, lopt);
+          if (!f.ok) return f;
+          encBuf = f.buffer;
+        }
+        const dec = await decryptModel(encBuf, passphrase);
+        if (!dec.ok) return dec;
+        const res = await eng.load(dec.u8, lopt);
+        dec.u8.fill(0);
+        return res;
+      }
+    };
+    const prepareSession = async (promptIds, isAborted, steering, images) => {
+      if (!M) return null;
+      const hasImages = !!(V && Array.isArray(images) && images.length > 0);
+      const hasRecurrent = Array.isArray(M.blk) && M.blk.some((b) => b && (b.shortconv || b.mamba2 || b.deltanet || b.rwkv));
+      let lcp = 0;
+      if (!hasImages && !steering && kvS && !kvS.steering && kvIds.length > 0 && promptIds.length < M.ctx) {
+        const lim = Math.min(kvIds.length, promptIds.length - 1, kvS.pos);
+        while (lcp < lim && kvIds[lcp] === promptIds[lcp]) lcp++;
+        /* 再帰層 (ShortConv / Mamba-2 / DeltaNet / RWKV) は途中巻き戻しで内部状態がズレるため分岐時は必ず再計算 */
+        if (hasRecurrent && lcp < kvS.pos) lcp = 0;
+      }
+      let S = null, start = 0;
+      if (lcp > 0) { S = kvS; S.pos = lcp; S.steering = steering || null; start = lcp; }
+      else { S = session(M, { kvQuant: kvQuant, attentionSink: attentionSink, steering: steering || null }); if (!attentionSink && promptIds.length >= M.ctx) promptIds = promptIds.slice(promptIds.length - M.ctx + 1); }
+      if (hasImages) {
+        for (let im = 0; im < images.length; im++) {
+          const enc = encodeImage(V, images[im]);
+          if (enc && enc.ok && enc.embeddings) {
+            for (let e = 0; e < enc.embeddings.length; e++) {
+              if (isAborted && isAborted()) return { S: S, promptLen: S.pos, reused: 0, aborted: true };
+              stepEmbed(S, enc.embeddings[e], false);
+            }
+          }
+        }
+      }
+      for (let i = start; i < promptIds.length; i++) {
+        if (isAborted && isAborted()) return { S: S, promptLen: i, reused: lcp, aborted: true };
+        await stepAsync(S, promptIds[i], i === promptIds.length - 1, gpu);
+      }
+      kvS = S; kvIds = hasImages ? [] : promptIds.slice();
+      return { S: S, promptLen: S.pos, reused: lcp, aborted: false };
+    };
+    const mkStop = (req) => {
+      const eos = M && M.tok && M.tok.sp && M.tok.sp.EOS !== undefined ? M.tok.sp.EOS : 2;
+      const stopIds = Array.isArray(req.stop_token_ids) ? req.stop_token_ids : [eos];
+      const stopSet = new Set(stopIds);
+      const stopStrs = typeof req.stop === 'string' ? [req.stop] : Array.isArray(req.stop) ? req.stop : [];
+      return { stopSet: stopSet, stopStrs: stopStrs };
+    };
+    eng.chat = {
+      completions: {
+        create: (req) => {
+          req = req || {};
+          if (!M || !M.ok) throw new Error('NanoJSLLM: model not loaded');
+          const myAbortGen = abortGen;
+          const sig = req.signal || null;
+          const isAborted = () => (myAbortGen !== abortGen) || !!(sig && sig.aborted);
+          const tools = Array.isArray(req.tools) && req.tools.length ? req.tools : null;
+          let msgsIn = Array.isArray(req.messages) ? req.messages.slice() : [];
+          if (tools) {
+            const toolSpec = tools.map((t) => {
+              const fn = (t && t.function) || t || {};
+              return { name: fn.name || '', description: fn.description || '', parameters: fn.parameters || {} };
+            });
+            const toolSys = 'You may call functions by outputting <tool_call>{"name":"...","arguments":{...}}</tool_call>. Available tools: ' + JSON.stringify(toolSpec);
+            msgsIn = [{ role: 'system', content: toolSys }].concat(msgsIn);
+          }
+          const promptIds = formatChat(M, msgsIn, opt.formatPrompt || req.formatPrompt);
+          const maxTok = Math.max(1, req.max_tokens || req.max || 128);
+          const temp = req.temperature !== undefined ? req.temperature : (req.temp !== undefined ? req.temp : 0.7);
+          const topk = req.top_k !== undefined ? req.top_k : (req.topk !== undefined ? req.topk : 40);
+          const topP = req.top_p !== undefined ? req.top_p : (req.topP !== undefined ? req.topP : 1);
+          const repPenalty = req.repetition_penalty !== undefined ? req.repetition_penalty : (req.repPenalty !== undefined ? req.repPenalty : 1);
+          const repWindow = req.repeat_last_n || 64;
+          const rng = rng32(req.seed !== undefined ? req.seed : 1);
+          const { stopSet, stopStrs } = mkStop(req);
+          const jsonMode = !!(req.response_format && (req.response_format.type === 'json_object' || req.response_format.type === 'json_schema'));
+          const jsonSchema = (req.response_format && req.response_format.type === 'json_schema')
+            ? ((req.response_format.json_schema && (req.response_format.json_schema.schema || req.response_format.json_schema)) || null)
+            : null;
+          if (jsonSchema) {
+            const supCheck = _checkSchemaSupported(jsonSchema, '$');
+            if (!supCheck.ok) throw new Error('NanoJSLLM: ' + supCheck.error);
+          }
+          let tokStrs = null;
+          if (jsonMode) {
+            if (!M._tokStrs) {
+              M._tokStrs = new Array(M.V);
+              for (let ti = 0; ti < M.V; ti++) M._tokStrs[ti] = M.tok.decode([ti]);
+            }
+            tokStrs = M._tokStrs;
+          }
+          const cid = 'nanojsllm-' + Date.now().toString(36), modelName = M.name || 'nanojsllm';
+          const outIds = []; let prevText = '', finishReason = null, prep = null, S = null;
+
+          const jsonBan = jsonMode ? new Uint8Array(M.V) : null;
+          const buildJsonBan = () => {
+            const ban = jsonBan;
+            ban.fill(0);
+            let allowed = 0;
+            const nearEnd = outIds.length >= maxTok - 5;
+            const lastWs = prevText.length > 0 && /\s$/.test(prevText);
+            let forceCloseRe = null;
+            if (nearEnd && prevText.length > 0) {
+              const curSt = isJsonPrefix(prevText);
+              if (curSt.inStr) forceCloseRe = /^"$/;
+              else if (isJsonPrefix(prevText + '}').valid) forceCloseRe = /^\}$/;
+              else if (isJsonPrefix(prevText + ']').valid) forceCloseRe = /^\]$/;
+              else if (isJsonPrefix(prevText + ':').valid) forceCloseRe = /^:$/;
+              else if (isJsonPrefix(prevText + '0').valid) forceCloseRe = /^[0-9]$/;
+              else if (isJsonPrefix(prevText + 'true').valid) forceCloseRe = /^true$/;
+            }
+            for (let ti = 0; ti < M.V; ti++) {
+              if (stopSet.has(ti)) { ban[ti] = 1; continue; }
+              const piece = tokStrs[ti];
+              if (!piece || piece.includes('\ufffd')) { ban[ti] = 1; continue; }
+              if (prevText.length === 0 && !piece.startsWith('{')) { ban[ti] = 1; continue; }
+              if (lastWs && /^\s/.test(piece)) { ban[ti] = 1; continue; }
+              if (/[\r\n\t]/.test(piece)) { ban[ti] = 1; continue; }
+              if (forceCloseRe && !forceCloseRe.test(piece)) { ban[ti] = 1; continue; }
+              const st = isJsonPrefix(prevText + piece);
+              if (!st.valid) { ban[ti] = 1; continue; }
+              allowed++;
+            }
+            if (allowed === 0) {
+              ban.fill(1);
+              for (let ti = 0; ti < M.V; ti++) {
+                const piece = tokStrs[ti];
+                if (piece && !piece.includes('\ufffd') && isJsonPrefix(prevText + piece).valid) { ban[ti] = 0; allowed++; }
+              }
+            }
+            return allowed > 0 ? ban : null;
+          };
+
+          const maxStopLen = stopStrs.reduce((m2, ss) => Math.max(m2, ss.length), 0);
+          let emittedLen = 0, fullClean = '';
+          const nextStep = async () => {
+            if (isAborted()) { finishReason = 'abort'; return null; }
+            if (jsonMode && prevText.length > 0 && isJsonPrefix(prevText).complete) { finishReason = 'stop'; return null; }
+            if (outIds.length >= maxTok) { finishReason = 'length'; return null; }
+            if (S.pos >= M.ctx && !(S.sink > 0)) { finishReason = 'length'; return null; }
+            const banMask = jsonMode ? buildJsonBan() : (req.ban || null);
+            const tokId = pick(S.logits, temp, topk, rng, banMask, { topP: topP, repPenalty: repPenalty, recentIds: outIds, repWindow: repWindow });
+            if (stopSet.has(tokId)) { finishReason = 'stop'; return null; }
+            outIds.push(tokId);
+            const ok = await stepAsync(S, tokId, outIds.length < maxTok && (S.pos < M.ctx || S.sink > 0), gpu);
+            if (ok) kvIds.push(tokId);
+            const fullText = M.tok.decode(outIds);
+            prevText = fullText;
+            fullClean = fullText;
+            let hitStop = false;
+            for (const ss of stopStrs) {
+              const idx = fullClean.indexOf(ss);
+              if (idx >= 0) { fullClean = fullClean.slice(0, idx); finishReason = 'stop'; hitStop = true; }
+            }
+            if (!hitStop && jsonMode && isJsonPrefix(fullText).complete) finishReason = 'stop';
+            if (!ok && !finishReason) finishReason = 'length';
+            /* ストリーム時は停止文字列の候補長 (maxStopLen - 1) 分だけ末尾を一時保留して通常回答と完全一致させる */
+            const safeEnd = (finishReason || maxStopLen <= 1) ? fullClean.length : Math.max(emittedLen, fullClean.length - (maxStopLen - 1));
+            const delta = fullClean.slice(emittedLen, safeEnd);
+            emittedLen = safeEnd;
+            return delta;
+          };
+
+          const verifySchemaOrThrow = (content) => {
+            if (!jsonSchema || finishReason === 'abort') return;
+            let parsedObj;
+            try { parsedObj = JSON.parse(content); } catch (e) { throw new Error('NanoJSLLM: json_schema violation: output is not valid JSON'); }
+            const v = validateJsonSchema(parsedObj, jsonSchema);
+            if (!v.ok) throw new Error('NanoJSLLM: json_schema violation: ' + v.error);
+          };
+
+          const steering = req.steering || opt.steering || null;
+          const images = Array.isArray(req.images) ? req.images : null;
+          if (req.stream) {
+            return {
+              [Symbol.asyncIterator]: async function* () {
+                const release = await acquireLock();
+                try {
+                  if (!M || !M.ok) throw new Error('NanoJSLLM: model not loaded');
+                  prep = await prepareSession(promptIds, isAborted, steering, images);
+                  if (prep && prep.aborted) { finishReason = 'abort'; }
+                  else {
+                    S = prep.S;
+                    while (!finishReason) {
+                      const delta = await nextStep();
+                      if (delta !== null && delta.length > 0) {
+                        yield { id: cid, object: 'chat.completion.chunk', model: modelName, choices: [{ index: 0, delta: { content: delta }, finish_reason: null }] };
+                      }
+                      await new Promise((r) => deferTick(r));
+                    }
+                    if (emittedLen < fullClean.length) {
+                      const rem = fullClean.slice(emittedLen);
+                      emittedLen = fullClean.length;
+                      if (rem.length > 0) yield { id: cid, object: 'chat.completion.chunk', model: modelName, choices: [{ index: 0, delta: { content: rem }, finish_reason: null }] };
+                    }
+                  }
+                  if (jsonSchema && finishReason !== 'abort') verifySchemaOrThrow(fullClean);
+                  const streamToolCalls = tools ? parseToolCalls(fullClean, tools) : [];
+                  if (streamToolCalls.length) {
+                    yield { id: cid, object: 'chat.completion.chunk', model: modelName, choices: [{ index: 0, delta: { tool_calls: streamToolCalls }, finish_reason: 'tool_calls' }] };
+                  } else {
+                    yield { id: cid, object: 'chat.completion.chunk', model: modelName, choices: [{ index: 0, delta: {}, finish_reason: finishReason || 'stop' }] };
+                  }
+                } finally {
+                  release();
+                }
+              }
+            };
+          }
+
+          return (async () => {
+            const release = await acquireLock();
+            try {
+              if (!M || !M.ok) throw new Error('NanoJSLLM: model not loaded');
+              prep = await prepareSession(promptIds, isAborted, steering, images);
+              if (prep && prep.aborted) { finishReason = 'abort'; }
+              else {
+                S = prep.S;
+                while (!finishReason) await nextStep();
+              }
+              let content = M.tok.decode(outIds);
+              for (const ss of stopStrs) { const idx = content.indexOf(ss); if (idx >= 0) content = content.slice(0, idx); }
+              verifySchemaOrThrow(content);
+              const toolCalls = tools ? parseToolCalls(content, tools) : [];
+              const msgOut = toolCalls.length
+                ? { role: 'assistant', content: null, tool_calls: toolCalls }
+                : { role: 'assistant', content: content };
+              return {
+                id: cid, object: 'chat.completion', model: modelName,
+                choices: [{ index: 0, message: msgOut, finish_reason: toolCalls.length ? 'tool_calls' : (finishReason || 'stop') }],
+                usage: { prompt_tokens: prep.promptLen, completion_tokens: outIds.length, total_tokens: prep.promptLen + outIds.length, cached_prefix_tokens: prep.reused }
+              };
+            } finally {
+              release();
+            }
+          })();
+        }
+      }
+    };
+    eng.embeddings = {
+      create: async (req) => {
+        const release = await acquireLock();
+        try {
+          req = req || {};
+          if (!M || !M.ok) throw new Error('NanoJSLLM: model not loaded');
+          const inputs = Array.isArray(req.input) ? req.input : [req.input !== undefined ? req.input : ''];
+          const data = [];
+          let totalTok = 0;
+          for (let idx = 0; idx < inputs.length; idx++) {
+            const text = String(inputs[idx] || '');
+            const enc = M.tok.encode(text);
+            const bos = M.tok.sp && M.tok.sp.BOS !== undefined ? [M.tok.sp.BOS] : [];
+            let ids = bos.concat(enc);
+            if (!ids.length) ids = [1];
+            if (ids.length > M.ctx) ids = ids.slice(0, M.ctx);
+            totalTok += ids.length;
+            if (M.bidirectional) {
+              const br = encodeBert(M, ids);
+              const emb = new Array(M.D);
+              for (let d = 0; d < M.D; d++) emb[d] = +br.embedding[d].toFixed(6);
+              data.push({ object: 'embedding', index: idx, embedding: emb });
+              continue;
+            }
+            const S = session(M, { kvQuant: kvQuant });
+            const mean = new Float64Array(M.D);
+            for (let i = 0; i < ids.length; i++) {
+              await stepAsync(S, ids[i], false, gpu);
+              rms(S.x, M.nf, M.eps, S.h);
+              for (let d = 0; d < M.D; d++) mean[d] += S.h[d];
+            }
+            zeroizeSession(S);
+            const invN = 1 / ids.length;
+            let normSq = 0;
+            for (let d = 0; d < M.D; d++) { mean[d] *= invN; normSq += mean[d] * mean[d]; }
+            const invNorm = normSq > 1e-12 ? 1 / Math.sqrt(normSq) : 1;
+            const emb = new Array(M.D);
+            for (let d = 0; d < M.D; d++) emb[d] = +(mean[d] * invNorm).toFixed(6);
+            data.push({ object: 'embedding', index: idx, embedding: emb });
+          }
+          return { object: 'list', data: data, model: M.name || 'nanojsllm', usage: { prompt_tokens: totalTok, total_tokens: totalTok } };
+        } finally {
+          release();
+        }
+      }
+    };
+    eng.model = () => M;
+    return eng;
+  };
+
+
+/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJkYTIzZjkyYzk0OGYyMWU2YTI3ZTU5YWVhZDRlYjFiOSIsImNvbnRlbnRfc2hhMjU2IjoiODNjYzk5YjZmYWRiYWYxY2QyODFkZjY3OGVlYzljMzc0Njg1ZmE4OWEyNWI5Nzk3OThmZjA3ZDc1NGFjMGJmNiIsImZpbGUiOiJzcmMvZW5naW5lLmpzIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiZTRlYzIzOGRhY2QwZDg4NmQ1YzhkYjFmMjE5ZmQyNDIzMTE5ZjQ0ZDVkNWM1OTNjMWM1NTI5OGQ5ODViODdiYiIsInNpZ25hdHVyZSI6IjBiZDQ2NzNiMTIzMmRjNGNiOTNlNjI3MjlmYzljMjAzMzZjNzg5YTIzYTkyYTdlOTc5YjkyMGJhM2UzNTI4YzQ2NDM3MDgyMGVlNzk1N2UzYzYzYWVkNDRjZThjODg3MjJmMzdhNGM4ZWUwODU5MmE1YzBmZmI1MmZiNWMxMjA0In0 */

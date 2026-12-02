@@ -1,0 +1,860 @@
+<!DOCTYPE html>
+<html lang="ja" data-nj-wm="NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJkYTIzZjkyYzk0OGYyMWU2YTI3ZTU5YWVhZDRlYjFiOSIsImNvbnRlbnRfc2hhMjU2IjoiYWE3Yzc3ZjM1ZDI2NjNmYTQwODMwYWQzNDgwNGE2YzVmN2MyZTU2ZDAzNWUyNzNlNWUyZDE0YmNhNTY5YjAxOCIsImZpbGUiOiJpbmRleC5odG1sIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiZTRlYzIzOGRhY2QwZDg4NmQ1YzhkYjFmMjE5ZmQyNDIzMTE5ZjQ0ZDVkNWM1OTNjMWM1NTI5OGQ5ODViODdiYiIsInNpZ25hdHVyZSI6IjU2NDQ3MTQ1MDRlMWFhN2YyNmE3MTUwZWJiNGZmN2VlYTMyNTNhNGJiYTBlYzZiODBlNjZmNDg3NDk5YTIxNTRjNjE1MjQ3MjA2OWYyYzk0ZmEwZDMzYjhhOWJlODZjZjFhM2U3YmM4NzQ3MzI1ODg2OTUxYzQ4NTdmNmRiNjA3In0|ENDNJWM1">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="author" content="kk9287lo (Phoenix_APT)">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' https: blob:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' https: blob: data:; media-src 'self' blob: mediastream:; object-src 'none'; base-uri 'self';">
+  <title>NanoJSLLM</title>
+  <link rel="icon" type="image/png" href="./assets/favicon.png">
+  <link rel="apple-touch-icon" href="./assets/favicon.png">
+  <style>
+    :root {
+      --bg: #f6f4ef;
+      --paper: #ffffff;
+      --subtle: #f2efe8;
+      --field: #ffffff;
+      --ink: #1a2230;
+      --muted: #5d6574;
+      --line: #e2dcd0;
+      --line-strong: #c9c0b0;
+      --accent: #1c2b45;
+      --accent-hover: #293e63;
+      --gold: #b08d57;
+      --ok: #1d6b42;
+      --danger: #b8332a;
+      --radius: 12px;
+      --radius-sm: 8px;
+      --shadow: 0 1px 2px rgba(28, 43, 69, 0.05), 0 4px 12px rgba(28, 43, 69, 0.03);
+    }
+    * { box-sizing: border-box; }
+    body {
+      max-width: 900px;
+      margin: 0 auto;
+      padding: 24px 18px 48px;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: "Inter", "BIZ UDPGothic", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", system-ui, -apple-system, sans-serif;
+      font-size: 14px;
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--line);
+      margin-bottom: 20px;
+    }
+    h1 {
+      font-size: 1.35rem;
+      font-weight: 700;
+      margin: 0;
+      letter-spacing: -0.01em;
+      color: var(--accent);
+    }
+    nav { display: flex; flex-wrap: wrap; gap: 6px; font-size: 0.85rem; align-items: center; }
+    nav a {
+      color: var(--muted);
+      text-decoration: none;
+      padding: 5px 10px;
+      border-radius: var(--radius-sm);
+      transition: background 0.15s, color 0.15s;
+    }
+    nav a:hover { background: var(--subtle); color: var(--accent); }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { color: var(--gold); text-decoration: underline; text-underline-offset: 3px; }
+    fieldset {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      padding: 16px 18px 18px;
+      margin: 0 0 18px;
+    }
+    legend {
+      padding: 2px 10px;
+      font-weight: 600;
+      font-size: 0.84rem;
+      color: var(--accent);
+      background: var(--subtle);
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      letter-spacing: 0.01em;
+    }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .params { display: grid; grid-template-columns: repeat(4, minmax(90px, 1fr)); gap: 10px; margin-top: 10px; }
+    @media (max-width: 600px) { .params { grid-template-columns: repeat(2, 1fr); } }
+    label { display: block; font-size: 0.78rem; font-weight: 500; color: var(--muted); margin-bottom: 4px; }
+    input[type="text"], input[type="number"], textarea, select {
+      background: var(--field);
+      color: var(--ink);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-sm);
+      padding: 7px 10px;
+      font-family: inherit;
+      font-size: 0.86rem;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+    input[type="text"], input[type="number"], textarea { width: 100%; }
+    textarea { font-family: inherit; line-height: 1.5; resize: vertical; }
+    input:focus, textarea:focus, select:focus {
+      outline: none;
+      border-color: var(--gold);
+      box-shadow: 0 0 0 3px rgba(176, 141, 87, 0.2);
+    }
+    button {
+      background: var(--accent);
+      color: #ffffff;
+      border: 1px solid var(--accent);
+      border-radius: var(--radius-sm);
+      padding: 7px 14px;
+      cursor: pointer;
+      font-size: 0.84rem;
+      font-weight: 500;
+      font-family: inherit;
+      transition: background 0.15s, border-color 0.15s, transform 0.05s;
+    }
+    button:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+    button:active:not(:disabled) { transform: translateY(1px); }
+    button.sub { background: var(--paper); color: var(--ink); border-color: var(--line-strong); }
+    button.sub:hover:not(:disabled) { border-color: var(--accent); background: var(--subtle); color: var(--accent); }
+    button.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+    button.danger:hover:not(:disabled) { background: #982820; }
+    button:disabled { opacity: 0.42; cursor: not-allowed; }
+    .drop {
+      border: 1.5px dashed var(--line-strong);
+      border-radius: var(--radius-sm);
+      background: var(--subtle);
+      padding: 12px 14px;
+      margin-top: 10px;
+      font-size: 0.84rem;
+      color: var(--muted);
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .drop.over { border-style: solid; border-color: var(--gold); color: var(--ink); background: #efe9dc; }
+    .note { font-size: 0.82rem; color: var(--muted); margin-top: 6px; }
+    .ok { color: var(--ok); font-weight: 600; }
+    code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 0.84em; background: var(--subtle); padding: 1px 5px; border-radius: 4px; }
+    #chatLog {
+      background: #faf9f6;
+      border: 1px solid var(--line);
+      border-radius: var(--radius-sm);
+      padding: 12px;
+      min-height: 120px;
+      max-height: 320px;
+      overflow: auto;
+      margin-bottom: 12px;
+      font-size: 0.9rem;
+    }
+    .msg { margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+    .msg:last-child { border-bottom: 0; margin-bottom: 0; padding-bottom: 0; }
+    .role-u { font-weight: 600; font-size: 0.8rem; color: var(--accent); margin-right: 6px; }
+    .role-a { font-weight: 600; font-size: 0.8rem; color: var(--ok); margin-right: 6px; }
+    pre {
+      background: #faf9f6;
+      border: 1px solid var(--line);
+      border-radius: var(--radius-sm);
+      padding: 12px;
+      overflow: auto;
+      max-height: 240px;
+      font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+      font-size: 0.8rem;
+      white-space: pre-wrap;
+      word-break: break-word;
+      margin: 8px 0 0;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 0.8rem; margin-top: 8px; }
+    th, td { text-align: left; padding: 7px 9px; border-bottom: 1px solid var(--line); font-family: ui-monospace, Consolas, monospace; }
+    th { background: var(--subtle); font-weight: 600; color: var(--accent); }
+    summary { cursor: pointer; font-weight: 600; font-size: 0.86rem; color: var(--accent); }
+    footer {
+      margin-top: 28px;
+      padding-top: 14px;
+      border-top: 1px solid var(--line);
+      font-size: 0.78rem;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+  </style>
+  <meta name="x-nanojsllm-provenance" content="NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJkYTIzZjkyYzk0OGYyMWU2YTI3ZTU5YWVhZDRlYjFiOSIsImNvbnRlbnRfc2hhMjU2IjoiYWE3Yzc3ZjM1ZDI2NjNmYTQwODMwYWQzNDgwNGE2YzVmN2MyZTU2ZDAzNWUyNzNlNWUyZDE0YmNhNTY5YjAxOCIsImZpbGUiOiJpbmRleC5odG1sIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiZTRlYzIzOGRhY2QwZDg4NmQ1YzhkYjFmMjE5ZmQyNDIzMTE5ZjQ0ZDVkNWM1OTNjMWM1NTI5OGQ5ODViODdiYiIsInNpZ25hdHVyZSI6IjU2NDQ3MTQ1MDRlMWFhN2YyNmE3MTUwZWJiNGZmN2VlYTMyNTNhNGJiYTBlYzZiODBlNjZmNDg3NDk5YTIxNTRjNjE1MjQ3MjA2OWYyYzk0ZmEwZDMzYjhhOWJlODZjZjFhM2U3YmM4NzQ3MzI1ODg2OTUxYzQ4NTdmNmRiNjA3In0|ENDNJWM1">
+  <!-- NJWM1|hex:7b22617574686f7273223a5b226b6b393238376c6f222c2250686f656e69785f415054225d2c226275696c645f6964223a226461323366393263393438663231653661323765353961656164346562316239222c22636f6e74656e745f736861323536223a2261613763373766333564323636336661343038333061643334383034613663356637633265353664303335653237336535653264313462636135363962303138222c2266696c65223a22696e6465782e68746d6c222c22666f726d6174223a226e616e6f6a736c6c6d2d70726f76656e616e63652d7631222c227075626c69635f6b6579223a2265346563323338646163643064383836643563386462316632313966643234323331313966343464356435633539336331633535323938643938356238376262222c227369676e6174757265223a223536343437313435303465316161376632366137313530656262346666376565613332353361346262613065633662383065363666343837343939613231353463363135323437323036396632633934666130643333623861396265383663663161336537626338373437333235383836393531633438353766366462363037227d|ENDNJWM1 -->
+</head>
+<body>
+  <header>
+    <div>
+      <h1 style="display:inline-flex;align-items:center;gap:8px;"><img src="./assets/favicon.png" alt="NanoJSLLM" width="34" height="34" style="vertical-align:middle;object-fit:contain;">NanoJSLLM</h1>
+      <div class="note" style="margin:2px 0 0;" data-i18n="subtitle">外部ライブラリなし・純粋なJSだけで動くローカルLLM (.gguf / .safetensors)</div>
+    </div>
+    <nav style="align-items:center;">
+      <a href="./editor.html" data-i18n="navEditor">モデル編集</a>
+      <a href="./multi.html" data-i18n="navMulti">マルチ・連携</a>
+      <a href="./embed.html" data-i18n="navEmbed">埋込版</a>
+      <select id="langSel" aria-label="Language" style="padding:3px 6px;border:1px solid var(--line);background:var(--field);color:var(--ink);font-size:0.8rem;"></select>
+    </nav>
+  </header>
+
+  <fieldset>
+    <legend data-i18n="secModel">モデル読み込み</legend>
+    <div id="hw" class="note" style="margin-top:0;" data-i18n="hwMeasuring">環境を計測中...</div>
+    <div class="row" style="margin-top:8px;">
+      <button data-preset="./model/js-nano.q4_0.gguf" data-i18n="btnTryPreset">まずは試す: js-nano Q4_0</button>
+      <button class="sub" data-preset="./model/js-nano.q8_0.gguf">js-nano Q8_0</button>
+      <button class="sub" data-preset="./model/js-nano.safetensors">js-nano safetensors</button>
+    </div>
+    <div class="row" style="margin-top:8px;">
+      <input id="urlInput" type="text" data-i18n-ph="phUrl" placeholder="モデルのURLを入力 (.gguf / .safetensors)" style="flex:1;">
+      <button id="loadUrlBtn" class="sub" type="button" data-i18n="btnUrl">URLから読込</button>
+    </div>
+    <div id="drop" class="drop">
+      <input id="file" type="file" accept=".safetensors,.gguf,.ppuf" style="display:none">
+      <input id="mmprojFile" type="file" accept=".gguf" style="display:none">
+      <code>.gguf</code> / <code>.safetensors</code>
+      <button id="pick" type="button" class="sub" style="padding:3px 8px;" data-i18n="btnFile">ファイル選択</button>
+      <button id="pickMmproj" type="button" class="sub" style="padding:3px 8px;" data-i18n="btnMmproj">Vision mmproj 読込</button>
+    </div>
+    <div id="status" class="note" data-i18n="lblIdle">未読み込み</div>
+    <div id="visionStatus" class="note" style="margin-top:2px;"></div>
+  </fieldset>
+
+  <fieldset>
+    <legend data-i18n="secChat">チャット</legend>
+    <div id="chatLog"></div>
+    <div class="row" style="margin-top:6px;align-items:center;">
+      <input id="attachFile" type="file" multiple accept=".png,.jpg,.jpeg,.webp,.gif,.bmp,.txt,.md,.json,.csv,.tsv,.js,.ts,.py,.html,.css,.xml,.yaml,.yml,.log,.wav" style="display:none">
+      <button id="attachBtn" type="button" class="sub" style="padding:3px 8px;font-size:0.8rem;" data-i18n="btnAttach">ファイル添付 (画像 / 文書 / WAV)</button>
+      <button id="voiceBtn" type="button" class="sub" style="padding:4px 10px;font-size:0.8rem;" data-i18n="btnVoice">音声入力</button>
+      <button id="micRecBtn" type="button" class="sub" style="padding:4px 10px;font-size:0.8rem;" data-i18n="btnMicRec">マイク録音(WAV)</button>
+      <button id="camBtn" type="button" class="sub" style="padding:4px 10px;font-size:0.8rem;" data-i18n="btnCam">カメラ</button>
+      <label class="note" style="margin:0;display:inline-flex;align-items:center;gap:4px;"><input id="voiceAutoSend" type="checkbox" style="width:auto;"> <span data-i18n="lblAutoSend">発話後に自動送信</span></label>
+      <label class="note" style="margin:0;display:inline-flex;align-items:center;gap:4px;"><input id="ttsToggle" type="checkbox" style="width:auto;"> <span data-i18n="lblTts">音声読み上げ</span></label>
+      <span id="attachHint" class="note" style="margin:0;" data-i18n="hintAttach">読める添付: 文書(.txt/.md/.json/.csv等) | 画像: Vision mmproj 未読込 | WAV: 長さ・Mel形状のみ</span>
+    </div>
+    <div id="liveStatus" class="note" style="margin-top:4px;min-height:1em;"></div>
+    <div id="camPanel" style="display:none;margin-top:8px;padding:10px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--subtle);">
+      <div class="row" style="align-items:center;gap:10px;">
+        <video id="camVideo" autoplay playsinline muted style="width:220px;max-width:100%;border:1px solid var(--line);border-radius:var(--radius-sm);background:#000;"></video>
+        <div style="display:flex;flex-direction:column;gap:6px;">
+          <button id="camSnapBtn" type="button" style="padding:5px 12px;font-size:0.8rem;" data-i18n="btnCamSnap">撮影して添付</button>
+          <button id="camSendBtn" type="button" class="sub" style="padding:5px 12px;font-size:0.8rem;" data-i18n="btnCamSend">撮影して即送信</button>
+          <button id="camSwitchBtn" type="button" class="sub" style="padding:5px 12px;font-size:0.8rem;" data-i18n="btnCamSwitch">カメラ切替</button>
+          <button id="camLiveBtn" type="button" class="sub" style="padding:5px 12px;font-size:0.8rem;" data-i18n="btnCamLive">リアルタイム読取</button>
+          <button id="camCloseBtn" type="button" class="danger" style="padding:5px 12px;font-size:0.8rem;" data-i18n="btnCamClose">閉じる</button>
+        </div>
+      </div>
+    </div>
+    <div id="attachList" class="row" style="margin-top:6px;gap:6px;flex-wrap:wrap;"></div>
+    <label for="prompt" data-i18n="lblInput">メッセージ</label>
+    <textarea id="prompt" rows="2" data-i18n-val="defaultPrompt">Windowsで開いているポートを確認したい</textarea>
+    <div class="row" style="margin-top:6px;">
+      <button type="button" class="sub" data-sample="Windowsで開いているポートを確認したい" style="padding:3px 7px;font-size:0.78rem;">Windows port</button>
+      <button type="button" class="sub" data-sample="Linuxで開いているポートを確認する" style="padding:3px 7px;font-size:0.78rem;">Linux port</button>
+      <button type="button" class="sub" data-sample="Macでポートを使用中のプロセスを調べる" style="padding:3px 7px;font-size:0.78rem;">Mac process</button>
+    </div>
+    <details style="margin-top:8px;">
+      <summary style="font-size:0.8rem;color:var(--muted);" data-i18n="lblAdvanced">詳細設定 (トークン数 / 温度 / Top-K / Top-P / 反復抑制 / シード)</summary>
+      <div class="params">
+        <div><label for="max" data-i18n="lblMax">最大トークン</label><input id="max" type="number" value="128" min="1" max="512"></div>
+        <div><label for="temp" data-i18n="lblTemp">温度</label><input id="temp" type="number" value="0" min="0" max="2" step="0.1"></div>
+        <div><label for="topk" data-i18n="lblTopk">Top-K</label><input id="topk" type="number" value="40" min="1" max="256"></div>
+        <div><label for="topp">Top-P</label><input id="topp" type="number" value="0.95" min="0.05" max="1" step="0.05"></div>
+        <div><label for="repp">Rep Penalty</label><input id="repp" type="number" value="1.0" min="1" max="2" step="0.05"></div>
+        <div><label for="seed" data-i18n="lblSeed">シード</label><input id="seed" type="number" value="1" min="0"></div>
+      </div>
+    </details>
+    <div class="row" style="margin-top:10px;">
+      <button id="run" disabled data-i18n="btnSend">送信</button>
+      <button id="stop" class="danger" disabled data-i18n="btnStop">停止</button>
+      <button id="resetChat" class="sub" disabled data-i18n="btnClear">履歴を消す</button>
+      <select id="sessionModeSel" aria-label="Session Persistence" style="padding:5px 8px;border:1px solid var(--line);background:var(--field);color:var(--ink);font-size:0.8rem;">
+        <option value="persist" data-i18n="sessPersist">セッション保持: ON (閉じても復元)</option>
+        <option value="tab" data-i18n="sessTab">セッション保持: タブ内のみ</option>
+        <option value="off" data-i18n="sessOff">セッション保持: OFF (保存しない)</option>
+      </select>
+      <span class="note" style="margin:0;" data-i18n="hintCtrlEnter">(Ctrl+Enter で送信)</span>
+      <span id="metrics" class="note" style="margin:0;"></span>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend data-i18n="secInspect">モデルの中身</legend>
+    <details>
+      <summary><span data-i18n="edTensors">テンソル一覧</span> (<span id="tcount">0</span>)</summary>
+      <pre id="meta">(-)</pre>
+      <div style="overflow:auto; max-height:240px;">
+        <table>
+          <thead><tr><th>Name</th><th>Dtype</th><th>Shape</th><th>Bytes</th><th>Run</th></tr></thead>
+          <tbody id="tbody"></tbody>
+        </table>
+      </div>
+    </details>
+  </fieldset>
+
+  <fieldset>
+    <legend data-i18n="secEmbed">埋め込み用コード</legend>
+    <div class="row" style="margin-bottom:8px;">
+      <select id="embMode" style="padding:4px 6px;border:1px solid var(--line);background:var(--field);color:var(--ink);font-size:0.8rem;">
+        <option value="script-inline" data-i18n="optScriptInline">1行スクリプト (embed-kit.js / インライン)</option>
+        <option value="script-float" data-i18n="optScriptFloat">1行スクリプト (embed-kit.js / 右下フローティング)</option>
+        <option value="iframe" data-i18n="optIframe">素の iframe</option>
+      </select>
+      <select id="embTheme" style="padding:4px 6px;border:1px solid var(--line);background:var(--field);color:var(--ink);font-size:0.8rem;">
+        <option value="light">light</option>
+        <option value="dark">dark</option>
+      </select>
+      <label style="display:inline-flex;align-items:center;gap:4px;margin:0;"><input id="embAuto" type="checkbox" checked> autoload</label>
+    </div>
+    <pre id="embedCode"></pre>
+    <div class="row" style="margin-top:8px;">
+      <button id="copyEmbed" class="sub" data-i18n="btnCopy">コピー</button>
+      <a href="./embed.html?model=./model/js-nano.q4_0.gguf&autoload=1" target="_blank" rel="noopener" data-i18n="navEmbed">埋込版</a>
+    </div>
+  </fieldset>
+
+  <footer>
+    <span>NanoJSLLM — kk9287lo (Phoenix_APT) (MPL-2.0) · <a href="https://ko-fi.com/phoenix_apt" target="_blank" rel="noopener noreferrer">Support on Ko-fi</a></span>
+    <span data-i18n="footLocal">ブラウザ内ローカル実行・外部送信なし</span>
+  </footer>
+
+  <script src="./i18n.js"></script>
+  <script src="./nanojsllm.js"></script>
+  <script>
+    if (window.NanoI18n) NanoI18n.mountSelect(document.getElementById('langSel'));
+    const hwEl = document.getElementById('hw');
+    const statusEl = document.getElementById('status');
+    const fileEl = document.getElementById('file');
+    const dropEl = document.getElementById('drop');
+    const pickEl = document.getElementById('pick');
+    const promptEl = document.getElementById('prompt');
+    const maxEl = document.getElementById('max');
+    const tempEl = document.getElementById('temp');
+    const topkEl = document.getElementById('topk');
+    const toppEl = document.getElementById('topp');
+    const reppEl = document.getElementById('repp');
+    const seedEl = document.getElementById('seed');
+    const runEl = document.getElementById('run');
+    const stopEl = document.getElementById('stop');
+    const resetChatEl = document.getElementById('resetChat');
+    const metricsEl = document.getElementById('metrics');
+    const chatLogEl = document.getElementById('chatLog');
+    const tcountEl = document.getElementById('tcount');
+    const metaEl = document.getElementById('meta');
+    const tbodyEl = document.getElementById('tbody');
+    const embedCodeEl = document.getElementById('embedCode');
+    const copyEmbedEl = document.getElementById('copyEmbed');
+
+    const engine = NanoJSLLM.createEngine();
+    let messages = [];
+    let activeModelUrl = null;
+    const sessionModeSel = document.getElementById('sessionModeSel');
+    const getSessionSnapshot = () => ({
+      messages: messages.slice(-100),
+      prompt: promptEl.value,
+      modelUrl: activeModelUrl,
+      params: { max: maxEl.value, temp: tempEl.value, topk: topkEl.value, topp: toppEl.value, repp: reppEl.value, seed: seedEl.value }
+    });
+    const saveSessionNow = () => { if (window.NanoSession) NanoSession.save('chat', getSessionSnapshot()); };
+    if (window.NanoSession && sessionModeSel) {
+      sessionModeSel.value = NanoSession.getMode();
+      sessionModeSel.addEventListener('change', () => {
+        const m = NanoSession.setMode(sessionModeSel.value, 'chat', getSessionSnapshot());
+        metricsEl.textContent = m === 'persist' ? 'セッション保持 ON（スマホを閉じても復元）' : m === 'tab' ? 'セッション保持: タブ内のみ' : 'セッション保持 OFF（保存データを消去しました）';
+      });
+      NanoSession.bindLifecycle(getSessionSnapshot, 'chat');
+    }
+
+    const fmtMB = (b) => b ? Math.round(b / (1024 * 1024)) + ' MB' : '不明';
+    NanoJSLLM.probe().then(({ hw, limits }) => {
+      const gpu = hw.gpuName || 'なし';
+      const vram = limits.vramBudget ? ' / VRAM目安 ' + fmtMB(limits.vramBudget) : '';
+      hwEl.textContent = '読込上限(自動): ' + fmtMB(limits.file) + '（RAM ' + fmtMB(hw.ramTotal) + vram + ' / GPU: ' + gpu + ' / ctx ' + limits.ctx + '）';
+    }).catch(() => { hwEl.textContent = '環境計測スキップ'; });
+
+    const embModeEl = document.getElementById('embMode');
+    const embThemeEl = document.getElementById('embTheme');
+    const embAutoEl = document.getElementById('embAuto');
+    function updateEmbedCode() {
+      const mode = embModeEl.value, theme = embThemeEl.value, auto = embAutoEl.checked ? '1' : '0';
+      const kitUrl = new URL('./embed-kit.js', location.href).href;
+      const baseEmb = new URL('./embed.html', location.href);
+      baseEmb.searchParams.set('model', './model/js-nano.q4_0.gguf');
+      if (theme === 'dark') baseEmb.searchParams.set('theme', 'dark');
+      if (auto === '1') baseEmb.searchParams.set('autoload', '1');
+      if (mode === 'iframe') {
+        embedCodeEl.textContent = '<iframe src="' + baseEmb.href + '" width="100%" height="340" style="border:1px solid #cfc8b8;" loading="lazy"></iframe>';
+      } else {
+        const dm = mode === 'script-float' ? ' data-mode="floating"' : '';
+        const dt = theme === 'dark' ? ' data-theme="dark"' : '';
+        const da = auto === '1' ? ' data-autoload="1"' : '';
+        embedCodeEl.textContent = '<script src="' + kitUrl + '" data-model="./model/js-nano.q4_0.gguf"' + dm + dt + da + '><\/script>';
+      }
+    }
+    embModeEl.addEventListener('change', updateEmbedCode);
+    embThemeEl.addEventListener('change', updateEmbedCode);
+    embAutoEl.addEventListener('change', updateEmbedCode);
+    updateEmbedCode();
+    copyEmbedEl.addEventListener('click', () => {
+      if (navigator.clipboard) navigator.clipboard.writeText(embedCodeEl.textContent);
+      copyEmbedEl.textContent = 'OK';
+      setTimeout(() => { copyEmbedEl.textContent = window.NanoI18n ? NanoI18n.t('btnCopy') : 'Copy'; }, 1200);
+    });
+
+    function renderInspector(parsed) {
+      const rows = NanoJSLLM.describe(parsed);
+      tcountEl.textContent = rows.length;
+      const metaPreview = {};
+      for (const k of Object.keys(parsed.meta || {})) {
+        const v = parsed.meta[k];
+        metaPreview[k] = (Array.isArray(v) || ArrayBuffer.isView(v)) ? ('[' + v.length + '件]') : v;
+      }
+      metaEl.textContent = JSON.stringify(metaPreview, null, 2);
+      tbodyEl.textContent = '';
+      for (const r of rows.slice(0, 128)) {
+        const tr = document.createElement('tr');
+        for (const val of [r.name, r.dtype, '[' + r.shape.join(', ') + ']', String(r.bytes), r.run ? 'OK' : '-']) {
+          const td = document.createElement('td');
+          td.textContent = val;
+          tr.appendChild(td);
+        }
+        tbodyEl.appendChild(tr);
+      }
+    }
+
+    function appendMsg(role, text) {
+      const div = document.createElement('div');
+      div.className = 'msg';
+      const b = document.createElement('span');
+      b.textContent = (role === 'user' ? '自分: ' : 'AI: ');
+      b.className = role === 'user' ? 'role-u' : 'role-a';
+      const span = document.createElement('span');
+      span.style.whiteSpace = 'pre-wrap';
+      span.textContent = text;
+      div.appendChild(b);
+      div.appendChild(span);
+      chatLogEl.appendChild(div);
+      while (chatLogEl.children.length > 200) chatLogEl.removeChild(chatLogEl.firstChild);
+      chatLogEl.scrollTop = chatLogEl.scrollHeight;
+      return span;
+    }
+
+    async function loadBuffer(buf, label, cached, opt) {
+      opt = opt || {};
+      statusEl.textContent = label + ' を解析中 (' + (buf.byteLength / (1024 * 1024)).toFixed(2) + ' MB)...';
+      statusEl.className = 'note';
+      const parsed = NanoJSLLM.parse(new Uint8Array(buf));
+      if (!parsed.ok) {
+        statusEl.textContent = '解析失敗: ' + parsed.why;
+        runEl.disabled = true;
+        return;
+      }
+      renderInspector(parsed);
+      const res = await engine.load(parsed);
+      if (!res.ok) {
+        statusEl.textContent = '読込失敗: ' + res.why;
+        runEl.disabled = true;
+        return;
+      }
+      if (!opt.keepMessages) {
+        messages = [];
+        chatLogEl.textContent = '';
+      }
+      activeModelUrl = opt.sourceUrl || null;
+      statusEl.className = 'note ok';
+      statusEl.textContent = '準備完了 [' + res.backend + (cached ? ' / キャッシュ済' : '') + (opt.restored ? ' / セッション復元' : '') + '] ' + (res.info.name || label) + ' (L=' + res.info.L + ', D=' + res.info.D + ', V=' + res.info.V + ')';
+      runEl.disabled = false;
+      resetChatEl.disabled = false;
+      saveSessionNow();
+    }
+
+    async function loadFileStreaming(file) {
+      statusEl.textContent = file.name + ' をストリーミング解析中 (' + (file.size / (1024 * 1024)).toFixed(2) + ' MB)...';
+      statusEl.className = 'note';
+      const parsed = await NanoJSLLM.parseStream(file, { maxBytes: file.size + 1024 });
+      if (!parsed.ok) {
+        statusEl.textContent = '解析失敗: ' + parsed.why;
+        runEl.disabled = true;
+        return;
+      }
+      renderInspector(parsed);
+      const res = await engine.load(parsed, {
+        onProgress: (p) => { statusEl.textContent = file.name + ' をロード中 ' + p.pct + '% (' + p.layer + '/' + p.totalLayers + ' 層)...'; }
+      });
+      if (!res.ok) {
+        statusEl.textContent = '読込失敗: ' + res.why;
+        runEl.disabled = true;
+        return;
+      }
+      messages = [];
+      chatLogEl.textContent = '';
+      statusEl.className = 'note ok';
+      statusEl.textContent = '準備完了 [' + res.backend + ' / ストリーミング] ' + (res.info.name || file.name) + ' (L=' + res.info.L + ', D=' + res.info.D + ', V=' + res.info.V + ')';
+      runEl.disabled = false;
+      resetChatEl.disabled = false;
+    }
+
+    const mmprojFileEl = document.getElementById('mmprojFile');
+    const pickMmprojEl = document.getElementById('pickMmproj');
+    const visionStatusEl = document.getElementById('visionStatus');
+    const attachFileEl = document.getElementById('attachFile');
+    const attachBtnEl = document.getElementById('attachBtn');
+    const attachListEl = document.getElementById('attachList');
+    const pendingAttachments = [];
+    const docRag = NanoJSLLM.createOfflineRAG({ chunkSize: 280 });
+
+    function renderAttachments() {
+      attachListEl.textContent = '';
+      pendingAttachments.forEach((att, idx) => {
+        const chip = document.createElement('span');
+        chip.style.cssText = 'display:inline-flex;align-items:center;gap:6px;padding:3px 8px;border:1px solid var(--line);border-radius:6px;background:var(--field);font-size:0.78rem;';
+        if (att.kind === 'image' && att.previewUrl) {
+          const im = document.createElement('img');
+          im.src = att.previewUrl;
+          im.style.cssText = 'width:24px;height:24px;object-fit:cover;border-radius:3px;';
+          chip.appendChild(im);
+        }
+        const lbl = document.createElement('span');
+        lbl.textContent = att.kind === 'image' ? ('[画像] ' + att.name)
+          : att.kind === 'audio' ? ('[音声] ' + att.name + ' (' + att.durationSec + 's)')
+          : ('[文書] ' + att.name + ' (' + att.chars + '文字)');
+        chip.appendChild(lbl);
+        const rm = document.createElement('button');
+        rm.type = 'button'; rm.textContent = '×'; rm.className = 'sub';
+        rm.style.cssText = 'padding:0 5px;font-size:0.75rem;line-height:1.2;';
+        rm.addEventListener('click', () => {
+          if (att.previewUrl) URL.revokeObjectURL(att.previewUrl);
+          pendingAttachments.splice(idx, 1);
+          renderAttachments();
+        });
+        chip.appendChild(rm);
+        attachListEl.appendChild(chip);
+      });
+    }
+
+    async function loadMmprojFile(f) {
+      visionStatusEl.textContent = 'Vision mmproj を読込中: ' + f.name + '...';
+      const r = await engine.loadVision(await f.arrayBuffer());
+      if (!r.ok) { visionStatusEl.textContent = 'Vision 読込失敗: ' + r.why; return; }
+      visionStatusEl.className = 'note ok';
+      visionStatusEl.textContent = 'Vision 準備完了: ' + f.name + ' (' + r.vision.imageSize + 'px, patch=' + r.vision.patchSize + ', outDim=' + r.vision.outDim + ')';
+      const ah = document.getElementById('attachHint');
+      if (ah) ah.textContent = '読める添付: 文書(.txt/.md/.json/.csv等) | 画像: Vision 有効 | WAV: 長さ・Mel形状のみ';
+    }
+
+    async function addAttachmentFile(f) {
+      const ext = (f.name.split('.').pop() || '').toLowerCase();
+      if (f.type.startsWith('image/') || /^(png|jpe?g|webp|gif|bmp)$/.test(ext)) {
+        const previewUrl = URL.createObjectURL(f);
+        let bmp = null;
+        if (typeof createImageBitmap === 'function') bmp = await createImageBitmap(f);
+        else {
+          bmp = await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = previewUrl; });
+        }
+        pendingAttachments.push({ kind: 'image', name: f.name, image: bmp, previewUrl: previewUrl });
+      } else if (f.type.startsWith('audio/') || ext === 'wav') {
+        const att = NanoJSLLM.prepareAttachment({ name: f.name, type: f.type, buffer: await f.arrayBuffer() });
+        if (att.ok) pendingAttachments.push(att);
+      } else {
+        const text = await f.text();
+        const att = NanoJSLLM.prepareAttachment({ name: f.name, type: f.type, text: text });
+        if (att.ok) {
+          pendingAttachments.push(att);
+          if (att.chars > 800) await docRag.addDocument({ id: f.name, title: f.name, text: att.text });
+        }
+      }
+      renderAttachments();
+    }
+
+    pickMmprojEl.addEventListener('click', () => mmprojFileEl.click());
+    mmprojFileEl.addEventListener('change', async () => {
+      const f = mmprojFileEl.files[0]; mmprojFileEl.value = '';
+      if (f) await loadMmprojFile(f);
+    });
+    attachBtnEl.addEventListener('click', () => attachFileEl.click());
+    attachFileEl.addEventListener('change', async () => {
+      const fs = Array.from(attachFileEl.files || []); attachFileEl.value = '';
+      for (const f of fs) await addAttachmentFile(f);
+    });
+
+    pickEl.addEventListener('click', () => fileEl.click());
+    fileEl.addEventListener('change', async () => {
+      const f = fileEl.files[0];
+      fileEl.value = '';
+      if (f) await loadFileStreaming(f);
+    });
+    const onDropFile = async (e) => {
+      e.preventDefault();
+      dropEl.classList.remove('over');
+      const files = Array.from((e.dataTransfer && e.dataTransfer.files) || []);
+      for (const f of files) {
+        const low = f.name.toLowerCase();
+        if (low.includes('mmproj') && low.endsWith('.gguf')) await loadMmprojFile(f);
+        else if (low.endsWith('.gguf') || low.endsWith('.safetensors') || low.endsWith('.ppuf')) await loadFileStreaming(f);
+        else await addAttachmentFile(f);
+      }
+    };
+    window.addEventListener('dragover', (e) => { e.preventDefault(); });
+    window.addEventListener('drop', onDropFile);
+    dropEl.addEventListener('dragover', (e) => { e.preventDefault(); dropEl.classList.add('over'); });
+    dropEl.addEventListener('dragleave', () => dropEl.classList.remove('over'));
+    dropEl.addEventListener('drop', (e) => { e.stopPropagation(); onDropFile(e); });
+
+    for (const btn of document.querySelectorAll('[data-preset]')) {
+      btn.addEventListener('click', async () => {
+        const url = btn.getAttribute('data-preset');
+        statusEl.textContent = '取得中: ' + url;
+        const f = await NanoJSLLM.fetchModel(url, {
+          onProgress: (p) => {
+            statusEl.textContent = p.cached ? 'キャッシュから読込中...' : ('ダウンロード中 ' + (p.pct !== null ? p.pct + '%' : (p.loaded / 1024).toFixed(0) + ' KB'));
+          }
+        });
+        if (!f.ok) { statusEl.textContent = '取得失敗: ' + f.why; return; }
+        await loadBuffer(f.buffer, url, f.cached, { sourceUrl: url });
+      });
+    }
+    document.getElementById('loadUrlBtn').addEventListener('click', async () => {
+      const url = document.getElementById('urlInput').value.trim();
+      if (!url) return;
+      statusEl.textContent = '取得中: ' + url;
+      const f = await NanoJSLLM.fetchModel(url, {
+        onProgress: (p) => {
+          statusEl.textContent = p.cached ? 'キャッシュから読込中...' : ('ダウンロード中 ' + (p.pct !== null ? p.pct + '%' : (p.loaded / (1024 * 1024)).toFixed(1) + ' MB'));
+        }
+      });
+      if (!f.ok) { statusEl.textContent = '取得失敗: ' + f.why; return; }
+      await loadBuffer(f.buffer, url, f.cached, { sourceUrl: url });
+    });
+    for (const sbtn of document.querySelectorAll('[data-sample]')) {
+      sbtn.addEventListener('click', () => { promptEl.value = sbtn.getAttribute('data-sample'); });
+    }
+
+    let reqAbort = null;
+    runEl.addEventListener('click', async () => {
+      if (!engine.info()) return;
+      const userText = promptEl.value;
+      if (!userText.trim() && !pendingAttachments.length) return;
+      const attachedImages = [];
+      const extraParts = [];
+      for (const att of pendingAttachments) {
+        if (att.kind === 'image') {
+          attachedImages.push(att.image);
+          extraParts.push('[添付画像: ' + att.name + ']');
+        } else if (att.kind === 'audio') {
+          extraParts.push('[添付音声: ' + att.name + ' (' + att.durationSec + 's, mel=' + (att.mel ? (att.mel.frames + 'x' + att.mel.nMels) : 'n/a') + ')]');
+        } else if (att.kind === 'document') {
+          if (att.chars <= 800) {
+            extraParts.push('--- 添付ファイル: ' + att.name + ' ---\n' + att.text);
+          } else {
+            const hits = await docRag.query(userText || att.name, { topK: 3 });
+            const ctx = hits.map((h, i) => '[' + (i + 1) + '] ' + h.text).join('\n');
+            extraParts.push('--- 添付ファイル検索結果 (' + att.name + ') ---\n' + ctx);
+          }
+        }
+      }
+      const combinedText = extraParts.length ? (extraParts.join('\n\n') + '\n\n' + userText) : userText;
+      const displayLabel = pendingAttachments.length ? (pendingAttachments.map((a) => '[' + a.name + ']').join(' ') + ' ' + userText) : userText;
+      for (const att of pendingAttachments) if (att.previewUrl) URL.revokeObjectURL(att.previewUrl);
+      pendingAttachments.length = 0;
+      renderAttachments();
+      messages.push({ role: 'user', content: combinedText });
+      appendMsg('user', displayLabel);
+      const replySpan = appendMsg('assistant', '');
+      saveSessionNow();
+
+      runEl.disabled = true;
+      stopEl.disabled = false;
+      metricsEl.textContent = '生成中 (' + engine.backend() + ')...';
+      const t0 = performance.now();
+      let reply = '', chunks = 0;
+      reqAbort = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      if (window.NanoSession) NanoSession.holdWakeLock();
+      try {
+        const stream = engine.chat.completions.create({
+          messages: messages,
+          images: attachedImages.length ? attachedImages : undefined,
+          stream: true,
+          max_tokens: Number(maxEl.value) || 128,
+          temperature: Number(tempEl.value) || 0,
+          top_k: Number(topkEl.value) || 40,
+          top_p: Number(toppEl.value) || 1,
+          repetition_penalty: Number(reppEl.value) || 1,
+          seed: Number(seedEl.value) || 1,
+          signal: reqAbort ? reqAbort.signal : undefined
+        });
+        for await (const ch of stream) {
+          const d = ch.choices[0].delta.content || '';
+          if (d) { reply += d; chunks++; replySpan.textContent = reply; chatLogEl.scrollTop = chatLogEl.scrollHeight; }
+        }
+      } finally {
+        if (window.NanoSession) NanoSession.releaseWakeLock();
+      }
+      reqAbort = null;
+      messages.push({ role: 'assistant', content: reply });
+      saveSessionNow();
+      if (ttsToggleEl && ttsToggleEl.checked && reply && liveMedia) {
+        liveMedia.speak(reply, { lang: (document.getElementById('langSel') && document.getElementById('langSel').value) || 'ja' });
+      }
+      const ms = performance.now() - t0;
+      stopEl.disabled = true;
+      runEl.disabled = false;
+      metricsEl.textContent = chunks + ' 回 / ' + ms.toFixed(1) + ' ms (' + engine.backend() + ')';
+    });
+
+    /* リアルタイム音声認識・マイク録音(WAV+VAD)・Webカメラ読取/送信 */
+    const liveMedia = NanoJSLLM.createLiveMedia({ lang: (document.getElementById('langSel') && document.getElementById('langSel').value) || 'ja' });
+    const voiceBtnEl = document.getElementById('voiceBtn');
+    const micRecBtnEl = document.getElementById('micRecBtn');
+    const camBtnEl = document.getElementById('camBtn');
+    const voiceAutoSendEl = document.getElementById('voiceAutoSend');
+    const ttsToggleEl = document.getElementById('ttsToggle');
+    const liveStatusEl = document.getElementById('liveStatus');
+    const camPanelEl = document.getElementById('camPanel');
+    const camVideoEl = document.getElementById('camVideo');
+    let micRecording = false, liveVisionOn = false;
+
+    voiceBtnEl.addEventListener('click', () => {
+      if (liveMedia.isVoiceActive()) {
+        liveMedia.stopVoice();
+        voiceBtnEl.textContent = '音声入力';
+        liveStatusEl.textContent = '';
+        return;
+      }
+      const lang = (document.getElementById('langSel') && document.getElementById('langSel').value) || 'ja';
+      const r = liveMedia.startVoice({
+        lang: lang,
+        continuous: true,
+        interimResults: true,
+        onInterim: (txt) => { liveStatusEl.textContent = '認識中: ' + txt; },
+        onFinal: (txt) => {
+          promptEl.value = (promptEl.value ? promptEl.value + ' ' : '') + txt;
+          liveStatusEl.textContent = '確定: ' + txt;
+          saveSessionNow();
+          if (voiceAutoSendEl.checked && !runEl.disabled) runEl.click();
+        },
+        onError: (err) => { liveStatusEl.textContent = '音声認識エラー: ' + err; },
+        onState: (st) => { voiceBtnEl.textContent = st === 'listening' ? '音声停止' : '音声入力'; }
+      });
+      if (!r.ok) liveStatusEl.textContent = 'このブラウザでは Web Speech API が利用できません（マイク録音 WAV をご利用ください）';
+    });
+
+    micRecBtnEl.addEventListener('click', async () => {
+      if (!micRecording) {
+        const r = await liveMedia.startMicRecord({
+          onVad: (v) => { liveStatusEl.textContent = (v.active ? '発話検出' : '無音') + ' (RMS ' + v.rms + ')'; }
+        });
+        if (!r.ok) { liveStatusEl.textContent = 'マイク取得失敗: ' + r.why; return; }
+        micRecording = true;
+        micRecBtnEl.textContent = '録音終了';
+      } else {
+        const res = await liveMedia.stopMicRecord();
+        micRecording = false;
+        micRecBtnEl.textContent = 'マイク録音(WAV)';
+        if (res.ok && res.wav) {
+          pendingAttachments.push({ kind: 'audio', name: 'mic-' + Date.now() + '.wav', durationSec: res.durationSec, sampleRate: res.sampleRate, mel: res.mel, wav: res.wav });
+          renderAttachments();
+          liveStatusEl.textContent = '録音WAVを添付しました (' + res.durationSec + 's, ' + res.sampleRate + 'Hz)';
+        } else {
+          liveStatusEl.textContent = '録音データなし';
+        }
+      }
+    });
+
+    const attachCamFrame = (autoSend) => {
+      const fr = liveMedia.captureFrame(camVideoEl, { maxSize: 384 });
+      if (!fr.ok) { liveStatusEl.textContent = 'カメラ映像を取得できません: ' + fr.why; return; }
+      pendingAttachments.push({ kind: 'image', name: 'cam-' + Date.now() + '.jpg', image: fr.imageData, dataUrl: fr.dataUrl });
+      renderAttachments();
+      liveStatusEl.textContent = 'カメラ映像を添付しました (' + fr.width + 'x' + fr.height + ')';
+      if (autoSend && !runEl.disabled) runEl.click();
+    };
+    camBtnEl.addEventListener('click', async () => {
+      if (liveMedia.isCameraActive()) {
+        liveMedia.stopCamera(); camPanelEl.style.display = 'none'; liveVisionOn = false;
+        document.getElementById('camLiveBtn').textContent = 'リアルタイム読取';
+        return;
+      }
+      const r = await liveMedia.startCamera(camVideoEl);
+      if (!r.ok) { liveStatusEl.textContent = 'カメラ起動失敗: ' + r.why; return; }
+      camPanelEl.style.display = 'block';
+      liveStatusEl.textContent = 'カメラ起動中 (' + r.facingMode + ')';
+    });
+    document.getElementById('camSnapBtn').addEventListener('click', () => attachCamFrame(false));
+    document.getElementById('camSendBtn').addEventListener('click', () => attachCamFrame(true));
+    document.getElementById('camSwitchBtn').addEventListener('click', async () => {
+      const r = await liveMedia.switchCamera(camVideoEl);
+      if (r.ok) liveStatusEl.textContent = 'カメラ切替: ' + r.facingMode;
+    });
+    document.getElementById('camLiveBtn').addEventListener('click', () => {
+      const btn = document.getElementById('camLiveBtn');
+      if (liveVisionOn) {
+        liveMedia.stopLiveVision(); liveVisionOn = false; btn.textContent = 'リアルタイム読取'; liveStatusEl.textContent = 'リアルタイム読取を停止しました';
+      } else {
+        liveVisionOn = true; btn.textContent = 'リアルタイム停止';
+        liveMedia.startLiveVision(camVideoEl, {
+          intervalMs: 3000, maxSize: 384,
+          onFrame: (fr) => {
+            if (runEl.disabled) return;
+            pendingAttachments.push({ kind: 'image', name: 'live-' + Date.now() + '.jpg', image: fr.imageData, dataUrl: fr.dataUrl });
+            renderAttachments();
+            liveStatusEl.textContent = 'リアルタイム映像更新 (' + fr.width + 'x' + fr.height + ')';
+          }
+        });
+      }
+    });
+    document.getElementById('camCloseBtn').addEventListener('click', () => {
+      liveMedia.stopCamera(); camPanelEl.style.display = 'none'; liveVisionOn = false;
+      document.getElementById('camLiveBtn').textContent = 'リアルタイム読取';
+      liveStatusEl.textContent = '';
+    });
+    window.addEventListener('beforeunload', () => liveMedia.dispose());
+
+    stopEl.addEventListener('click', () => { if (reqAbort) reqAbort.abort(); engine.abort(); });
+    resetChatEl.addEventListener('click', () => {
+      messages = []; chatLogEl.textContent = ''; engine.reset();
+      if (window.NanoSession) { if (NanoSession.getMode() === 'off') NanoSession.clear('chat'); else saveSessionNow(); }
+      metricsEl.textContent = '履歴を消去しました';
+    });
+    promptEl.addEventListener('input', saveSessionNow);
+    for (const el of [maxEl, tempEl, topkEl, toppEl, reppEl, seedEl]) el.addEventListener('change', saveSessionNow);
+    promptEl.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !runEl.disabled) { e.preventDefault(); runEl.click(); }
+    });
+
+    /* 前回セッション自動復元（セッション保持が ON / タブ内のみの場合） */
+    (async function restoreSavedSession() {
+      if (!window.NanoSession || NanoSession.getMode() === 'off') return;
+      const saved = NanoSession.load('chat');
+      if (!saved || typeof saved !== 'object') return;
+      if (typeof saved.prompt === 'string') promptEl.value = saved.prompt;
+      if (saved.params) {
+        if (saved.params.max !== undefined) maxEl.value = saved.params.max;
+        if (saved.params.temp !== undefined) tempEl.value = saved.params.temp;
+        if (saved.params.topk !== undefined) topkEl.value = saved.params.topk;
+        if (saved.params.topp !== undefined) toppEl.value = saved.params.topp;
+        if (saved.params.repp !== undefined) reppEl.value = saved.params.repp;
+        if (saved.params.seed !== undefined) seedEl.value = saved.params.seed;
+      }
+      if (Array.isArray(saved.messages) && saved.messages.length) {
+        messages = saved.messages.filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string');
+        chatLogEl.textContent = '';
+        for (const m of messages) appendMsg(m.role, m.content);
+        resetChatEl.disabled = false;
+        metricsEl.textContent = '前回セッション (' + messages.length + '件) を復元しました';
+      }
+      if (saved.modelUrl && typeof saved.modelUrl === 'string') {
+        statusEl.textContent = '前回モデルをキャッシュから復元中: ' + saved.modelUrl;
+        const f = await NanoJSLLM.fetchModel(saved.modelUrl);
+        if (f.ok) await loadBuffer(f.buffer, saved.modelUrl, f.cached, { keepMessages: true, sourceUrl: saved.modelUrl, restored: true });
+      }
+    })();
+  </script>
+  <template data-nj-wm="1">NJWM1|b32:PMRGC5LUNBXXE4ZCHJNSE23LHEZDQN3MN4RCYISQNBXWK3TJPBPUCUCUEJOSYITCOVUWYZC7NFSCEORCMRQTEM3GHEZGGOJUHBTDEMLFGZQTEN3FGU4WCZLBMQ2GKYRRMI4SELBCMNXW45DFNZ2F643IMEZDKNRCHIRGCYJXMM3TOZRTGVSDENRWGNTGCNBQHAZTAYLEGM2DQMBUME3GGNLGG5RTEZJVGZSDAMZVMUZDOM3FGVSTEZBRGRRGGYJVGY4WEMBRHARCYITGNFWGKIR2EJUW4ZDFPAXGQ5DNNQRCYITGN5ZG2YLUEI5CE3TBNZXWU43MNRWS24DSN53GK3TBNZRWKLLWGERCYITQOVRGY2LDL5VWK6JCHIRGKNDFMMZDGODEMFRWIMDEHA4DMZBVMM4GIYRRMYZDCOLGMQZDIMRTGEYTSZRUGRSDKZBVMM2TSM3DGFRTKNJSHE4GIOJYGVRDQN3CMIRCYITTNFTW4YLUOVZGKIR2EI2TMNBUG4YTINJQGRSTCYLBG5TDENTBG4YTKMDFMJRDIZTGG5SWKYJTGI2TGYJUMJRGCMDFMM3GEOBQMU3DMZRUHA3TIOJZMEZDCNJUMM3DCNJSGQ3TEMBWHFTDEYZZGRTGCMDEGMZWEODBHFRGKOBWMNTDCYJTMU3WEYZYG42DOMZSGU4DQNRZGUYWGNBYGU3WMNTEMI3DANZCPU|ENDNJWM1</template>
+  <!-- NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJkYTIzZjkyYzk0OGYyMWU2YTI3ZTU5YWVhZDRlYjFiOSIsImNvbnRlbnRfc2hhMjU2IjoiYWE3Yzc3ZjM1ZDI2NjNmYTQwODMwYWQzNDgwNGE2YzVmN2MyZTU2ZDAzNWUyNzNlNWUyZDE0YmNhNTY5YjAxOCIsImZpbGUiOiJpbmRleC5odG1sIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiZTRlYzIzOGRhY2QwZDg4NmQ1YzhkYjFmMjE5ZmQyNDIzMTE5ZjQ0ZDVkNWM1OTNjMWM1NTI5OGQ5ODViODdiYiIsInNpZ25hdHVyZSI6IjU2NDQ3MTQ1MDRlMWFhN2YyNmE3MTUwZWJiNGZmN2VlYTMyNTNhNGJiYTBlYzZiODBlNjZmNDg3NDk5YTIxNTRjNjE1MjQ3MjA2OWYyYzk0ZmEwZDMzYjhhOWJlODZjZjFhM2U3YmM4NzQ3MzI1ODg2OTUxYzQ4NTdmNmRiNjA3In0|ENDNJWM1 -->
+</body>
+</html>
