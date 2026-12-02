@@ -1,5 +1,4 @@
-[<p align="center"><img src="https://github.com/kk9287lo/NanoJSLLM/raw/main/NanoJSLLM/assets/logo.png" alt="NanoJSLLM" width="440"></p>](https://github.com/kk9287lo/NanoJSLLM/raw/main/NanoJSLLM/assets/logo.png)
-
+<img width="2048" height="2048" alt="logo" src="https://github.com/user-attachments/assets/c2ea9dde-924c-4ddd-82b6-99f1ff21d991" />
 # NanoJSLLM
 
 Languages: English | [日本語](docs/README.ja.md) | [简体中文](docs/README.zh-CN.md) | [繁體中文](docs/README.zh-TW.md) | [한국어](docs/README.ko.md) | [Español](docs/README.es.md) | [Français](docs/README.fr.md) | [Deutsch](docs/README.de.md) | [Italiano](docs/README.it.md) | [Português](docs/README.pt.md) | [Русский](docs/README.ru.md) | [العربية](docs/README.ar.md) | [हिन्दी](docs/README.hi.md) | [Bahasa Indonesia](docs/README.id.md) | [Tiếng Việt](docs/README.vi.md) | [ไทย](docs/README.th.md) | [Türkçe](docs/README.tr.md) | [Nederlands](docs/README.nl.md) | [Polski](docs/README.pl.md) | [Українська](docs/README.uk.md) | [Svenska](docs/README.sv.md) | [Dansk](docs/README.da.md) | [Suomi](docs/README.fi.md) | [Norsk](docs/README.nb.md) | [Čeština](docs/README.cs.md) | [Ελληνικά](docs/README.el.md) | [עברית](docs/README.he.md) | [فارسی](docs/README.fa.md) | [Română](docs/README.ro.md) | [Magyar](docs/README.hu.md)
