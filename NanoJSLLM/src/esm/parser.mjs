@@ -1,6 +1,0 @@
-// NanoJSLLM Modular Subpath: parser
-import NanoJSLLM from '../../index.mjs';
-export const { LIM, probe, probeSync, detectViewport, limits, edgeProfile, sniff, parse, parseStream, parseSharded, parseLlama2C, parseLlama2CTokenizer, createOPFSStore, describe, metaOf, tokOf } = NanoJSLLM;
-export default { LIM, probe, probeSync, detectViewport, limits, edgeProfile, sniff, parse, parseStream, parseSharded, parseLlama2C, parseLlama2CTokenizer, createOPFSStore, describe, metaOf, tokOf };
-
-/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJmYWQ4MjdjNzliMTA2OWM4MjgzYWZiNjcxYmRhNDVlZSIsImNvbnRlbnRfc2hhMjU2IjoiNWQ3ZWYwMmNhODVhYmI4YjY5NDBjNTg5ZmY5MDNiYmVhODJlY2E0ZTA5YWFmZTUyZWUxMjAyYjY4ZGVjNjhmZiIsImZpbGUiOiJzcmMvZXNtL3BhcnNlci5tanMiLCJmb3JtYXQiOiJuYW5vanNsbG0tcHJvdmVuYW5jZS12MSIsInB1YmxpY19rZXkiOiJkZDgwMzE2NGI0ZWZiYTRmYThjNzdiNTQ3MWZhOTQ1ZWExYjRkMWY3ZTM0ZDdiOWM5YWEzMWJiMmRiZjA5YmZlIiwic2lnbmF0dXJlIjoiZmJkYTVkYjhhOTJjNmU2NjBjMTYyNTlkNzAxOWQ3ZGUxYzUzYzRkMTE1OGVlNDQzNzAwMWM4YTRkYTg1NTMyZjgyOTk4YzgwNmEzMDJiNmZiM2RmYzIyYWQxZjdjYzc2ZjY0MmZmYmFlMzhlNjFhZmEwZWUwMDBlYjVhNWQyMGEifQ */
