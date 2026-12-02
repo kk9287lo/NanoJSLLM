@@ -186,7 +186,7 @@
     const file = ramBudget;
     const head = Math.min(64 * MB, Math.max(4 * MB, Math.floor(file / 16)));
     const tensors = Math.max(4096, Math.min(65536, Math.floor(file / (16 * 1024))));
-    const elems = Math.min(0x7fffffff, Math.max(1 << 28, Math.floor(file / 2)));
+    const elems = Math.min(0x7fffffff, Math.max(1 << 28, Math.floor(file * 4)));
     const ctx = file >= 1024 * MB ? 8192 : file >= 256 * MB ? 4096 : 2048;
     const recommendedMaxModelBytes = vramBudget ? Math.min(file, vramBudget) : file;
     return {
@@ -576,7 +576,11 @@
       else if (src && src.buffer instanceof ArrayBuffer && typeof src.byteLength === 'number') u8 = new Uint8Array(src.buffer, src.byteOffset, src.byteLength);
       if (!u8) return bad('input');
       const L = limits();
-      if (opts && typeof opts.maxBytes === 'number') L.file = opts.maxBytes;
+      if (opts && typeof opts.maxBytes === 'number') {
+        L.file = opts.maxBytes;
+        L.elems = Math.max(L.elems, Math.min(0x7fffffff, Math.floor(opts.maxBytes * 4)));
+        L.head = Math.max(L.head, 64 * 1024 * 1024);
+      }
       if (u8.length > L.file) return bad('file');
       const k = sniff(u8);
       if (k === 'code') return bad('code', 0);   /* コードが 入りうる 形は 開かない */
@@ -819,7 +823,11 @@
       const source = _wrapStreamSource(src);
       if (!source || !(source.byteLength >= 10)) return bad('input');
       const L = limits();
-      if (opts && typeof opts.maxBytes === 'number') L.file = opts.maxBytes;
+      if (opts && typeof opts.maxBytes === 'number') {
+        L.file = opts.maxBytes;
+        L.elems = Math.max(L.elems, Math.min(0x7fffffff, Math.floor(opts.maxBytes * 4)));
+        L.head = Math.max(L.head, 64 * 1024 * 1024);
+      }
       const total = source.byteLength;
       const probeHead = await source.readSlice(0, Math.min(total, 64));
       const k = sniff(probeHead);
@@ -8383,7 +8391,7 @@
   if (typeof module !== 'undefined' && module.exports) module.exports = CN;
 })(typeof self !== 'undefined' ? self : typeof window !== 'undefined' ? window : typeof globalThis !== 'undefined' ? globalThis : this);
 
-/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJmYWQ4MjdjNzliMTA2OWM4MjgzYWZiNjcxYmRhNDVlZSIsImNvbnRlbnRfc2hhMjU2IjoiY2ZiYzc2ZmVhMjY1OTdlOGYzZmRkZmE0NTA1YzI2MmRlNDE4YzM0Mjc5MzNiZGViYjJhYjk1NTcwYWVlODI3NiIsImZpbGUiOiJuYW5vanNsbG0uanMiLCJmb3JtYXQiOiJuYW5vanNsbG0tcHJvdmVuYW5jZS12MSIsInB1YmxpY19rZXkiOiJkZDgwMzE2NGI0ZWZiYTRmYThjNzdiNTQ3MWZhOTQ1ZWExYjRkMWY3ZTM0ZDdiOWM5YWEzMWJiMmRiZjA5YmZlIiwic2lnbmF0dXJlIjoiZTRkNTM2NmExOGFiMzk5MTM3NTI4ZDg2OGIzOTVmODcyYjEwMzI3YzcyOWJmMzk3NGQzMWZiODEwYzRkMjYyMDlmZjAyMGMyMWZjZTAwZGE5ZjA5NzhjOWY0ODMzYzc3NGZjZjQ4NWZkYzllNzJkODdmZGU2NzZjYzZmYTU0MGYifQ */
+/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiI3ZmMwNDUxNGZjMTNhMmM5NGM0N2U0ZjUzMDBkNTM3MCIsImNvbnRlbnRfc2hhMjU2IjoiMzlkYTdiOTZiN2FkOGRjYzVkYmI2NmEwNDJkOTg3ZjQ0YTE2ZmRlNzZkODBjMzliYTc1NDk3Zjg1YzI3ZGI2NiIsImZpbGUiOiJuYW5vanNsbG0uanMiLCJmb3JtYXQiOiJuYW5vanNsbG0tcHJvdmVuYW5jZS12MSIsInB1YmxpY19rZXkiOiJkM2ZjOGZlZThiM2Q0MTM2Yzg3Y2ZiZjM3OTczOTUwMmMxNDAyZjVjMDAxZGJlZWUxMGUyNjk1NTg0YzI3ZjM5Iiwic2lnbmF0dXJlIjoiODBjMTA1YTczZGJkZmVmOTBlZWVhYjc3OWUwMDkzM2E0YzM0NmE1NGM4ZTUxMjEzMDcxMWM0ZjdjMjc1NDAwYjJhZTE4MTNlMTA5ODJiODQ3ZDM0MjE5NDBkMTNlMTY3ZWU0NTMzNDcwOTkyZWEyZjljNWU5ODkzMzRmZGI4MDYifQ */
 
 </script>
 <script>
