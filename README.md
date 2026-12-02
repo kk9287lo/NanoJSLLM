@@ -1,3 +1,4 @@
+<img width="512" height="512" alt="logo" src="https://github.com/user-attachments/assets/8761fea5-b4b1-4d55-9bb1-cd4b44df1d27" />
 <p align="center"><img src="https://github.com/kk9287lo/NanoJSLLM/raw/main/NanoJSLLM/assets/logo.png" alt="NanoJSLLM" width="440"></p>
 
 # NanoJSLLM
