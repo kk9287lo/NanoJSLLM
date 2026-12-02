@@ -1523,7 +1523,12 @@
         if (finalTxt && typeof vopt.onFinal === 'function') vopt.onFinal(finalTxt.trim());
       };
       r.onerror = (ev) => {
-        if (typeof vopt.onError === 'function') vopt.onError(ev && ev.error ? ev.error : 'speech_error');
+        const code = ev && ev.error ? ev.error : 'speech_error';
+        if (code === 'not-allowed' || code === 'service-not-allowed' || code === 'audio-capture' || code === 'aborted') {
+          voiceRestart = false;
+          voiceActive = false;
+        }
+        if (typeof vopt.onError === 'function') vopt.onError(code);
       };
       r.onend = () => {
         if (voiceActive && voiceRestart) {
@@ -1549,22 +1554,39 @@
       if (!AC) return { ok: false, why: 'no_audio_context' };
       await stopMicRecord();
       micChunks = [];
-      micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-      micCtx = new AC();
-      micRate = micCtx.sampleRate || 16000;
-      const src = micCtx.createMediaStreamSource(micStream);
-      micNode = micCtx.createScriptProcessor(2048, 1, 1);
-      const vadTh = mopt.vadThreshold !== undefined ? mopt.vadThreshold : 0.015;
-      micNode.onaudioprocess = (ev) => {
-        const ch = ev.inputBuffer.getChannelData(0);
-        const copy = Float32Array.from(ch);
-        micChunks.push(copy);
-        if (typeof mopt.onVad === 'function') mopt.onVad(detectVoiceActivity(copy, vadTh));
-        if (typeof mopt.onChunk === 'function') mopt.onChunk(copy);
-      };
-      src.connect(micNode);
-      micNode.connect(micCtx.destination);
-      return { ok: true, sampleRate: micRate };
+      try {
+        micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      } catch (e) {
+        return { ok: false, why: (e && e.name) ? e.name : 'mic_permission_denied' };
+      }
+      try {
+        micCtx = new AC();
+        if (micCtx.state === 'suspended' && typeof micCtx.resume === 'function') await micCtx.resume();
+        micRate = micCtx.sampleRate || 16000;
+        const src = micCtx.createMediaStreamSource(micStream);
+        micNode = micCtx.createScriptProcessor(2048, 1, 1);
+        const vadTh = mopt.vadThreshold !== undefined ? mopt.vadThreshold : 0.015;
+        micNode.onaudioprocess = (ev) => {
+          const ch = ev.inputBuffer.getChannelData(0);
+          const copy = Float32Array.from(ch);
+          micChunks.push(copy);
+          if (typeof mopt.onVad === 'function') mopt.onVad(detectVoiceActivity(copy, vadTh));
+          if (typeof mopt.onChunk === 'function') mopt.onChunk(copy);
+        };
+        src.connect(micNode);
+        if (typeof micCtx.createGain === 'function') {
+          const silent = micCtx.createGain();
+          silent.gain.value = 0;
+          micNode.connect(silent);
+          silent.connect(micCtx.destination);
+        } else {
+          micNode.connect(micCtx.destination);
+        }
+        return { ok: true, sampleRate: micRate };
+      } catch (e) {
+        await stopMicRecord();
+        return { ok: false, why: (e && e.name) ? e.name : 'audio_init_failed' };
+      }
     };
     const stopMicRecord = async () => {
       if (micNode) { try { micNode.disconnect(); } catch (_) {} micNode = null; }
@@ -1601,7 +1623,10 @@
       camFacing = copt.facingMode || camFacing || 'environment';
       const constraints = { video: { facingMode: { ideal: camFacing }, width: { ideal: copt.width || 640 }, height: { ideal: copt.height || 480 } }, audio: false };
       try { camStream = await navigator.mediaDevices.getUserMedia(constraints); }
-      catch (_) { camStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false }); }
+      catch (_) {
+        try { camStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false }); }
+        catch (e2) { return { ok: false, why: (e2 && e2.name) ? e2.name : 'camera_permission_denied' }; }
+      }
       if (videoEl) { videoEl.srcObject = camStream; videoEl.muted = true; videoEl.playsInline = true; try { await videoEl.play(); } catch (_) {} }
       return { ok: true, facingMode: camFacing };
     };
@@ -1993,4 +2018,4 @@
   if (typeof module !== 'undefined' && module.exports) module.exports = CN;
 })(typeof self !== 'undefined' ? self : typeof window !== 'undefined' ? window : typeof globalThis !== 'undefined' ? globalThis : this);
 
-/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJkYTIzZjkyYzk0OGYyMWU2YTI3ZTU5YWVhZDRlYjFiOSIsImNvbnRlbnRfc2hhMjU2IjoiZTZkNDM0YTYzMTc2ZjU0YTkyMDUxMmZlYzc3MGY5ZTNiY2ZjZWJhYTk4YzI3MjQyMTQzOTQwMTRhZWFlYTljYyIsImZpbGUiOiJzcmMvbWVzaC5qcyIsImZvcm1hdCI6Im5hbm9qc2xsbS1wcm92ZW5hbmNlLXYxIiwicHVibGljX2tleSI6ImU0ZWMyMzhkYWNkMGQ4ODZkNWM4ZGIxZjIxOWZkMjQyMzExOWY0NGQ1ZDVjNTkzYzFjNTUyOThkOTg1Yjg3YmIiLCJzaWduYXR1cmUiOiJmZGRlOTk3MjYxYmZjYzViYzUzYTg4ODY5YzA3NjBkNGQzMjMxNmQ4MzJiYTA1ZGQ1MGJhZTBmYmRlMGVhMDc1MjA0OTA1MWE5MmRiZDIwOWU0MGNmNDQwNTkxMWFhZTgzNDljNzBiOTg0MWJmZGU2ZjY2NGZmYjExMDJiNTgwZSJ9 */
+/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJmYWQ4MjdjNzliMTA2OWM4MjgzYWZiNjcxYmRhNDVlZSIsImNvbnRlbnRfc2hhMjU2IjoiMDZhOWJjMWVjNzA4NDIzYTc5ODcyZDZhMTMzNTMwMzIzZjgyZjYxMGEwMzg0NTNjNDdkZTIzNjY0MWJmZWIwOCIsImZpbGUiOiJzcmMvbWVzaC5qcyIsImZvcm1hdCI6Im5hbm9qc2xsbS1wcm92ZW5hbmNlLXYxIiwicHVibGljX2tleSI6ImRkODAzMTY0YjRlZmJhNGZhOGM3N2I1NDcxZmE5NDVlYTFiNGQxZjdlMzRkN2I5YzlhYTMxYmIyZGJmMDliZmUiLCJzaWduYXR1cmUiOiJlOGNmNTI2ODNlYjQ4NjNiNzkxMGRjNjlhMWU2MmJlOTI5NjUxY2QwMGQ4OTY4OWExZWQwMDE1NjhiYzkyMzE5Njc0MGJlZTc0MzA2N2JjODA2NmExMmFiMTA2YWY5NTBhNjE2ZDEzZjhjOGVkOTkwOWE0ZGZlNDcxZWMwZGYwOSJ9 */

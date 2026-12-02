@@ -127,8 +127,8 @@ npm run verify:watermark
 Усі 27 вихідних/HTML-файлів (47 шари) та 3 вбудовані моделі (9 шарів) містять пасивні ASCII-водяні знаки атрибуції, підписані Ed25519 (`PROVENANCE.json`).
 
 - Автори: `kk9287lo` (a.k.a. `Phoenix_APT`)
-- Build ID: `da23f92c948f21e6a27e59aead4eb1b9`
-- Ed25519 Public Key: `e4ec238dacd0d886d5c8db1f219fd2423119f44d5d5c593c1c55298d985b87bb`
+- Build ID: `fad827c79b1069c8283afb671bda45ee`
+- Ed25519 Public Key: `dd803164b4efba4fa8c77b5471fa945ea1b4d1f7e34d7b9c9aa31bb2dbf09bfe`
 
 ## Автори
 

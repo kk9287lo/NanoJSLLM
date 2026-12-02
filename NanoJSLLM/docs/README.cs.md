@@ -127,8 +127,8 @@ npm run verify:watermark
 Všech 27 zdrojových/HTML souborů (47 vrstev) a 3 přiložené modely (9 vrstev) nesou pasivní, ASCII-bezpečné, Ed25519 podepsané vícevrstvé vodoznaky (`PROVENANCE.json`).
 
 - Autoři: `kk9287lo` (a.k.a. `Phoenix_APT`)
-- Build ID: `da23f92c948f21e6a27e59aead4eb1b9`
-- Ed25519 Public Key: `e4ec238dacd0d886d5c8db1f219fd2423119f44d5d5c593c1c55298d985b87bb`
+- Build ID: `fad827c79b1069c8283afb671bda45ee`
+- Ed25519 Public Key: `dd803164b4efba4fa8c77b5471fa945ea1b4d1f7e34d7b9c9aa31bb2dbf09bfe`
 
 ## Autoři
 

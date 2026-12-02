@@ -4,11 +4,11 @@
     "kk9287lo",
     "Phoenix_APT"
   ],
-  "build_id": "da23f92c948f21e6a27e59aead4eb1b9",
-  "public_key": "e4ec238dacd0d886d5c8db1f219fd2423119f44d5d5c593c1c55298d985b87bb",
+  "build_id": "fad827c79b1069c8283afb671bda45ee",
+  "public_key": "dd803164b4efba4fa8c77b5471fa945ea1b4d1f7e34d7b9c9aa31bb2dbf09bfe",
   "files": {
     "nanojsllm.js": {
-      "content_sha256": "1bd670b401b20c6d31f6966ed45d1e71ef9c92fe414bb797eacaed6b6f9038c9",
+      "content_sha256": "cfbc76fea26597e8f3fddfa4505c262de418c3427933bdebb2ab95570aee8276",
       "layers": 1
     },
     "i18n.js": {
@@ -80,7 +80,7 @@
       "layers": 1
     },
     "src/mesh.js": {
-      "content_sha256": "e6d434a63176f54a920512fec770f9e3bcfcebaa98c2724214394014aeaea9cc",
+      "content_sha256": "06a9bc1ec708423a79872d6a133530323f82f610a038453c47de236641bfeb08",
       "layers": 1
     },
     "src/esm/parser.mjs": {

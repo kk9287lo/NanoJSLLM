@@ -127,8 +127,8 @@ npm run verify:watermark
 כל 27 קבצי המקור/HTML (47 שכבות) ו-3 המודלים המצורפים (9 שכבות) נושאים סימני מים פסיביים רב-שכבתיים ב-ASCII החתומים ב-Ed25519 (`PROVENANCE.json`).
 
 - יוצרים: `kk9287lo` (a.k.a. `Phoenix_APT`)
-- Build ID: `da23f92c948f21e6a27e59aead4eb1b9`
-- Ed25519 Public Key: `e4ec238dacd0d886d5c8db1f219fd2423119f44d5d5c593c1c55298d985b87bb`
+- Build ID: `fad827c79b1069c8283afb671bda45ee`
+- Ed25519 Public Key: `dd803164b4efba4fa8c77b5471fa945ea1b4d1f7e34d7b9c9aa31bb2dbf09bfe`
 
 ## יוצרים
 
