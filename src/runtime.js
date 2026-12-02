@@ -159,7 +159,7 @@
     const file = ramBudget;
     const head = Math.min(64 * MB, Math.max(4 * MB, Math.floor(file / 16)));
     const tensors = Math.max(4096, Math.min(65536, Math.floor(file / (16 * 1024))));
-    const elems = Math.min(0x7fffffff, Math.max(1 << 28, Math.floor(file / 2)));
+    const elems = Math.min(0x7fffffff, Math.max(1 << 28, Math.floor(file * 4)));
     const ctx = file >= 1024 * MB ? 8192 : file >= 256 * MB ? 4096 : 2048;
     const recommendedMaxModelBytes = vramBudget ? Math.min(file, vramBudget) : file;
     return {
@@ -242,4 +242,4 @@
   };
   /* 型: b=1 個の バイト数・blk/bb=量子化の 塊(個数/バイト数)・run=この 読み手で 数に 戻せる */
 
-/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJmYWQ4MjdjNzliMTA2OWM4MjgzYWZiNjcxYmRhNDVlZSIsImNvbnRlbnRfc2hhMjU2IjoiYzg3NWRhMzFmZWU3OTcxYmYyNTAzMzdjYmY5NzEyOGU5ZDA1MjhkZWZjNzRkODBjMTlmMDZkYWQzMzAyZDQwZSIsImZpbGUiOiJzcmMvcnVudGltZS5qcyIsImZvcm1hdCI6Im5hbm9qc2xsbS1wcm92ZW5hbmNlLXYxIiwicHVibGljX2tleSI6ImRkODAzMTY0YjRlZmJhNGZhOGM3N2I1NDcxZmE5NDVlYTFiNGQxZjdlMzRkN2I5YzlhYTMxYmIyZGJmMDliZmUiLCJzaWduYXR1cmUiOiI5ODE2N2I1ZTgxZjYxNDM2NTljN2M2NTllNGZhYjczZTAzMzAzZTIxOGFmNjliZWQ5MGIyYmZlYjkyZjZmYTAzMDkxYzliMjY3Yzg4Mjc0NjMwNzFhNGQ2ZjFhN2NlZTIyZjVmYmUxOGRiMzc2YjBlZDM3ZTJlMDliYWQxYzYwYSJ9 */
+/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiIzZWMzNzI5NTU4MDY2N2U4Nzk3ZGMxNWM0ODdkYjVjNiIsImNvbnRlbnRfc2hhMjU2IjoiZjczZjAxMTdjODA4ZDk4Yzg4Zjc3OGQzYTMxNGFjZDg1OTNkNzc1ZjliYTFiOTJlNDc4ZWE1YmQ1YTE4MTYyMyIsImZpbGUiOiJzcmMvcnVudGltZS5qcyIsImZvcm1hdCI6Im5hbm9qc2xsbS1wcm92ZW5hbmNlLXYxIiwicHVibGljX2tleSI6IjVhNjhiNDU5NTU0ZTM1ZTdkYjE4OTVjNjg0OTMxNjUxOTk0ZjFlY2ZjYzZiNjM5MWY4YjgxM2Q5OGJlYmQwY2EiLCJzaWduYXR1cmUiOiJkYmZhNjNlMGM0MmUwYjQzNzQ4YmJhZDg1NjAzM2U3NjUzMjIzNGMzMGY5NmM2YTM2ZjgyMzMzNmExOGVhN2M1M2M5YmEyM2Y2NzYwNTQwZjVhN2YxMjUxNjJhNjA4MzgxNjAzZjhmMDYyMDQyZTNmOWY3OTFlNTczOWFkMjEwMyJ9 */

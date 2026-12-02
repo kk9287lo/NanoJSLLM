@@ -1274,44 +1274,55 @@
         const f = await m.readTensorF32(t.name);
         return f ? Float32Array.from(f) : false;
       };
+      const isBrowser = typeof window !== 'undefined' && typeof document !== 'undefined';
+      const yieldFrame = () => new Promise((r) => setTimeout(r, 0));
+      const totalFileBytes = (m.source && m.source.byteLength) || 0;
+      const lazyLayers = (opts && opts.lazyLayers !== undefined) ? !!opts.lazyLayers : (isBrowser && totalFileBytes > 1536 * 1024 * 1024);
       const E = await readW('token_embd'), nf = await readN('output_norm');
       if (!E || !nf) return bad('weights');
       const O = tens(m, 'output.weight') ? await readW('output') : E;
       if (!O) return bad('weights:output');
-      const blk = [];
-      let FF = 0;
-      const onProg = opts && typeof opts.onProgress === 'function' ? opts.onProgress : null;
-      for (let i = 0; i < L; i++) {
+      const loadOneLayer = async (i) => {
         const p = 'blk.' + i + '.';
         const swa = !!(cfg.swaPattern && cfg.swaPattern[i]);
         const lhd = (swa && cfg.keyLenSwa) ? cfg.keyLenSwa : hd;
         const lHkv = (cfg.kvHeadsArr && cfg.kvHeadsArr[i] > 0) ? cfg.kvHeadsArr[i] : H_kv;
         const lqDim = H * lhd, lkvDim = lHkv * lhd;
         const hasFfnNorm = !!tens(m, p + 'ffn_norm.weight');
-        const b = { n1: await readN(p + 'attn_norm'), n2: hasFfnNorm ? (await readN(p + 'ffn_norm')) : (await readN(p + 'post_attention_norm')), swa: swa, hd: lhd, H_kv: lHkv, qDim: lqDim, kvDim: lkvDim, win: swa ? (cfg.slidingWindow || 0) : 0 };
+        const [n1, n2, scIn, ssmIn, dnQkv] = await Promise.all([
+          readN(p + 'attn_norm'),
+          hasFfnNorm ? readN(p + 'ffn_norm') : readN(p + 'post_attention_norm'),
+          readW(p + 'shortconv.in_proj'),
+          readW(p + 'ssm_in'),
+          readW(p + 'attn_qkv')
+        ]);
+        const b = { n1: n1, n2: n2, swa: swa, hd: lhd, H_kv: lHkv, qDim: lqDim, kvDim: lkvDim, win: swa ? (cfg.slidingWindow || 0) : 0 };
         if (!b.n1 || !b.n2) return bad('weights:' + p);
-        const scIn = await readW(p + 'shortconv.in_proj');
-        const ssmIn = await readW(p + 'ssm_in');
-        const dnQkv = await readW(p + 'attn_qkv');
+        let layerFF = 0;
         if (scIn) {
-          const scConvT = tens(m, p + 'shortconv.conv.weight'), scConv = scConvT ? await readF1(scConvT.name, 0) : null, scOut = await readW(p + 'shortconv.out_proj');
+          const scConvT = tens(m, p + 'shortconv.conv.weight');
+          const [scConv, scOut] = await Promise.all([scConvT ? readF1(scConvT.name, 0) : null, readW(p + 'shortconv.out_proj')]);
           if (!scConv || !scOut) return bad('weights:' + p + 'shortconv');
           const K = Math.max(1, (scConv.length / D) | 0);
           b.shortconv = { inProj: scIn, conv: scConv, outProj: scOut, K: K, transposed: scConvT.shape.length === 2 && scConvT.shape[0] === K };
           b.kvDim = 0;
         } else if (ssmIn) {
-          const ssmOut = await readW(p + 'ssm_out'), ssmConvT = tens(m, p + 'ssm_conv1d.weight');
-          const ssmConv = ssmConvT ? await readF1(ssmConvT.name, 0) : null, ssmConvB = await readF1(p + 'ssm_conv1d.bias', 0);
-          const dtBias = await readF1(p + 'ssm_dt.bias', 0), ssmA = await readF1(p + 'ssm_a', 0), ssmD = await readF1(p + 'ssm_d', 0), ssmNorm = await readF1(p + 'ssm_norm.weight', 0);
+          const ssmConvT = tens(m, p + 'ssm_conv1d.weight');
+          const [ssmOut, ssmConv, ssmConvB, dtBias, ssmA, ssmD, ssmNorm] = await Promise.all([
+            readW(p + 'ssm_out'), ssmConvT ? readF1(ssmConvT.name, 0) : null, readF1(p + 'ssm_conv1d.bias', 0),
+            readF1(p + 'ssm_dt.bias', 0), readF1(p + 'ssm_a', 0), readF1(p + 'ssm_d', 0), readF1(p + 'ssm_norm.weight', 0)
+          ]);
           if (!ssmOut || !ssmConv || !ssmA) return bad('weights:' + p + 'mamba2');
           const dInner = cfg.ssmInnerSize || ssmOut.c, dState = cfg.ssmStateSize || 128, nHeads = ssmA.length, nGroups = cfg.ssmGroupCount || 1;
           const dConv = (ssmConvT.shape.length === 2 ? Math.min(ssmConvT.shape[0], ssmConvT.shape[1]) : cfg.ssmConvKernel) || 4;
           b.mamba2 = { inProj: ssmIn, conv: ssmConv, convBias: ssmConvB, dtBias: dtBias, ssmA: ssmA, ssmD: ssmD, norm: ssmNorm, outProj: ssmOut, dInner: dInner, dState: dState, dConv: dConv, nHeads: nHeads, nGroups: nGroups, headDim: (dInner / nHeads) | 0 };
           b.kvDim = 0;
         } else if (dnQkv && tens(m, p + 'ssm_a')) {
-          const ssmOut = await readW(p + 'ssm_out'), ssmConvT = tens(m, p + 'ssm_conv1d.weight');
-          const ssmConv = ssmConvT ? await readF1(ssmConvT.name, 0) : null, ssmA = await readF1(p + 'ssm_a', 0), dtBias = await readF1(p + 'ssm_dt.bias', 0);
-          const alphaW = await readW(p + 'ssm_alpha'), betaW = await readW(p + 'ssm_beta'), ssmNorm = await readF1(p + 'ssm_norm.weight', 0), gateW = await readW(p + 'attn_gate');
+          const ssmConvT = tens(m, p + 'ssm_conv1d.weight');
+          const [ssmOut, ssmConv, ssmA, dtBias, alphaW, betaW, ssmNorm, gateW] = await Promise.all([
+            readW(p + 'ssm_out'), ssmConvT ? readF1(ssmConvT.name, 0) : null, readF1(p + 'ssm_a', 0), readF1(p + 'ssm_dt.bias', 0),
+            readW(p + 'ssm_alpha'), readW(p + 'ssm_beta'), readF1(p + 'ssm_norm.weight', 0), readW(p + 'attn_gate')
+          ]);
           if (!ssmOut || !ssmA) return bad('weights:' + p + 'deltanet');
           const nHeads = ssmA.length, dOut = ssmOut.c, dv = (dOut / nHeads) | 0;
           const qkPerSide = (dnQkv.r - dOut) >> 1;
@@ -1321,14 +1332,18 @@
           b.deltanet = { qkv: dnQkv, conv: ssmConv, ssmA: ssmA, dtBias: dtBias, alpha: alphaW, beta: betaW, norm: ssmNorm, outProj: ssmOut, gate: gateW, nHeads: nHeads, nKHeads: nKHeads, dk: dk, dv: dv, dConv: dConv };
           b.kvDim = 0;
         } else {
-          b.q = await readW(p + 'attn_q'); b.k = await readW(p + 'attn_k'); b.v = await readW(p + 'attn_v'); b.o = await readW(p + 'attn_output');
+          const [bq, bk, bv, bo, gW, qb, kb, vb, ob, qn, kn] = await Promise.all([
+            readW(p + 'attn_q'), readW(p + 'attn_k'), readW(p + 'attn_v'), readW(p + 'attn_output'),
+            readW(p + 'attn_gate'), readBias(p + 'attn_q', lqDim), readBias(p + 'attn_k', lkvDim),
+            readBias(p + 'attn_v', lkvDim), readBias(p + 'attn_output', D),
+            readF1(p + 'attn_q_norm.weight', lhd), readF1(p + 'attn_k_norm.weight', lhd)
+          ]);
+          b.q = bq; b.k = bk; b.v = bv; b.o = bo;
           if (!b.q || !b.k || !b.o) return bad('weights:' + p);
           if (!b.v && !cfg.vNorm) return bad('weights:' + p + 'v');
-          const gW = await readW(p + 'attn_gate'); if (gW) b.attnGate = gW;
-          const qb = await readBias(p + 'attn_q', lqDim), kb = await readBias(p + 'attn_k', lkvDim), vb = await readBias(p + 'attn_v', lkvDim), ob = await readBias(p + 'attn_output', D);
+          if (gW) b.attnGate = gW;
           if (qb === false || kb === false || vb === false || ob === false) return bad('shape:' + p + 'bias');
           if (qb) b.qb = qb; if (kb) b.kb = kb; if (vb) b.vb = vb; if (ob) b.ob = ob;
-          const qn = await readF1(p + 'attn_q_norm.weight', lhd), kn = await readF1(p + 'attn_k_norm.weight', lhd);
           if (qn) b.qn = qn; if (kn) b.kn = kn;
           const qDouble = b.q.r === lqDim * 2 && b.q.c === D;
           if (qDouble) b.qGateInterleaved = true;
@@ -1338,23 +1353,82 @@
         if (router && router.c === D) {
           const nExp = cfg.expertCount || router.r, topK = Math.max(1, Math.min(nExp, cfg.expertUsed || 2)), experts = [];
           for (let e = 0; e < nExp; e++) {
-            const eg = await readW(p + 'ffn_gate.' + e), eu = await readW(p + 'ffn_up.' + e), ed = await readW(p + 'ffn_down.' + e);
+            const [eg, eu, ed] = await Promise.all([readW(p + 'ffn_gate.' + e), readW(p + 'ffn_up.' + e), readW(p + 'ffn_down.' + e)]);
             if (!eg || !eu || !ed) return bad('weights:' + p + 'expert.' + e);
-            FF = Math.max(FF, eg.r); experts.push({ g: eg, u: eu, d: ed });
+            layerFF = Math.max(layerFF, eg.r); experts.push({ g: eg, u: eu, d: ed });
           }
-          const shg = await readW(p + 'ffn_gate_shexp'), shu = await readW(p + 'ffn_up_shexp'), shd = await readW(p + 'ffn_down_shexp');
+          const [shg, shu, shd] = await Promise.all([readW(p + 'ffn_gate_shexp'), readW(p + 'ffn_up_shexp'), readW(p + 'ffn_down_shexp')]);
           b.moe = { router: router, nExp: nExp, topK: topK, experts: experts, shared: (shg && shu && shd) ? { g: shg, u: shu, d: shd } : null };
-          if (shg) FF = Math.max(FF, shg.r);
+          if (shg) layerFF = Math.max(layerFF, shg.r);
         } else {
-          b.g = await readW(p + 'ffn_gate'); b.u = await readW(p + 'ffn_up'); b.d = await readW(p + 'ffn_down');
+          const [bg, bu, bd] = await Promise.all([readW(p + 'ffn_gate'), readW(p + 'ffn_up'), readW(p + 'ffn_down')]);
+          b.g = bg; b.u = bu; b.d = bd;
           if (!b.g || !b.u || !b.d) return bad('weights:' + p + 'ffn');
-          FF = Math.max(FF, b.g.r);
+          layerFF = Math.max(layerFF, b.g.r);
           if (b.g.c !== D || b.u.r !== b.g.r || b.u.c !== D || b.d.r !== D || b.d.c !== b.g.r) return bad('shape:' + p + 'ffn');
         }
-        const pan = hasFfnNorm ? (await readF1(p + 'post_attention_norm.weight', D)) : null, pfn = await readF1(p + 'post_ffw_norm.weight', D), lsc = await readF1(p + 'layer_output_scale.weight', 1);
+        const [pan, pfn, lsc] = await Promise.all([
+          hasFfnNorm ? readF1(p + 'post_attention_norm.weight', D) : null,
+          readF1(p + 'post_ffw_norm.weight', D),
+          readF1(p + 'layer_output_scale.weight', 1)
+        ]);
         if (pan) b.pan = pan; if (pfn) b.pfn = pfn; if (lsc) b.lsc = lsc[0];
+        b._ff = layerFF;
+        return b;
+      };
+      const blk = [];
+      let FF = 0;
+      const onProg = opts && typeof opts.onProgress === 'function' ? opts.onProgress : null;
+      if (lazyLayers) {
+        /* 2GB超ブラウザ省メモリモード: 各層の重みは推論時に File.slice() で1層ずつ先読み・解放 */
+        for (let i = 0; i < L; i++) {
+          const p = 'blk.' + i + '.';
+          const swa = !!(cfg.swaPattern && cfg.swaPattern[i]);
+          const lhd = (swa && cfg.keyLenSwa) ? cfg.keyLenSwa : hd;
+          const lHkv = (cfg.kvHeadsArr && cfg.kvHeadsArr[i] > 0) ? cfg.kvHeadsArr[i] : H_kv;
+          const lqDim = H * lhd, lkvDim = lHkv * lhd;
+          const stub = { _lazy: true, swa: swa, hd: lhd, H_kv: lHkv, qDim: lqDim, kvDim: lkvDim, win: swa ? (cfg.slidingWindow || 0) : 0 };
+          if (tens(m, p + 'shortconv.in_proj.weight')) {
+            const scInT = tens(m, p + 'shortconv.in_proj.weight'), scConvT = tens(m, p + 'shortconv.conv.weight'), scOutT = tens(m, p + 'shortconv.out_proj.weight');
+            stub.shortconv = { K: scConvT ? Math.max(1, (scConvT.n / D) | 0) : 4, inProj: { r: scInT.shape[0], c: scInT.shape[1] }, outProj: scOutT ? { r: scOutT.shape[0], c: scOutT.shape[1] } : { r: D, c: D } };
+            stub.kvDim = 0;
+          } else if (tens(m, p + 'ssm_in.weight')) {
+            const ssmInT = tens(m, p + 'ssm_in.weight'), ssmOutT = tens(m, p + 'ssm_out.weight'), ssmAT = tens(m, p + 'ssm_a'), ssmConvT = tens(m, p + 'ssm_conv1d.weight');
+            const dInner = cfg.ssmInnerSize || (ssmOutT ? ssmOutT.shape[1] : D), dState = cfg.ssmStateSize || 128, nHeads = ssmAT ? ssmAT.n : H;
+            const dConv = (ssmConvT && ssmConvT.shape.length === 2 ? Math.min(ssmConvT.shape[0], ssmConvT.shape[1]) : cfg.ssmConvKernel) || 4;
+            stub.mamba2 = { dInner: dInner, dState: dState, dConv: dConv, nHeads: nHeads, headDim: (dInner / nHeads) | 0, inProj: { r: ssmInT.shape[0], c: ssmInT.shape[1] }, outProj: ssmOutT ? { r: ssmOutT.shape[0], c: ssmOutT.shape[1] } : { r: D, c: dInner } };
+            stub.kvDim = 0;
+          } else if (tens(m, p + 'attn_qkv.weight') && tens(m, p + 'ssm_a')) {
+            const dnQkvT = tens(m, p + 'attn_qkv.weight'), ssmOutT = tens(m, p + 'ssm_out.weight'), ssmAT = tens(m, p + 'ssm_a'), ssmConvT = tens(m, p + 'ssm_conv1d.weight'), gateT = tens(m, p + 'attn_gate.weight');
+            const nHeads = ssmAT.n, dOut = ssmOutT ? ssmOutT.shape[1] : D, dv = (dOut / nHeads) | 0;
+            const qkPerSide = (dnQkvT.shape[0] - dOut) >> 1;
+            const dk = (cfg.ssmStateSize && qkPerSide % cfg.ssmStateSize === 0) ? cfg.ssmStateSize : Math.max(1, (qkPerSide / nHeads) | 0);
+            const nKHeads = Math.max(1, (qkPerSide / dk) | 0);
+            const dConv = (ssmConvT && ssmConvT.shape.length === 2 ? Math.min(ssmConvT.shape[0], ssmConvT.shape[1]) : cfg.ssmConvKernel) || 4;
+            stub.deltanet = { nHeads: nHeads, nKHeads: nKHeads, dk: dk, dv: dv, dConv: dConv, qkv: { r: dnQkvT.shape[0], c: dnQkvT.shape[1] }, outProj: { r: ssmOutT ? ssmOutT.shape[0] : D, c: dOut }, gate: gateT ? { r: gateT.shape[0], c: gateT.shape[1] } : null };
+            stub.kvDim = 0;
+          }
+          const gT = tens(m, p + 'ffn_gate.weight') || tens(m, p + 'ffn_gate.0.weight');
+          if (gT && gT.shape.length === 2) FF = Math.max(FF, gT.shape[0]);
+          blk.push(stub);
+        }
+        if (onProg) onProg({ layer: L, totalLayers: L, pct: 100 });
+        const ropeFreqs = await readF1('rope_freqs.weight', 0);
+        const outM = _finalizeModel(m, mt, cfg, opts, E, O, nf, blk, FF, ropeFreqs);
+        if (outM.ok) { outM._lazyLayers = true; outM._loadLayer = loadOneLayer; }
+        return outM;
+      }
+      let lastYield = typeof performance !== 'undefined' ? performance.now() : 0;
+      for (let i = 0; i < L; i++) {
+        const b = await loadOneLayer(i);
+        if (!b || b.ok === false) return b || bad('weights:blk.' + i);
+        FF = Math.max(FF, b._ff || 0);
         blk.push(b);
         if (onProg) onProg({ layer: i + 1, totalLayers: L, pct: Math.round(((i + 1) * 100) / L) });
+        if (isBrowser) {
+          const now = typeof performance !== 'undefined' ? performance.now() : 0;
+          if (!lastYield || now - lastYield >= 14) { await yieldFrame(); lastYield = typeof performance !== 'undefined' ? performance.now() : 0; }
+        }
       }
       const ropeFreqs = await readF1('rope_freqs.weight', 0);
       return _finalizeModel(m, mt, cfg, opts, E, O, nf, blk, FF, ropeFreqs);
@@ -3147,8 +3221,9 @@
     };
   };
   const stepAsync = async (S, id, want, gpu) => {
-    if (!gpu) return step(S, id, want);
-    const M = S.M, isGelu = M.act === 'gelu', resSc = M.residualScale || 1;
+    const M = S.M, lazy = !!(M && M._lazyLayers && typeof M._loadLayer === 'function');
+    if (!gpu && !lazy) return step(S, id, want);
+    const isGelu = M.act === 'gelu', resSc = M.residualScale || 1;
     if (id < 0 || id >= M.V) return false;
     if (S.pos >= M.ctx) { if (!kvShiftSink(S)) return false; }
     const pos = S.pos;
@@ -3156,8 +3231,18 @@
     rowOf(M.E, id, S.x);
     if (M.embScale && M.embScale !== 1) for (let i = 0; i < D; i++) S.x[i] *= M.embScale;
     const st = S.steering;
+    const isBrowser = typeof window !== 'undefined' && typeof document !== 'undefined';
+    let lastYield = typeof performance !== 'undefined' ? performance.now() : 0;
+    let nextLayerP = lazy && M.L > 0 ? M._loadLayer(0) : null;
     for (let l = 0; l < M.L; l++) {
-      const b = M.blk[l];
+      let b;
+      if (lazy) {
+        b = await nextLayerP;
+        nextLayerP = (l + 1 < M.L) ? M._loadLayer(l + 1) : null;
+        if (!b || b.ok === false) return false;
+      } else {
+        b = M.blk[l];
+      }
       rms(S.x, b.n1, M.eps, S.h);
       if (b.shortconv) {
         shortConvStep(S, l, b.shortconv, D, S.h, S.t);
@@ -3168,18 +3253,31 @@
       } else {
         const lhd = b.hd || M.hd, lHkv = b.H_kv || M.H_kv || M.H, lqD = b.qDim || D, lkvD = b.kvDim || M.kvDim || D, lgqa = (M.H / lHkv) | 0;
         const rCos = (b.swa && M.cosSwa) ? M.cosSwa : M.cos, rSin = (b.swa && M.sinSwa) ? M.sinSwa : M.sin;
-        if (b.v) await mvBatchMaybeGpu([b.q, b.k, b.v], S.h, [S.q, S.k, S.v], gpu);
-        else { await mvBatchMaybeGpu([b.q, b.k], S.h, [S.q, S.k], gpu); for (let i = 0; i < lkvD; i++) S.v[i] = S.k[i]; }
-        if (b.qb) for (let i = 0; i < lqD; i++) S.q[i] += b.qb[i];
-        if (b.kb) for (let i = 0; i < lkvD; i++) S.k[i] += b.kb[i];
-        if (b.vb) for (let i = 0; i < lkvD; i++) S.v[i] += b.vb[i];
+        if (b.qGateInterleaved) {
+          const qg = S.qg || (S.qg = new Float64Array(lqD * 2));
+          const ag = S.ag || (S.ag = new Float64Array(lqD));
+          if (b.v) await mvBatchMaybeGpu([b.q, b.k, b.v], S.h, [qg, S.k, S.v], gpu);
+          else { await mvBatchMaybeGpu([b.q, b.k], S.h, [qg, S.k], gpu); for (let i = 0; i < lkvD; i++) S.v[i] = S.k[i]; }
+          for (let hi = 0; hi < M.H; hi++) {
+            const srcBase = hi * lhd * 2, dstBase = hi * lhd;
+            for (let j = 0; j < lhd; j++) { S.q[dstBase + j] = qg[srcBase + j]; ag[dstBase + j] = qg[srcBase + lhd + j]; }
+          }
+        } else {
+          if (b.v) await mvBatchMaybeGpu([b.q, b.k, b.v], S.h, [S.q, S.k, S.v], gpu);
+          else { await mvBatchMaybeGpu([b.q, b.k], S.h, [S.q, S.k], gpu); for (let i = 0; i < lkvD; i++) S.v[i] = S.k[i]; }
+          if (b.qb) for (let i = 0; i < lqD; i++) S.q[i] += b.qb[i];
+          if (b.kb) for (let i = 0; i < lkvD; i++) S.k[i] += b.kb[i];
+          if (b.vb) for (let i = 0; i < lkvD; i++) S.v[i] += b.vb[i];
+        }
         if (b.qn) rmsHead(S.q, M.H, lhd, b.qn, M.eps);
         if (b.kn) rmsHead(S.k, lHkv, lhd, b.kn, M.eps);
         if (M.vNorm) rmsHeadNoWeight(S.v, lHkv, lhd, M.eps);
         ropeAt(M, S.q, pos, M.H, lhd, rCos, rSin); ropeAt(M, S.k, pos, lHkv, lhd, rCos, rSin);
         kvWrite(S, l, pos, lkvD);
         kvAttn(S, l, pos, M, lkvD, lhd, lgqa, b.win || 0);
-        if (b.attnGate) {
+        if (b.qGateInterleaved && S.ag) {
+          for (let i = 0; i < lqD; i++) S.a[i] *= 1 / (1 + Math.exp(-S.ag[i]));
+        } else if (b.attnGate) {
           const ag = S.ag || (S.ag = new Float64Array(lqD));
           await mvMaybeGpu(b.attnGate, S.h, ag, gpu);
           for (let i = 0; i < lqD; i++) S.a[i] *= 1 / (1 + Math.exp(-ag[i]));
@@ -3207,6 +3305,10 @@
       if (st && st.layer === l && st.vector) {
         const sv = st.vector, str = st.strength !== undefined ? st.strength : 1;
         for (let i = 0; i < D; i++) S.x[i] += sv[i] * str;
+      }
+      if (isBrowser && lazy) {
+        const now = typeof performance !== 'undefined' ? performance.now() : 0;
+        if (!lastYield || now - lastYield >= 14) { await new Promise((r) => setTimeout(r, 0)); lastYield = typeof performance !== 'undefined' ? performance.now() : 0; }
       }
     }
     S.pos = pos + 1;
@@ -3968,4 +4070,4 @@
   };
 
 
-/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJmYWQ4MjdjNzliMTA2OWM4MjgzYWZiNjcxYmRhNDVlZSIsImNvbnRlbnRfc2hhMjU2IjoiODNjYzk5YjZmYWRiYWYxY2QyODFkZjY3OGVlYzljMzc0Njg1ZmE4OWEyNWI5Nzk3OThmZjA3ZDc1NGFjMGJmNiIsImZpbGUiOiJzcmMvZW5naW5lLmpzIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiZGQ4MDMxNjRiNGVmYmE0ZmE4Yzc3YjU0NzFmYTk0NWVhMWI0ZDFmN2UzNGQ3YjljOWFhMzFiYjJkYmYwOWJmZSIsInNpZ25hdHVyZSI6IjQ0ZDQwMWVhYWIxZTQ3MTM0NTA3NTRiMzE1YzE4OGY0YzNjMDQ1NzA1MjcwMTNjNjY5MGQ1MjljNWM2ZWI1OTc5YTI2NGFjNTRmOGNiMWJjNWZkNGM1ZjUzMWE0ZGY5MzM3ZmM4OTBhMjQ3MzlhMTJjNzdiNmE4ZmY1MTFhZTBkIn0 */
+/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiIzZWMzNzI5NTU4MDY2N2U4Nzk3ZGMxNWM0ODdkYjVjNiIsImNvbnRlbnRfc2hhMjU2IjoiZmY3ODM4MGI4MzQ1NWNlMzM1NWZiYzQxZDNjOWMwODNlZmU5ZmJkYjZkOWFmYzNmOWZlZGY4YjNmNWI5NWMxMiIsImZpbGUiOiJzcmMvZW5naW5lLmpzIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiNWE2OGI0NTk1NTRlMzVlN2RiMTg5NWM2ODQ5MzE2NTE5OTRmMWVjZmNjNmI2MzkxZjhiODEzZDk4YmViZDBjYSIsInNpZ25hdHVyZSI6ImUzYmJjNmIyNWRhYTQwNTJiZjYyZWU1Nzc5NWExMmUyMGNkZjU0ODZjZDBhYmYyNWZhMGIzZTAzYWIyNDgzNjA2M2I0NjExMWRhMzRmNjhiYjZiYzAxZjk2MDM5YWQzYjM4MmQwYTRhYWRjNjlhNDlhOTBiZTdiNzNjMTZhODAxIn0 */

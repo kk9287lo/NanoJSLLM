@@ -174,7 +174,11 @@
       else if (src && src.buffer instanceof ArrayBuffer && typeof src.byteLength === 'number') u8 = new Uint8Array(src.buffer, src.byteOffset, src.byteLength);
       if (!u8) return bad('input');
       const L = limits();
-      if (opts && typeof opts.maxBytes === 'number') L.file = opts.maxBytes;
+      if (opts && typeof opts.maxBytes === 'number') {
+        L.file = opts.maxBytes;
+        L.elems = Math.max(L.elems, Math.min(0x7fffffff, Math.floor(opts.maxBytes * 4)));
+        L.head = Math.max(L.head, 64 * 1024 * 1024);
+      }
       if (u8.length > L.file) return bad('file');
       const k = sniff(u8);
       if (k === 'code') return bad('code', 0);   /* コードが 入りうる 形は 開かない */
@@ -417,7 +421,11 @@
       const source = _wrapStreamSource(src);
       if (!source || !(source.byteLength >= 10)) return bad('input');
       const L = limits();
-      if (opts && typeof opts.maxBytes === 'number') L.file = opts.maxBytes;
+      if (opts && typeof opts.maxBytes === 'number') {
+        L.file = opts.maxBytes;
+        L.elems = Math.max(L.elems, Math.min(0x7fffffff, Math.floor(opts.maxBytes * 4)));
+        L.head = Math.max(L.head, 64 * 1024 * 1024);
+      }
       const total = source.byteLength;
       const probeHead = await source.readSlice(0, Math.min(total, 64));
       const k = sniff(probeHead);
@@ -430,7 +438,8 @@
         const headU8 = await source.readSlice(0, 8 + lo);
         res = parseST(headU8, L, total);
       } else if (k === 'gguf' || k === 'ppuf') {
-        let win = Math.min(total, Math.max(65536, (opts && opts.headerBytes) || 65536));
+        const autoWin = total > 512 * 1024 * 1024 ? 16 * 1024 * 1024 : (total > 64 * 1024 * 1024 ? 4 * 1024 * 1024 : 262144);
+        let win = Math.min(total, Math.max(65536, (opts && opts.headerBytes) || autoWin));
         const maxWin = Math.min(total, Math.max(L.head, 64 * 1024 * 1024));
         while (true) {
           const headU8 = await source.readSlice(0, win);
@@ -704,4 +713,4 @@
     };
   };
 
-/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJmYWQ4MjdjNzliMTA2OWM4MjgzYWZiNjcxYmRhNDVlZSIsImNvbnRlbnRfc2hhMjU2IjoiMGNjNTQ5YmIwOTdlOTJlMmNkZDAzN2VjNWUxYTdjMjk0NDY2NDc1ZGRmNmRhYzM1MjU2MmIwN2MwMjdhODFlYyIsImZpbGUiOiJzcmMvcGFyc2VyLmpzIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiZGQ4MDMxNjRiNGVmYmE0ZmE4Yzc3YjU0NzFmYTk0NWVhMWI0ZDFmN2UzNGQ3YjljOWFhMzFiYjJkYmYwOWJmZSIsInNpZ25hdHVyZSI6IjEzNmNhZTk1OGIwMjJiZjM4NWViZDY5ZGM1OWNiMzc2YzIyNjA5OWVlOTVmMWI2ZTZiZDhiZjc3ZGE2MjgxNTEyMGM1YWFmZGVkZWE3MWRkN2JiYTMzNmFkZTk2ODYxOTA2OWY1Y2JhNzI1Y2IzODRiMjYzODA0ZDkzOWU4MTAwIn0 */
+/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiIzZWMzNzI5NTU4MDY2N2U4Nzk3ZGMxNWM0ODdkYjVjNiIsImNvbnRlbnRfc2hhMjU2IjoiMWUyMjcwM2UyNzkzOTliNjBjYjAyZjVlYmI5NTk1MDRmNDVhMmFiMDg2Y2VmYTRhMDhjNzMzYWYyMGJiNzMzOSIsImZpbGUiOiJzcmMvcGFyc2VyLmpzIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiNWE2OGI0NTk1NTRlMzVlN2RiMTg5NWM2ODQ5MzE2NTE5OTRmMWVjZmNjNmI2MzkxZjhiODEzZDk4YmViZDBjYSIsInNpZ25hdHVyZSI6IjYxZTE5NTQ0NWRkMjZiYzYwM2MxNjU5MmZjNWEyNzFkMWQ3OWIzZDU3YTNhZWU1ZDcxZGFmNDRlNTRhNmQ3NGVhMWQ5MDljZjNjODgwZDc0NmRiZGYzNzJjYWMxZmFiMzIyMTUzNjBjNWJlM2RjMzlkMjZlZjU3ZWY4ZTJiNjBjIn0 */
