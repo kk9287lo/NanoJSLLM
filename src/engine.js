@@ -3220,21 +3220,124 @@
       destroy: () => { alive = false; }
     };
   };
-  const stepAsync = async (S, id, want, gpu) => {
+  /* ---- ブラウザ UI フリーズ防止: 巨大行列積 (output.weight 248k 行等) をゼロコピー行スライスでチャンク実行＋14ms Yield ---- */
+  const _mvYield = async (W, x, y, gpu, isAborted) => {
+    if (gpu) { await mvMaybeGpu(W, x, y, gpu); return true; }
+    const isBrowser = typeof window !== 'undefined' && typeof document !== 'undefined';
+    const ops = W.r * W.c;
+    if (!isBrowser || ops < 16000000 || W._hm) {
+      mv(W, x, y);
+      return true;
+    }
+    const c = W.c, chunkRows = Math.max(256, Math.min(4096, Math.floor(12000000 / Math.max(1, c)) & ~3));
+    if (chunkRows >= W.r) { mv(W, x, y); return true; }
+    let lastYield = typeof performance !== 'undefined' ? performance.now() : 0;
+    if (W.k === 'ptq1' || W.k === 'q4' || W.k === 'q' || W.k === 'f') {
+      const nb32 = c >> 5, nb128 = c >> 7;
+      for (let r0 = 0; r0 < W.r; r0 += chunkRows) {
+        if (isAborted && isAborted()) return false;
+        const rc = Math.min(chunkRows, W.r - r0);
+        const ySub = y.subarray(r0, r0 + rc);
+        if (W.k === 'ptq1') _mvPTQ1(W.raw, r0 * nb128 * 28, x, ySub, rc, nb128, T, PTQ1_LUT);
+        else if (W.k === 'q4') _mvQ4(W.q.subarray(r0 * (c >> 1), (r0 + rc) * (c >> 1)), W.s.subarray(r0 * nb32, (r0 + rc) * nb32), x, ySub, rc, c, nb32);
+        else if (W.k === 'q') _mvQ8(W.q.subarray(r0 * c, (r0 + rc) * c), W.s.subarray(r0 * nb32, (r0 + rc) * nb32), x, ySub, rc, c, nb32);
+        else _mvF32(W.w.subarray(r0 * c, (r0 + rc) * c), x, ySub, rc, c);
+        const now = typeof performance !== 'undefined' ? performance.now() : 0;
+        if (!lastYield || now - lastYield >= 14) {
+          await new Promise((r) => setTimeout(r, 0));
+          lastYield = typeof performance !== 'undefined' ? performance.now() : 0;
+        }
+      }
+      return true;
+    }
+    mv(W, x, y);
+    return true;
+  };
+  const _runLayerAsync = async (S, M, l, b, pos, gpu, isAborted) => {
+    const D = M.D, isGelu = M.act === 'gelu', resSc = M.residualScale || 1, st = S.steering;
+    rms(S.x, b.n1, M.eps, S.h);
+    if (b.shortconv) {
+      shortConvStep(S, l, b.shortconv, D, S.h, S.t);
+    } else if (b.mamba2) {
+      mamba2Step(S, l, b.mamba2, M, S.h, S.t);
+    } else if (b.deltanet) {
+      deltaNetStep(S, l, b.deltanet, M, S.h, S.t);
+    } else {
+      const lhd = b.hd || M.hd, lHkv = b.H_kv || M.H_kv || M.H, lqD = b.qDim || D, lkvD = b.kvDim || M.kvDim || D, lgqa = (M.H / lHkv) | 0;
+      const rCos = (b.swa && M.cosSwa) ? M.cosSwa : M.cos, rSin = (b.swa && M.sinSwa) ? M.sinSwa : M.sin;
+      if (b.qGateInterleaved) {
+        const qg = S.qg || (S.qg = new Float64Array(lqD * 2));
+        const ag = S.ag || (S.ag = new Float64Array(lqD));
+        if (b.v) await mvBatchMaybeGpu([b.q, b.k, b.v], S.h, [qg, S.k, S.v], gpu);
+        else { await mvBatchMaybeGpu([b.q, b.k], S.h, [qg, S.k], gpu); for (let i = 0; i < lkvD; i++) S.v[i] = S.k[i]; }
+        for (let hi = 0; hi < M.H; hi++) {
+          const srcBase = hi * lhd * 2, dstBase = hi * lhd;
+          for (let j = 0; j < lhd; j++) { S.q[dstBase + j] = qg[srcBase + j]; ag[dstBase + j] = qg[srcBase + lhd + j]; }
+        }
+      } else {
+        if (b.v) await mvBatchMaybeGpu([b.q, b.k, b.v], S.h, [S.q, S.k, S.v], gpu);
+        else { await mvBatchMaybeGpu([b.q, b.k], S.h, [S.q, S.k], gpu); for (let i = 0; i < lkvD; i++) S.v[i] = S.k[i]; }
+        if (b.qb) for (let i = 0; i < lqD; i++) S.q[i] += b.qb[i];
+        if (b.kb) for (let i = 0; i < lkvD; i++) S.k[i] += b.kb[i];
+        if (b.vb) for (let i = 0; i < lkvD; i++) S.v[i] += b.vb[i];
+      }
+      if (b.qn) rmsHead(S.q, M.H, lhd, b.qn, M.eps);
+      if (b.kn) rmsHead(S.k, lHkv, lhd, b.kn, M.eps);
+      if (M.vNorm) rmsHeadNoWeight(S.v, lHkv, lhd, M.eps);
+      ropeAt(M, S.q, pos, M.H, lhd, rCos, rSin); ropeAt(M, S.k, pos, lHkv, lhd, rCos, rSin);
+      kvWrite(S, l, pos, lkvD);
+      kvAttn(S, l, pos, M, lkvD, lhd, lgqa, b.win || 0);
+      if (b.qGateInterleaved && S.ag) {
+        for (let i = 0; i < lqD; i++) S.a[i] *= 1 / (1 + Math.exp(-S.ag[i]));
+      } else if (b.attnGate) {
+        const ag = S.ag || (S.ag = new Float64Array(lqD));
+        await mvMaybeGpu(b.attnGate, S.h, ag, gpu);
+        for (let i = 0; i < lqD; i++) S.a[i] *= 1 / (1 + Math.exp(-ag[i]));
+      }
+      await mvMaybeGpu(b.o, S.a, S.t, gpu);
+    }
+    if (b.pan) rms(S.t, b.pan, M.eps, S.t);
+    if (b.ob) for (let i = 0; i < D; i++) S.x[i] += (S.t[i] + b.ob[i]) * resSc;
+    else if (resSc !== 1) for (let i = 0; i < D; i++) S.x[i] += S.t[i] * resSc;
+    else for (let i = 0; i < D; i++) S.x[i] += S.t[i];
+    rms(S.x, b.n2, M.eps, S.h);
+    if (b.moe) {
+      moeFFN(S, b.moe, D, S.x);
+    } else {
+      if (gpu) {
+        await mvBatchMaybeGpu([b.g, b.u], S.h, [S.g, S.u], gpu);
+      } else {
+        if (!(await _mvYield(b.g, S.h, S.g, null, isAborted))) return false;
+        if (!(await _mvYield(b.u, S.h, S.u, null, isAborted))) return false;
+      }
+      const ff = b.g.r;
+      if (isGelu) { for (let i = 0; i < ff; i++) { const g = S.g[i]; S.g[i] = 0.5 * g * (1 + Math.tanh(0.7978845608028654 * (g + 0.044715 * g * g * g))) * S.u[i]; } }
+      else { for (let i = 0; i < ff; i++) { const g = S.g[i]; S.g[i] = (g / (1 + Math.exp(-g))) * S.u[i]; } }
+      if (!(await _mvYield(b.d, S.g, S.t, gpu, isAborted))) return false;
+      if (b.pfn) rms(S.t, b.pfn, M.eps, S.t);
+      if (resSc !== 1) for (let i = 0; i < D; i++) S.x[i] += S.t[i] * resSc;
+      else for (let i = 0; i < D; i++) S.x[i] += S.t[i];
+    }
+    if (b.lsc !== undefined) for (let i = 0; i < D; i++) S.x[i] *= b.lsc;
+    if (st && st.layer === l && st.vector) {
+      const sv = st.vector, str = st.strength !== undefined ? st.strength : 1;
+      for (let i = 0; i < D; i++) S.x[i] += sv[i] * str;
+    }
+    return true;
+  };
+  const stepAsync = async (S, id, want, gpu, isAborted) => {
     const M = S.M, lazy = !!(M && M._lazyLayers && typeof M._loadLayer === 'function');
     if (!gpu && !lazy) return step(S, id, want);
-    const isGelu = M.act === 'gelu', resSc = M.residualScale || 1;
     if (id < 0 || id >= M.V) return false;
     if (S.pos >= M.ctx) { if (!kvShiftSink(S)) return false; }
-    const pos = S.pos;
-    const D = M.D;
+    const pos = S.pos, D = M.D;
     rowOf(M.E, id, S.x);
     if (M.embScale && M.embScale !== 1) for (let i = 0; i < D; i++) S.x[i] *= M.embScale;
-    const st = S.steering;
     const isBrowser = typeof window !== 'undefined' && typeof document !== 'undefined';
     let lastYield = typeof performance !== 'undefined' ? performance.now() : 0;
     let nextLayerP = lazy && M.L > 0 ? M._loadLayer(0) : null;
     for (let l = 0; l < M.L; l++) {
+      if (isAborted && isAborted()) return false;
       let b;
       if (lazy) {
         b = await nextLayerP;
@@ -3243,69 +3346,7 @@
       } else {
         b = M.blk[l];
       }
-      rms(S.x, b.n1, M.eps, S.h);
-      if (b.shortconv) {
-        shortConvStep(S, l, b.shortconv, D, S.h, S.t);
-      } else if (b.mamba2) {
-        mamba2Step(S, l, b.mamba2, M, S.h, S.t);
-      } else if (b.deltanet) {
-        deltaNetStep(S, l, b.deltanet, M, S.h, S.t);
-      } else {
-        const lhd = b.hd || M.hd, lHkv = b.H_kv || M.H_kv || M.H, lqD = b.qDim || D, lkvD = b.kvDim || M.kvDim || D, lgqa = (M.H / lHkv) | 0;
-        const rCos = (b.swa && M.cosSwa) ? M.cosSwa : M.cos, rSin = (b.swa && M.sinSwa) ? M.sinSwa : M.sin;
-        if (b.qGateInterleaved) {
-          const qg = S.qg || (S.qg = new Float64Array(lqD * 2));
-          const ag = S.ag || (S.ag = new Float64Array(lqD));
-          if (b.v) await mvBatchMaybeGpu([b.q, b.k, b.v], S.h, [qg, S.k, S.v], gpu);
-          else { await mvBatchMaybeGpu([b.q, b.k], S.h, [qg, S.k], gpu); for (let i = 0; i < lkvD; i++) S.v[i] = S.k[i]; }
-          for (let hi = 0; hi < M.H; hi++) {
-            const srcBase = hi * lhd * 2, dstBase = hi * lhd;
-            for (let j = 0; j < lhd; j++) { S.q[dstBase + j] = qg[srcBase + j]; ag[dstBase + j] = qg[srcBase + lhd + j]; }
-          }
-        } else {
-          if (b.v) await mvBatchMaybeGpu([b.q, b.k, b.v], S.h, [S.q, S.k, S.v], gpu);
-          else { await mvBatchMaybeGpu([b.q, b.k], S.h, [S.q, S.k], gpu); for (let i = 0; i < lkvD; i++) S.v[i] = S.k[i]; }
-          if (b.qb) for (let i = 0; i < lqD; i++) S.q[i] += b.qb[i];
-          if (b.kb) for (let i = 0; i < lkvD; i++) S.k[i] += b.kb[i];
-          if (b.vb) for (let i = 0; i < lkvD; i++) S.v[i] += b.vb[i];
-        }
-        if (b.qn) rmsHead(S.q, M.H, lhd, b.qn, M.eps);
-        if (b.kn) rmsHead(S.k, lHkv, lhd, b.kn, M.eps);
-        if (M.vNorm) rmsHeadNoWeight(S.v, lHkv, lhd, M.eps);
-        ropeAt(M, S.q, pos, M.H, lhd, rCos, rSin); ropeAt(M, S.k, pos, lHkv, lhd, rCos, rSin);
-        kvWrite(S, l, pos, lkvD);
-        kvAttn(S, l, pos, M, lkvD, lhd, lgqa, b.win || 0);
-        if (b.qGateInterleaved && S.ag) {
-          for (let i = 0; i < lqD; i++) S.a[i] *= 1 / (1 + Math.exp(-S.ag[i]));
-        } else if (b.attnGate) {
-          const ag = S.ag || (S.ag = new Float64Array(lqD));
-          await mvMaybeGpu(b.attnGate, S.h, ag, gpu);
-          for (let i = 0; i < lqD; i++) S.a[i] *= 1 / (1 + Math.exp(-ag[i]));
-        }
-        await mvMaybeGpu(b.o, S.a, S.t, gpu);
-      }
-      if (b.pan) rms(S.t, b.pan, M.eps, S.t);
-      if (b.ob) for (let i = 0; i < D; i++) S.x[i] += (S.t[i] + b.ob[i]) * resSc;
-      else if (resSc !== 1) for (let i = 0; i < D; i++) S.x[i] += S.t[i] * resSc;
-      else for (let i = 0; i < D; i++) S.x[i] += S.t[i];
-      rms(S.x, b.n2, M.eps, S.h);
-      if (b.moe) {
-        moeFFN(S, b.moe, D, S.x);
-      } else {
-        await mvBatchMaybeGpu([b.g, b.u], S.h, [S.g, S.u], gpu);
-        const ff = b.g.r;
-        if (isGelu) { for (let i = 0; i < ff; i++) { const g = S.g[i]; S.g[i] = 0.5 * g * (1 + Math.tanh(0.7978845608028654 * (g + 0.044715 * g * g * g))) * S.u[i]; } }
-        else { for (let i = 0; i < ff; i++) { const g = S.g[i]; S.g[i] = (g / (1 + Math.exp(-g))) * S.u[i]; } }
-        await mvMaybeGpu(b.d, S.g, S.t, gpu);
-        if (b.pfn) rms(S.t, b.pfn, M.eps, S.t);
-        if (resSc !== 1) for (let i = 0; i < D; i++) S.x[i] += S.t[i] * resSc;
-        else for (let i = 0; i < D; i++) S.x[i] += S.t[i];
-      }
-      if (b.lsc !== undefined) for (let i = 0; i < D; i++) S.x[i] *= b.lsc;
-      if (st && st.layer === l && st.vector) {
-        const sv = st.vector, str = st.strength !== undefined ? st.strength : 1;
-        for (let i = 0; i < D; i++) S.x[i] += sv[i] * str;
-      }
+      if (!(await _runLayerAsync(S, M, l, b, pos, gpu, isAborted))) return false;
       if (isBrowser && lazy) {
         const now = typeof performance !== 'undefined' ? performance.now() : 0;
         if (!lastYield || now - lastYield >= 14) { await new Promise((r) => setTimeout(r, 0)); lastYield = typeof performance !== 'undefined' ? performance.now() : 0; }
@@ -3315,10 +3356,57 @@
     S.seen = (S.seen || 0) + 1;
     if (want) {
       rms(S.x, M.nf, M.eps, S.h);
-      await mvMaybeGpu(M.O || M.E, S.h, S.logits, gpu);
+      if (!(await _mvYield(M.O || M.E, S.h, S.logits, gpu, isAborted))) return false;
       if (M.logitScale > 0 && M.logitScale !== 1) { const invS = 1 / M.logitScale; for (let i = 0; i < M.V; i++) S.logits[i] *= invS; }
       if (M.logitSoftCap > 0) { const cap = M.logitSoftCap, inv = 1 / cap; for (let i = 0; i < M.V; i++) S.logits[i] = Math.tanh(S.logits[i] * inv) * cap; }
     }
+    return true;
+  };
+  /* ---- Layer-Major Batch Prefill: 省メモリ層ストリーミング時に全プロンプトトークンを各層 1 回のディスク読込で一括処理 (N 倍高速化) ---- */
+  const prefillLazyBatch = async (S, ids, startIdx, gpu, isAborted, onProgress) => {
+    const M = S.M, D = M.D, count = ids.length - startIdx;
+    if (count <= 0) return true;
+    const basePos = S.pos;
+    if (basePos + count > M.ctx) return false;
+    const X = new Float64Array(count * D);
+    for (let k = 0; k < count; k++) {
+      const id = ids[startIdx + k];
+      if (id < 0 || id >= M.V) return false;
+      const xSlice = X.subarray(k * D, (k + 1) * D);
+      rowOf(M.E, id, xSlice);
+      if (M.embScale && M.embScale !== 1) for (let i = 0; i < D; i++) xSlice[i] *= M.embScale;
+    }
+    const isBrowser = typeof window !== 'undefined' && typeof document !== 'undefined';
+    let lastYield = typeof performance !== 'undefined' ? performance.now() : 0;
+    const savedX = S.x;
+    let nextLayerP = M.L > 0 ? M._loadLayer(0) : null;
+    try {
+      for (let l = 0; l < M.L; l++) {
+        if (isAborted && isAborted()) return false;
+        const b = await nextLayerP;
+        nextLayerP = (l + 1 < M.L) ? M._loadLayer(l + 1) : null;
+        if (!b || b.ok === false) return false;
+        for (let k = 0; k < count; k++) {
+          if (isAborted && isAborted()) return false;
+          S.x = X.subarray(k * D, (k + 1) * D);
+          if (!(await _runLayerAsync(S, M, l, b, basePos + k, gpu, isAborted))) return false;
+          if (isBrowser) {
+            const now = typeof performance !== 'undefined' ? performance.now() : 0;
+            if (!lastYield || now - lastYield >= 14) { await new Promise((r) => setTimeout(r, 0)); lastYield = typeof performance !== 'undefined' ? performance.now() : 0; }
+          }
+        }
+        if (onProgress) onProgress({ layer: l + 1, totalLayers: M.L, pct: Math.round(((l + 1) * 100) / M.L), tokens: count });
+      }
+      savedX.set(X.subarray((count - 1) * D, count * D));
+    } finally {
+      S.x = savedX;
+    }
+    S.pos = basePos + count;
+    S.seen = (S.seen || 0) + count;
+    rms(S.x, M.nf, M.eps, S.h);
+    if (!(await _mvYield(M.O || M.E, S.h, S.logits, gpu, isAborted))) return false;
+    if (M.logitScale > 0 && M.logitScale !== 1) { const invS = 1 / M.logitScale; for (let i = 0; i < M.V; i++) S.logits[i] *= invS; }
+    if (M.logitSoftCap > 0) { const cap = M.logitSoftCap, inv = 1 / cap; for (let i = 0; i < M.V; i++) S.logits[i] = Math.tanh(S.logits[i] * inv) * cap; }
     return true;
   };
   /* ---- 制約付き JSON プレフィックス検証器 (JSON Schema / json_object モード用) ---- */
@@ -3789,7 +3877,7 @@
         return res;
       }
     };
-    const prepareSession = async (promptIds, isAborted, steering, images) => {
+    const prepareSession = async (promptIds, isAborted, steering, images, onPrefillProgress) => {
       if (!M) return null;
       const hasImages = !!(V && Array.isArray(images) && images.length > 0);
       const hasRecurrent = Array.isArray(M.blk) && M.blk.some((b) => b && (b.shortconv || b.mamba2 || b.deltanet || b.rwkv));
@@ -3814,9 +3902,14 @@
           }
         }
       }
-      for (let i = start; i < promptIds.length; i++) {
-        if (isAborted && isAborted()) return { S: S, promptLen: i, reused: lcp, aborted: true };
-        await stepAsync(S, promptIds[i], i === promptIds.length - 1, gpu);
+      if (M._lazyLayers && (promptIds.length - start) > 1 && S.pos + (promptIds.length - start) <= M.ctx) {
+        const ok = await prefillLazyBatch(S, promptIds, start, gpu, isAborted, onPrefillProgress);
+        if (!ok || (isAborted && isAborted())) return { S: S, promptLen: S.pos, reused: lcp, aborted: true };
+      } else {
+        for (let i = start; i < promptIds.length; i++) {
+          if (isAborted && isAborted()) return { S: S, promptLen: i, reused: lcp, aborted: true };
+          await stepAsync(S, promptIds[i], i === promptIds.length - 1, gpu, isAborted);
+        }
       }
       kvS = S; kvIds = hasImages ? [] : promptIds.slice();
       return { S: S, promptLen: S.pos, reused: lcp, aborted: false };
@@ -3924,7 +4017,7 @@
             const tokId = pick(S.logits, temp, topk, rng, banMask, { topP: topP, repPenalty: repPenalty, recentIds: outIds, repWindow: repWindow });
             if (stopSet.has(tokId)) { finishReason = 'stop'; return null; }
             outIds.push(tokId);
-            const ok = await stepAsync(S, tokId, outIds.length < maxTok && (S.pos < M.ctx || S.sink > 0), gpu);
+            const ok = await stepAsync(S, tokId, outIds.length < maxTok && (S.pos < M.ctx || S.sink > 0), gpu, isAborted);
             if (ok) kvIds.push(tokId);
             const fullText = M.tok.decode(outIds);
             prevText = fullText;
@@ -3959,7 +4052,7 @@
                 const release = await acquireLock();
                 try {
                   if (!M || !M.ok) throw new Error('NanoJSLLM: model not loaded');
-                  prep = await prepareSession(promptIds, isAborted, steering, images);
+                  prep = await prepareSession(promptIds, isAborted, steering, images, req.onPrefillProgress);
                   if (prep && prep.aborted) { finishReason = 'abort'; }
                   else {
                     S = prep.S;
@@ -3994,7 +4087,7 @@
             const release = await acquireLock();
             try {
               if (!M || !M.ok) throw new Error('NanoJSLLM: model not loaded');
-              prep = await prepareSession(promptIds, isAborted, steering, images);
+              prep = await prepareSession(promptIds, isAborted, steering, images, req.onPrefillProgress);
               if (prep && prep.aborted) { finishReason = 'abort'; }
               else {
                 S = prep.S;
@@ -4070,4 +4163,4 @@
   };
 
 
-/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiIzZWMzNzI5NTU4MDY2N2U4Nzk3ZGMxNWM0ODdkYjVjNiIsImNvbnRlbnRfc2hhMjU2IjoiZmY3ODM4MGI4MzQ1NWNlMzM1NWZiYzQxZDNjOWMwODNlZmU5ZmJkYjZkOWFmYzNmOWZlZGY4YjNmNWI5NWMxMiIsImZpbGUiOiJzcmMvZW5naW5lLmpzIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiNWE2OGI0NTk1NTRlMzVlN2RiMTg5NWM2ODQ5MzE2NTE5OTRmMWVjZmNjNmI2MzkxZjhiODEzZDk4YmViZDBjYSIsInNpZ25hdHVyZSI6ImUzYmJjNmIyNWRhYTQwNTJiZjYyZWU1Nzc5NWExMmUyMGNkZjU0ODZjZDBhYmYyNWZhMGIzZTAzYWIyNDgzNjA2M2I0NjExMWRhMzRmNjhiYjZiYzAxZjk2MDM5YWQzYjM4MmQwYTRhYWRjNjlhNDlhOTBiZTdiNzNjMTZhODAxIn0 */
+/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJhZmRkMjQ4MGYyMDA5M2VlNTlmOTQyOTc0ZTRhMjk5NCIsImNvbnRlbnRfc2hhMjU2IjoiZjRhODAwZTEwMjdiNzhkNGMwOTg2NjQ1NjFhZmRkYWEwNzBmMGNiMTJmMThjYzBiMTEyZDJiZWViZDVlNzFkZiIsImZpbGUiOiJzcmMvZW5naW5lLmpzIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiYTVmZWM2NDIyNTRiZTNlMDZlYzY3MmM2NjA5YmY3NzVkYWUzZjE4YzczODJhMTc4MDBiMzMzZWNiNTQ2MjdlNyIsInNpZ25hdHVyZSI6IjZmMWQ1NzYzMWQ0N2U2NzlkNDI3NzY4ZmM0YmI4NDhjZTIyOTE3ZDFhY2E1YWNkNjlmM2RlYmM5ZWI3YjYwZTQwM2EzZWUxOTBjYTQ0NjhlYjRjYzgwZGEwMTYxOGRhYjNlZThjZWFlNjU5M2Q5MzI0ZGJlMTgwNDdjMTQ5ZDBmIn0 */
