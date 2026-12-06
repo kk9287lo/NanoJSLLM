@@ -176,7 +176,7 @@
       const L = limits();
       if (opts && typeof opts.maxBytes === 'number') {
         L.file = opts.maxBytes;
-        L.elems = Math.max(L.elems, Math.min(0x7fffffff, Math.floor(opts.maxBytes * 4)));
+        L.elems = Math.max(L.elems, Math.min(0x1fffffffffffff, Math.floor(opts.maxBytes * 8)));
         L.head = Math.max(L.head, 64 * 1024 * 1024);
       }
       if (u8.length > L.file) return bad('file');
@@ -270,6 +270,49 @@
         for (let tr = 0; tr < 5; tr++) for (let m = 0; m < 8; m++) out[yo++] = lut[u8[o + 16 + m] * 5 + tr] * d;
         const h0 = u8[o + 24] * 5, h1 = u8[o + 25] * 5;
         for (let tr = 0; tr < 4; tr++) { out[yo++] = lut[h0 + tr] * d; out[yo++] = lut[h1 + tr] * d; }
+      }
+      return out;
+    }
+    if (t.dtype === 'Q2_0_g64') {
+      const nb64 = n / 64;
+      for (let b = 0, yo = 0; b < nb64; b++) {
+        const o = t.off + b * 18, d = T[u8[o] | (u8[o + 1] << 8)];
+        for (let j = 0; j < 16; j++) {
+          const v = u8[o + 2 + j];
+          out[yo++] = ((v & 3) - 1) * d;
+          out[yo++] = (((v >> 2) & 3) - 1) * d;
+          out[yo++] = (((v >> 4) & 3) - 1) * d;
+          out[yo++] = (((v >> 6) & 3) - 1) * d;
+        }
+      }
+      return out;
+    }
+    if (t.dtype === 'TQ1_0') {
+      const nbK = n / 256, lut = PTQ1_LUT;
+      for (let b = 0, yo = 0; b < nbK; b++) {
+        const o = t.off + b * 54, d = T[u8[o + 52] | (u8[o + 53] << 8)];
+        for (let tr = 0; tr < 5; tr++) for (let m = 0; m < 32; m++) out[yo++] = lut[u8[o + m] * 5 + tr] * d;
+        for (let tr = 0; tr < 5; tr++) for (let m = 0; m < 16; m++) out[yo++] = lut[u8[o + 32 + m] * 5 + tr] * d;
+        for (let tr = 0; tr < 4; tr++) for (let m = 0; m < 4; m++) out[yo++] = lut[u8[o + 48 + m] * 5 + tr] * d;
+      }
+      return out;
+    }
+    if (t.dtype === 'TQ2_0') {
+      const nbK = n / 256;
+      for (let b = 0, yo = 0; b < nbK; b++) {
+        const o = t.off + b * 66, d = T[u8[o + 64] | (u8[o + 65] << 8)];
+        for (let g = 0; g < 64; g += 32) {
+          for (let sh = 0; sh < 8; sh += 2) {
+            for (let m = 0; m < 32; m++) out[yo++] = (((u8[o + g + m] >> sh) & 3) - 1) * d;
+          }
+        }
+      }
+      return out;
+    }
+    if (t.dtype === 'MXFP4') {
+      for (let b = 0; b < nb; b++) {
+        const o = t.off + b * 17, d = E8M0_HALF[u8[o]], q = b * 32;
+        for (let j = 0; j < 16; j++) { const v = u8[o + 1 + j]; out[q + j] = KVALUES_MXFP4[v & 15] * d; out[q + j + 16] = KVALUES_MXFP4[v >> 4] * d; }
       }
       return out;
     }
@@ -421,12 +464,13 @@
       const source = _wrapStreamSource(src);
       if (!source || !(source.byteLength >= 10)) return bad('input');
       const L = limits();
+      const total = source.byteLength;
+      L.elems = Math.max(L.elems, Math.min(0x1fffffffffffff, Math.floor(total * 8)));
+      L.head = Math.max(L.head, 64 * 1024 * 1024);
       if (opts && typeof opts.maxBytes === 'number') {
         L.file = opts.maxBytes;
-        L.elems = Math.max(L.elems, Math.min(0x7fffffff, Math.floor(opts.maxBytes * 4)));
-        L.head = Math.max(L.head, 64 * 1024 * 1024);
+        L.elems = Math.max(L.elems, Math.min(0x1fffffffffffff, Math.floor(opts.maxBytes * 8)));
       }
-      const total = source.byteLength;
       const probeHead = await source.readSlice(0, Math.min(total, 64));
       const k = sniff(probeHead);
       if (k === 'code') return bad('code', 0);
@@ -713,4 +757,4 @@
     };
   };
 
-/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiIzZWMzNzI5NTU4MDY2N2U4Nzk3ZGMxNWM0ODdkYjVjNiIsImNvbnRlbnRfc2hhMjU2IjoiMWUyMjcwM2UyNzkzOTliNjBjYjAyZjVlYmI5NTk1MDRmNDVhMmFiMDg2Y2VmYTRhMDhjNzMzYWYyMGJiNzMzOSIsImZpbGUiOiJzcmMvcGFyc2VyLmpzIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiNWE2OGI0NTk1NTRlMzVlN2RiMTg5NWM2ODQ5MzE2NTE5OTRmMWVjZmNjNmI2MzkxZjhiODEzZDk4YmViZDBjYSIsInNpZ25hdHVyZSI6IjYxZTE5NTQ0NWRkMjZiYzYwM2MxNjU5MmZjNWEyNzFkMWQ3OWIzZDU3YTNhZWU1ZDcxZGFmNDRlNTRhNmQ3NGVhMWQ5MDljZjNjODgwZDc0NmRiZGYzNzJjYWMxZmFiMzIyMTUzNjBjNWJlM2RjMzlkMjZlZjU3ZWY4ZTJiNjBjIn0 */
+/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiIzYmVlOGUzMWFlNmVlODU3ZmM1OTFjOTliMDY5NjI2NSIsImNvbnRlbnRfc2hhMjU2IjoiMzVhNmE2NDI4ZmUwYjY4MDAzN2RiMDcwODczODQxZTk0YmJmNWIzOGFmZmJjZjE1YzYzNjBkODUyOWUwZWU2ZiIsImZpbGUiOiJzcmMvcGFyc2VyLmpzIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiY2EwZjBjNDk5YzI2YzhiOWE2ZTUyNTBmMDk5NTg1NTBjZDk1ZDYzNWE1NTc4ZDhiNWIxZWM1NjhlZmE1YzEwNSIsInNpZ25hdHVyZSI6IjVkYTZiNGUxZDI0YzhhNGZhYWMwMmJhMTg5ZjQwYmU1MmNkMjhjNTk2NTUxZTM3MDljYjYyOWY1ZGQ5YzBlZDBkY2NhNDE1MTFmN2UzOGM2Mzc0ZGI5YWUxMjY1NWNhNDQ3NjA4MGQyYmZkMjZiMGM1OGYxZWE3MTNjN2Q1ODAzIn0 */

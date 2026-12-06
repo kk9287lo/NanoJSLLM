@@ -6,16 +6,23 @@
     F8_E4M3: { b: 1 }, F8_E5M2: { b: 1 },
     Q4_1: { blk: 32, bb: 20, run: 1 }, Q5_0: { blk: 32, bb: 22, run: 1 }, Q5_1: { blk: 32, bb: 24, run: 1 }, Q8_1: { blk: 32, bb: 36 },
     Q2_K: { blk: 256, bb: 84, run: 1 }, Q3_K: { blk: 256, bb: 110, run: 1 }, Q4_K: { blk: 256, bb: 144, run: 1 }, Q5_K: { blk: 256, bb: 176, run: 1 }, Q6_K: { blk: 256, bb: 210, run: 1 }, Q8_K: { blk: 256, bb: 292, run: 1 },
-    IQ4_NL: { blk: 32, bb: 18, run: 1 }, IQ4_XS: { blk: 256, bb: 136, run: 1 },
+    IQ2_XXS: { blk: 256, bb: 66 }, IQ2_XS: { blk: 256, bb: 74 }, IQ3_XXS: { blk: 256, bb: 98 }, IQ1_S: { blk: 256, bb: 50 },
+    IQ4_NL: { blk: 32, bb: 18, run: 1 }, IQ3_S: { blk: 256, bb: 110 }, IQ2_S: { blk: 256, bb: 82 }, IQ4_XS: { blk: 256, bb: 136, run: 1 },
+    IQ1_M: { blk: 256, bb: 56 },
+    TQ1_0: { blk: 256, bb: 54, run: 1 }, TQ2_0: { blk: 256, bb: 66, run: 1 }, MXFP4: { blk: 32, bb: 17, run: 1 },
+    Q2_0_g64: { blk: 64, bb: 18, run: 1 },
     PTQ1_0: { blk: 128, bb: 28, run: 1 },
   };
   const KVALUES_IQ4NL = new Int8Array([-127, -104, -83, -65, -49, -35, -22, -10, 1, 13, 25, 38, 53, 69, 89, 113]);
+  const KVALUES_MXFP4 = new Int8Array([0, 1, 2, 3, 4, 6, 8, 12, 0, -1, -2, -3, -4, -6, -8, -12]);
+  const E8M0_HALF = new Float32Array(256);
+  { E8M0_HALF[0] = Math.pow(2, -128); E8M0_HALF[1] = Math.pow(2, -127); for (let e = 2; e < 256; e++) E8M0_HALF[e] = Math.pow(2, e - 128); }
   const PTQ1_LUT = new Int8Array(256 * 5);
   { const p3 = [1, 3, 9, 27, 81]; for (let b = 0; b < 256; b++) for (let n = 0; n < 5; n++) PTQ1_LUT[b * 5 + n] = ((((b * p3[n]) & 255) * 3) >> 8) - 1; }
   /* safepensor の 型の 名前(safetensors と 同じ 綴り) */
   const ST_TY = { F32: 1, F16: 1, BF16: 1, I8: 1, F64: 1, I16: 1, I32: 1, I64: 1, U8: 1, U16: 1, U32: 1, U64: 1, BOOL: 1, F8_E4M3: 1, F8_E5M2: 1 };
   /* ppuf の 型の 番号(GGUF と 同じ 番号) */
-  const PP_TY = { 0: 'F32', 1: 'F16', 2: 'Q4_0', 3: 'Q4_1', 6: 'Q5_0', 7: 'Q5_1', 8: 'Q8_0', 9: 'Q8_1', 10: 'Q2_K', 11: 'Q3_K', 12: 'Q4_K', 13: 'Q5_K', 14: 'Q6_K', 15: 'Q8_K', 20: 'IQ4_NL', 23: 'IQ4_XS', 24: 'I8', 25: 'I16', 26: 'I32', 27: 'I64', 28: 'F64', 30: 'BF16', 36: 'I2_S', 143: 'PTQ1_0' };
+  const PP_TY = { 0: 'F32', 1: 'F16', 2: 'Q4_0', 3: 'Q4_1', 6: 'Q5_0', 7: 'Q5_1', 8: 'Q8_0', 9: 'Q8_1', 10: 'Q2_K', 11: 'Q3_K', 12: 'Q4_K', 13: 'Q5_K', 14: 'Q6_K', 15: 'Q8_K', 16: 'IQ2_XXS', 17: 'IQ2_XS', 18: 'IQ3_XXS', 19: 'IQ1_S', 20: 'IQ4_NL', 21: 'IQ3_S', 22: 'IQ2_S', 23: 'IQ4_XS', 24: 'I8', 25: 'I16', 26: 'I32', 27: 'I64', 28: 'F64', 29: 'IQ1_M', 30: 'BF16', 34: 'TQ1_0', 35: 'TQ2_0', 36: 'I2_S', 39: 'MXFP4', 42: 'Q2_0_g64', 143: 'PTQ1_0' };
   const PP_NUM = {}; for (const k in PP_TY) PP_NUM[PP_TY[k]] = k | 0;
   const LE = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
   const bad = (why, at) => ({ ok: false, why: why, at: at === undefined ? -1 : at });
@@ -131,4 +138,4 @@
   };
 
 
-/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiIzZWMzNzI5NTU4MDY2N2U4Nzk3ZGMxNWM0ODdkYjVjNiIsImNvbnRlbnRfc2hhMjU2IjoiZGNjOWUwNDI2NjI0MmNiZDRkMTllM2JlNmRiMmIyYWQ0NDQ1ZWVjOGJmMTRhMDE0MzNiODM2NDAwMWFlYWZkOSIsImZpbGUiOiJzcmMvcXVhbnQuanMiLCJmb3JtYXQiOiJuYW5vanNsbG0tcHJvdmVuYW5jZS12MSIsInB1YmxpY19rZXkiOiI1YTY4YjQ1OTU1NGUzNWU3ZGIxODk1YzY4NDkzMTY1MTk5NGYxZWNmY2M2YjYzOTFmOGI4MTNkOThiZWJkMGNhIiwic2lnbmF0dXJlIjoiYzBkOTAwZTVkZWMzZGExZTZiY2IxOWYzZmVhOTBkMzQzYjYyYzdkY2UzNDI1YThmMTI0ODgyYTM0MWI1ZDg5MTY2NWM5Zjc2MDZiZTNkZjYxYTRmNzU0ZTUyZGQ0ZTIxY2FjMmRkNDI1MTIyNDg2ZTk1MzdhOWMwNGNkNzU5MGYifQ */
+/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiIzYmVlOGUzMWFlNmVlODU3ZmM1OTFjOTliMDY5NjI2NSIsImNvbnRlbnRfc2hhMjU2IjoiYjEzYTFiNDFiMzYzZTYwYjgwYjcyYzllZDBjMDUwY2ZhYjYyMWViNDZiMTFiZmZmYzEzNDhlZjk5MTAxY2Q2ZiIsImZpbGUiOiJzcmMvcXVhbnQuanMiLCJmb3JtYXQiOiJuYW5vanNsbG0tcHJvdmVuYW5jZS12MSIsInB1YmxpY19rZXkiOiJjYTBmMGM0OTljMjZjOGI5YTZlNTI1MGYwOTk1ODU1MGNkOTVkNjM1YTU1NzhkOGI1YjFlYzU2OGVmYTVjMTA1Iiwic2lnbmF0dXJlIjoiZjkxODQwYzhlYjY0NWU3NmM5ZmM1ZjQzMDk0NjVhNGZiYmEzMTc1ZGZjYjhkYzE1OTVmYmIyOWI5ZmJlNDdkMTc2YjIzZTY0M2QwMDQwNzc0ZDVmNzI1OTFiMWNkNDNlMDQ1NTdhOGZiNTE5ZjIxMzNiM2U2ZjBiZWNjN2FkMDYifQ */
