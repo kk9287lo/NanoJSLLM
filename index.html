@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ja" data-nj-wm="NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiIwOGZjYjlkODU3ZTkyMGJjNDNiMDE4ZGZjYWYxMWRlZiIsImNvbnRlbnRfc2hhMjU2IjoiNDdjODViNDg2ZWYzNDYyMTI4NzY4ZTI4MGJlYTQ2ZTliYjQ5OGJhY2Q0YTI0NzAyZWNhYzc3ZTI3M2NkNTYwMCIsImZpbGUiOiJpbmRleC5odG1sIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiZjM2YWU5MzRkOGUwYzZiNTg1ZDlhZThlMzIyYzc2ZDZiMjIxNjMxZjQ0ZGJhMzI3MjcyZDMwODE3NDFmZmRlNiIsInNpZ25hdHVyZSI6ImY5ZWIwNDY2YWVjZDc4YjQxZWY1NDlhZDYzY2FkYTk3ZGQ3NTE2MzQwZTY0NDFhMTA5YTRlMTA2YTIwNWU1MGU4NzVhNDNiNWE2NjEwNDYwZjRhNjNiNTU3NjQwYmNmNmNlOTkyYjE2MWQxODlhZmExMmViMmU2NDI5NDRjZTBmIn0|ENDNJWM1">
+<html lang="ja" data-nj-wm="NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiI4OWE2ZDc5YTI0Y2FhNjQ5OGI3NmU3MDMzMjExMmIzYyIsImNvbnRlbnRfc2hhMjU2IjoiY2YwMDg0NTE3OGYwNDM5NTNhMDdlMTIyMDNmMTE5NWJlMzdjNTIyODJiYTM5M2NhYjJjYzFiZDI1ZjdiZjJlZCIsImZpbGUiOiJpbmRleC5odG1sIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiYTIwNmU2Y2YwMTkyMzg1YzcxYjIyMTc5MzZiN2E0NTE4ZTdmOTYxZTI0YTJjMzg3YzViZTMzODM5YjQ5NTk5YSIsInNpZ25hdHVyZSI6IjNjMjEzNWI2NTI5ZGEyNTMzZDUxOTVmOGMwYzQ4YzYyMDI3OWY3ZTI3M2JlOTExNDk5MDc0MDYzNWUyNzEyYjQ2MWMyZTdmYWY3ZTdjYjBlYjliZWQwNzI3MzZkMjE4ZDY3NjY5MjQ3MDY4YjIwMjk3ZTQ3Njg3NzE0ODE4NDA5In0|ENDNJWM1">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -73,7 +73,7 @@
     .msg-copy { padding: 1px 7px; font-size: 0.72rem; border-radius: 5px; }
     * { box-sizing: border-box; }
     body {
-      max-width: 900px;
+      max-width: 1280px;
       margin: 0 auto;
       padding: 24px 18px 48px;
       background: var(--bg);
@@ -187,17 +187,36 @@
       background: var(--code-bg);
       border: 1px solid var(--line);
       border-radius: var(--radius-sm);
-      padding: 14px;
-      min-height: 150px;
-      max-height: 420px;
+      padding: 16px;
+      min-height: 180px;
+      height: 520px;
+      max-height: none;
+      max-width: 100%;
+      resize: both;
       overflow: auto;
       margin-bottom: 12px;
-      font-size: 0.9rem;
+      font-size: 0.94rem;
     }
-    .msg { margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+    .msg { margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--line); content-visibility: auto; contain-intrinsic-size: 0 56px; }
     .msg:last-child { border-bottom: 0; margin-bottom: 0; padding-bottom: 0; }
     .role-u { font-weight: 600; font-size: 0.8rem; color: var(--accent); margin-right: 6px; }
     .role-a { font-weight: 600; font-size: 0.8rem; color: var(--ok); margin-right: 6px; }
+    .mode-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+    .seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); overflow: hidden; background: var(--subtle); }
+    .seg button { border: 0; border-radius: 0; background: transparent; color: var(--muted); padding: 5px 12px; font-size: 0.8rem; font-weight: 600; }
+    .seg button.active { background: var(--accent); color: #fff; }
+    .code-panel { margin-bottom: 12px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--subtle); padding: 10px; }
+    .ws-grid { display: grid; grid-template-columns: minmax(170px, 240px) 1fr; gap: 10px; margin-top: 8px; }
+    @media (max-width: 720px) { .ws-grid { grid-template-columns: 1fr; } }
+    .ws-tree { background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-sm); max-height: 220px; overflow: auto; padding: 6px; font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 0.78rem; }
+    .ws-item { display: flex; justify-content: space-between; gap: 6px; padding: 4px 6px; border-radius: 4px; cursor: pointer; color: var(--ink); }
+    .ws-item:hover { background: var(--subtle); }
+    .ws-item.active { background: var(--accent); color: #fff; }
+    .ws-ed-wrap { display: flex; flex-direction: column; gap: 6px; }
+    .ws-ed-wrap textarea { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 0.8rem; min-height: 150px; }
+    .ws-preview { background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 8px; max-height: 180px; overflow: auto; }
+    .art-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--paper); font-size: 0.76rem; color: var(--ink); text-decoration: none; cursor: pointer; }
+    .art-chip:hover { border-color: var(--accent); color: var(--accent); }
     pre {
       background: var(--code-bg);
       border: 1px solid var(--line);
@@ -227,8 +246,8 @@
       gap: 8px;
     }
   </style>
-  <meta name="x-nanojsllm-provenance" content="NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiIwOGZjYjlkODU3ZTkyMGJjNDNiMDE4ZGZjYWYxMWRlZiIsImNvbnRlbnRfc2hhMjU2IjoiNDdjODViNDg2ZWYzNDYyMTI4NzY4ZTI4MGJlYTQ2ZTliYjQ5OGJhY2Q0YTI0NzAyZWNhYzc3ZTI3M2NkNTYwMCIsImZpbGUiOiJpbmRleC5odG1sIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiZjM2YWU5MzRkOGUwYzZiNTg1ZDlhZThlMzIyYzc2ZDZiMjIxNjMxZjQ0ZGJhMzI3MjcyZDMwODE3NDFmZmRlNiIsInNpZ25hdHVyZSI6ImY5ZWIwNDY2YWVjZDc4YjQxZWY1NDlhZDYzY2FkYTk3ZGQ3NTE2MzQwZTY0NDFhMTA5YTRlMTA2YTIwNWU1MGU4NzVhNDNiNWE2NjEwNDYwZjRhNjNiNTU3NjQwYmNmNmNlOTkyYjE2MWQxODlhZmExMmViMmU2NDI5NDRjZTBmIn0|ENDNJWM1">
-  <!-- NJWM1|hex:7b22617574686f7273223a5b226b6b393238376c6f222c2250686f656e69785f415054225d2c226275696c645f6964223a223038666362396438353765393230626334336230313864666361663131646566222c22636f6e74656e745f736861323536223a2234376338356234383665663334363231323837363865323830626561343665396262343938626163643461323437303265636163373765323733636435363030222c2266696c65223a22696e6465782e68746d6c222c22666f726d6174223a226e616e6f6a736c6c6d2d70726f76656e616e63652d7631222c227075626c69635f6b6579223a2266333661653933346438653063366235383564396165386533323263373664366232323136333166343464626133323732373264333038313734316666646536222c227369676e6174757265223a226639656230343636616563643738623431656635343961643633636164613937646437353136333430653634343161313039613465313036613230356535306538373561343362356136363130343630663461363362353537363430626366366365393932623136316431383961666131326562326536343239343463653066227d|ENDNJWM1 -->
+  <meta name="x-nanojsllm-provenance" content="NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiI4OWE2ZDc5YTI0Y2FhNjQ5OGI3NmU3MDMzMjExMmIzYyIsImNvbnRlbnRfc2hhMjU2IjoiY2YwMDg0NTE3OGYwNDM5NTNhMDdlMTIyMDNmMTE5NWJlMzdjNTIyODJiYTM5M2NhYjJjYzFiZDI1ZjdiZjJlZCIsImZpbGUiOiJpbmRleC5odG1sIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiYTIwNmU2Y2YwMTkyMzg1YzcxYjIyMTc5MzZiN2E0NTE4ZTdmOTYxZTI0YTJjMzg3YzViZTMzODM5YjQ5NTk5YSIsInNpZ25hdHVyZSI6IjNjMjEzNWI2NTI5ZGEyNTMzZDUxOTVmOGMwYzQ4YzYyMDI3OWY3ZTI3M2JlOTExNDk5MDc0MDYzNWUyNzEyYjQ2MWMyZTdmYWY3ZTdjYjBlYjliZWQwNzI3MzZkMjE4ZDY3NjY5MjQ3MDY4YjIwMjk3ZTQ3Njg3NzE0ODE4NDA5In0|ENDNJWM1">
+  <!-- NJWM1|hex:7b22617574686f7273223a5b226b6b393238376c6f222c2250686f656e69785f415054225d2c226275696c645f6964223a223839613664373961323463616136343938623736653730333332313132623363222c22636f6e74656e745f736861323536223a2263663030383435313738663034333935336130376531323230336631313935626533376335323238326261333933636162326363316264323566376266326564222c2266696c65223a22696e6465782e68746d6c222c22666f726d6174223a226e616e6f6a736c6c6d2d70726f76656e616e63652d7631222c227075626c69635f6b6579223a2261323036653663663031393233383563373162323231373933366237613435313865376639363165323461326333383763356265333338333962343935393961222c227369676e6174757265223a223363323133356236353239646132353333643531393566386330633438633632303237396637653237336265393131343939303734303633356532373132623436316332653766616637653763623065623962656430373237333664323138643637363639323437303638623230323937653437363837373134383138343039227d|ENDNJWM1 -->
 </head>
 <body>
   <header>
@@ -237,6 +256,7 @@
       <div class="note" style="margin:2px 0 0;" data-i18n="subtitle">外部ライブラリなし・純粋なJSだけで動くローカルLLM (.gguf / .safetensors)</div>
     </div>
     <nav style="align-items:center;">
+      <a href="./chat.html" data-i18n="modeChat">Chat</a>
       <a href="./editor.html" data-i18n="navEditor">モデル編集</a>
       <a href="./multi.html" data-i18n="navMulti">マルチ・連携</a>
       <a href="./embed.html" data-i18n="navEmbed">埋込版</a>
@@ -251,6 +271,7 @@
     <div class="tel-card"><div class="tel-k" data-i18n="telGpu">GPU / KV キャッシュ</div><div id="telGpuV" class="tel-v">--</div></div>
     <div class="tel-card"><div class="tel-k" data-i18n="telSpeed">スループット</div><div id="telSpeedV" class="tel-v">--</div></div>
     <div class="tel-card"><div class="tel-k" data-i18n="telEta">進捗 / 推定残り時間</div><div id="telEtaV" class="tel-v" data-i18n="telIdle">待機中</div><div class="tel-meter"><i id="telEtaBar"></i></div></div>
+    <div class="tel-card"><div class="tel-k" data-i18n="telCtx">コンテキスト使用率</div><div id="telCtxV" class="tel-v">--</div><div class="tel-meter"><i id="telCtxBar"></i></div></div>
   </section>
 
   <fieldset>
@@ -278,6 +299,80 @@
 
   <fieldset>
     <legend data-i18n="secChat">チャット</legend>
+    <div class="mode-bar">
+      <div class="seg" role="tablist" aria-label="Chat / Code Mode">
+        <button id="modeChatBtn" type="button" class="active" data-i18n="modeChat">Chat</button>
+        <button id="modeCodeBtn" type="button" data-i18n="modeCode">Code (自律エージェント)</button>
+      </div>
+      <div class="row" style="gap:10px;align-items:center;">
+        <label class="note" style="margin:0;display:inline-flex;align-items:center;gap:4px;">
+          <span data-i18n="lblChatHeight">枠高さ</span>
+          <input id="chatHeightRange" type="range" min="180" max="1200" step="20" value="520" style="width:92px;padding:0;border:0;background:transparent;">
+          <span id="chatHeightVal" style="min-width:44px;font-variant-numeric:tabular-nums;">520px</span>
+        </label>
+        <select id="chatWidthSel" aria-label="Page Width" style="padding:2px 6px;border:1px solid var(--line);background:var(--field);color:var(--ink);font-size:0.78rem;">
+          <option value="960px">960px</option>
+          <option value="1280px" selected>1280px</option>
+          <option value="1600px">1600px</option>
+          <option value="100%" data-i18n="optWidthFull">幅: 全幅</option>
+        </select>
+        <label class="note" style="margin:0;display:inline-flex;align-items:center;gap:4px;cursor:pointer;">
+          <input id="autoScrollChk" type="checkbox" checked style="width:auto;"> <span data-i18n="lblAutoScroll">オートスクロール</span>
+        </label>
+      </div>
+    </div>
+    <div id="codeWorkspacePanel" class="code-panel" style="display:none;">
+      <div class="row" style="align-items:center;gap:6px;">
+        <input id="wsDirFallback" type="file" webkitdirectory directory multiple style="display:none;">
+        <button id="openDirBtn" type="button" style="padding:4px 10px;font-size:0.78rem;" data-i18n="btnOpenDir">フォルダを開く (ローカル直結)</button>
+        <button id="wsNewFileBtn" type="button" class="sub" style="padding:4px 9px;font-size:0.78rem;" data-i18n="btnNewFile">新規ファイル</button>
+        <button id="wsSpawnToggleBtn" type="button" class="sub" style="padding:4px 9px;font-size:0.78rem;" data-i18n="btnSpawn">ファイル産卵 (PNG/SVG/WAV/ZIP/BIN)</button>
+        <button id="wsUndoBtn" type="button" class="sub" style="padding:4px 9px;font-size:0.78rem;" data-i18n="btnUndo">Undo</button>
+        <button id="wsExportZipBtn" type="button" class="sub" style="padding:4px 9px;font-size:0.78rem;" data-i18n="btnExportZip">ZIP 一括書出</button>
+        <label class="note" style="margin:0;display:inline-flex;align-items:center;gap:4px;"><span data-i18n="lblMaxSteps">最大ステップ</span> <input id="agentMaxSteps" type="number" value="10" min="1" max="24" style="width:52px;padding:3px 5px;"></label>
+        <label class="note" style="margin:0;display:inline-flex;align-items:center;gap:4px;"><input id="agentAutoApprove" type="checkbox" checked style="width:auto;"> <span data-i18n="lblAutoApprove">自律実行 (書込確認なし)</span></label>
+      </div>
+      <div id="wsStatusLine" class="note" style="margin-top:4px;">virtual-project</div>
+      <div id="wsSpawnBar" style="display:none;margin-top:8px;padding:8px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--paper);">
+        <div class="row" style="gap:6px;align-items:center;">
+          <select id="spawnKindSel" style="padding:4px 6px;border:1px solid var(--line);background:var(--field);color:var(--ink);font-size:0.78rem;">
+            <option value="png">PNG</option>
+            <option value="svg">SVG</option>
+            <option value="wav">WAV</option>
+            <option value="json">JSON</option>
+            <option value="csv">CSV</option>
+            <option value="html">HTML</option>
+            <option value="base64">Base64 BIN</option>
+            <option value="zip">ZIP</option>
+          </select>
+          <input id="spawnPathIn" type="text" placeholder="output/sample.png" style="width:170px;padding:4px 6px;font-size:0.78rem;">
+          <input id="spawnContentIn" type="text" data-i18n-ph="phSpawnContent" placeholder="内容 / テキスト / 周波数(例:440) / Base64" style="flex:1;min-width:160px;padding:4px 6px;font-size:0.78rem;">
+          <button id="spawnRunBtn" type="button" style="padding:4px 10px;font-size:0.78rem;" data-i18n="btnSpawnRun">産卵実行</button>
+        </div>
+      </div>
+      <div class="ws-grid">
+        <div id="wsTree" class="ws-tree" data-i18n="wsEmpty">(ファイルなし — フォルダを開くかエージェントに生成を指示)</div>
+        <div class="ws-ed-wrap">
+          <div class="row" style="align-items:center;justify-content:space-between;gap:6px;">
+            <code id="wsCurPath" data-i18n="wsNoneSel">(未選択)</code>
+            <div class="row" style="gap:5px;">
+              <button id="wsSaveFileBtn" type="button" class="sub" style="padding:3px 8px;font-size:0.76rem;" disabled data-i18n="btnSave">保存</button>
+              <button id="wsRunJsBtn" type="button" class="sub" style="padding:3px 8px;font-size:0.76rem;" disabled data-i18n="btnRunJs">JS実行テスト</button>
+              <button id="wsDlFileBtn" type="button" class="sub" style="padding:3px 8px;font-size:0.76rem;" disabled data-i18n="btnDownload">DL</button>
+              <button id="wsDelFileBtn" type="button" class="danger" style="padding:3px 8px;font-size:0.76rem;" disabled data-i18n="btnDelete">削除</button>
+            </div>
+          </div>
+          <textarea id="wsEditor" rows="6" data-i18n-ph="phWsEditor" placeholder="左のファイルを選択して編集・保存できます" disabled></textarea>
+          <div id="wsPreview" class="ws-preview" style="display:none;"></div>
+        </div>
+      </div>
+      <div id="wsArtifacts" class="row" style="margin-top:8px;gap:6px;flex-wrap:wrap;"></div>
+      <div class="row" style="margin-top:6px;gap:6px;">
+        <button type="button" class="sub" data-sample="ワークスペースに todo.js とテスト test.js を作成し、run_js でテスト実行して全パスするまで自律修正してから finish してください。" style="padding:3px 7px;font-size:0.76rem;">自律コード生成+テスト</button>
+        <button type="button" class="sub" data-sample="プロジェクト内の全ファイルを list_dir と read_file で調査し、問題点があれば edit_file で修正してください。" style="padding:3px 7px;font-size:0.76rem;">フォルダ調査+自動修正</button>
+        <button type="button" class="sub" data-sample="spawn_artifact を使って art/badge.png (PNG画像) と audio/chime.wav (WAV音声, freq=523, duration=0.5) と data/report.csv を産卵し、最後に ZIP にまとめてください。" style="padding:3px 7px;font-size:0.76rem;">画像+音声+CSV+ZIP産卵</button>
+      </div>
+    </div>
     <div id="chatLog"></div>
     <div class="row" style="margin-top:6px;align-items:center;">
       <input id="attachFile" type="file" multiple accept=".png,.jpg,.jpeg,.webp,.gif,.bmp,.txt,.md,.json,.csv,.tsv,.js,.ts,.py,.html,.css,.xml,.yaml,.yml,.log,.wav" style="display:none">
@@ -303,8 +398,20 @@
       </div>
     </div>
     <div id="attachList" class="row" style="margin-top:6px;gap:6px;flex-wrap:wrap;"></div>
+    <div id="ragDropZone" class="drop" style="margin-top:8px;padding:8px 10px;text-align:left;">
+      <input id="ragFilesIn" type="file" multiple style="display:none">
+      <input id="ragFolderIn" type="file" webkitdirectory directory multiple style="display:none">
+      <div class="row" style="align-items:center;gap:6px;flex-wrap:wrap;">
+        <strong style="font-size:0.8rem;color:var(--accent);" data-i18n="secRag">参照 RAG (個別・複数ファイル / フォルダ)</strong>
+        <button id="ragAddFilesBtn" type="button" class="sub" style="padding:3px 8px;font-size:0.76rem;" data-i18n="btnRagFiles">ファイル追加 (個別・複数)</button>
+        <button id="ragAddFolderBtn" type="button" class="sub" style="padding:3px 8px;font-size:0.76rem;" data-i18n="btnRagFolder">フォルダ追加</button>
+        <button id="ragClearBtn" type="button" class="sub" style="padding:3px 8px;font-size:0.76rem;" data-i18n="btnRagClear">RAGクリア</button>
+        <span class="note" style="margin:0;" data-i18n="ragDropHint">ファイル(1件・複数)またはフォルダをここにドロップ</span>
+      </div>
+      <div id="ragStatusEl" class="note" style="margin-top:4px;font-family:ui-monospace,Consolas,monospace;font-size:0.76rem;" data-i18n="ragEmpty">RAG未読込 (0件 / 0チャンク)</div>
+    </div>
     <label for="prompt" data-i18n="lblInput">メッセージ</label>
-    <textarea id="prompt" rows="2" data-i18n-val="defaultPrompt">Windowsで開いているポートを確認したい</textarea>
+    <textarea id="prompt" rows="4" data-i18n-val="defaultPrompt">Windowsで開いているポートを確認したい</textarea>
     <div class="row" style="margin-top:6px;">
       <button type="button" class="sub" data-sample="Windowsで開いているポートを確認したい" style="padding:3px 7px;font-size:0.78rem;">Windows port</button>
       <button type="button" class="sub" data-sample="Linuxで開いているポートを確認する" style="padding:3px 7px;font-size:0.78rem;">Linux port</button>
@@ -342,9 +449,60 @@
             <option value="f32">F32</option>
           </select>
         </div>
+        <div>
+          <label for="photonKvSel" data-i18n="lblPhotonKv">PHOTON 階層 KV 圧縮</label>
+          <select id="photonKvSel" style="width:100%;">
+            <option value="off" data-i18n="optPhotonOff">OFF (標準フラットKV)</option>
+            <option value="4x4" data-i18n="optPhoton4x4">ON (C1=4, C2=4 · 最大16x圧縮)</option>
+            <option value="2x2" data-i18n="optPhoton2x2">ON (C1=2, C2=2 · 高精度4x圧縮)</option>
+          </select>
+        </div>
+        <div>
+          <label for="autoCompactSel" data-i18n="lblAutoCompact">自動コンテキスト圧縮</label>
+          <select id="autoCompactSel" style="width:100%;">
+            <option value="80" data-i18n="optCompact80">ON (80%到達で自動圧縮 · 推奨)</option>
+            <option value="70" data-i18n="optCompact70">ON (70%到達で自動圧縮)</option>
+            <option value="90" data-i18n="optCompact90">ON (90%到達で自動圧縮)</option>
+            <option value="0" data-i18n="optCompactOff">OFF (手動のみ)</option>
+          </select>
+        </div>
+        <div><label for="compactKeepEl" data-i18n="lblCompactKeep">圧縮時の直近保持数</label><input id="compactKeepEl" type="number" value="4" min="1" max="20"></div>
+        <div><label for="compactMaxCharsEl" data-i18n="lblCompactChars">圧縮要約の上限文字数</label><input id="compactMaxCharsEl" type="number" value="900" min="200" max="4000" step="100"></div>
+        <div>
+          <label for="autoLoadModelSel" data-i18n="lblAutoLoadModel">前回モデル自動読み込み</label>
+          <select id="autoLoadModelSel" style="width:100%;">
+            <option value="off" data-i18n="optAutoLoadOff">OFF (手動読み込み)</option>
+            <option value="on" data-i18n="optAutoLoadOn">ON (起動時に自動読込)</option>
+          </select>
+        </div>
+        <div>
+          <label for="ragEnableSel" data-i18n="lblRagEnable">参照 RAG (プロジェクト検索)</label>
+          <select id="ragEnableSel" style="width:100%;">
+            <option value="on">ON</option>
+            <option value="off">OFF</option>
+          </select>
+        </div>
+        <div><label for="ragTopKEl" data-i18n="lblRagTopK">RAG Top-K</label><input id="ragTopKEl" type="number" value="4" min="1" max="12"></div>
+        <div><label for="ragChunkEl" data-i18n="lblRagChunk">RAG チャンクサイズ</label><input id="ragChunkEl" type="number" value="320" min="120" max="1200" step="40"></div>
+        <div>
+          <label for="autoStructSel" data-i18n="lblAutoStruct">プロジェクト構成自動読込</label>
+          <select id="autoStructSel" style="width:100%;">
+            <option value="on">ON</option>
+            <option value="off">OFF</option>
+          </select>
+        </div>
+        <div>
+          <label for="guardModeSel" data-i18n="lblGuardMode">インジェクション防御</label>
+          <select id="guardModeSel" style="width:100%;">
+            <option value="strict" data-i18n="optGuardStrict">厳格 (汚染時は全書込/実行を遮断)</option>
+            <option value="balanced" data-i18n="optGuardBalanced">標準 (汚染時は削除/JS実行を遮断)</option>
+          </select>
+        </div>
       </div>
       <div class="row" style="margin-top:8px;">
         <button id="applyEngineBtn" type="button" class="sub" style="padding:4px 10px;font-size:0.78rem;" data-i18n="btnApplyEngine">エンジン設定を適用</button>
+        <button id="savePrefsBtn" type="button" class="sub" style="padding:4px 10px;font-size:0.78rem;" data-i18n="btnSavePrefs">設定を保存</button>
+        <button id="resetPrefsBtn" type="button" class="sub" style="padding:4px 10px;font-size:0.78rem;" data-i18n="btnResetPrefs">設定を初期化</button>
       </div>
     </details>
     <details style="margin-top:8px;">
@@ -354,6 +512,7 @@
     <div class="row" style="margin-top:10px;">
       <button id="run" disabled data-i18n="btnSend">送信</button>
       <button id="stop" class="danger" disabled data-i18n="btnStop">停止</button>
+      <button id="compactBtn" type="button" class="sub" disabled data-i18n="btnCompact">コンテキスト圧縮</button>
       <button id="resetChat" class="sub" disabled data-i18n="btnClear">履歴を消す</button>
       <select id="sessionModeSel" aria-label="Session Persistence" style="padding:5px 8px;border:1px solid var(--line);background:var(--field);color:var(--ink);font-size:0.8rem;">
         <option value="persist" data-i18n="sessPersist">セッション保持: ON (閉じても復元)</option>
@@ -438,8 +597,364 @@
     const lowMemSel = document.getElementById('lowMemSel');
     const vramBudgetEl = document.getElementById('vramBudgetEl');
     const kvQuantSel = document.getElementById('kvQuantSel');
+    const photonKvSel = document.getElementById('photonKvSel');
+    const autoCompactSel = document.getElementById('autoCompactSel');
+    const compactKeepEl = document.getElementById('compactKeepEl');
+    const compactMaxCharsEl = document.getElementById('compactMaxCharsEl');
+    const autoLoadModelSel = document.getElementById('autoLoadModelSel');
+    const ragEnableSel = document.getElementById('ragEnableSel');
+    const ragTopKEl = document.getElementById('ragTopKEl');
+    const ragChunkEl = document.getElementById('ragChunkEl');
+    const autoStructSel = document.getElementById('autoStructSel');
+    const guardModeSel = document.getElementById('guardModeSel');
+    const savePrefsBtn = document.getElementById('savePrefsBtn');
+    const resetPrefsBtn = document.getElementById('resetPrefsBtn');
+    const compactBtn = document.getElementById('compactBtn');
+    const telCtxV = document.getElementById('telCtxV');
+    const telCtxBar = document.getElementById('telCtxBar');
     const applyEngineBtn = document.getElementById('applyEngineBtn');
     const traceOutEl = document.getElementById('traceOut');
+    const modeChatBtn = document.getElementById('modeChatBtn');
+    const modeCodeBtn = document.getElementById('modeCodeBtn');
+    const autoScrollChk = document.getElementById('autoScrollChk');
+    const codeWorkspacePanel = document.getElementById('codeWorkspacePanel');
+    const openDirBtn = document.getElementById('openDirBtn');
+    const wsDirFallback = document.getElementById('wsDirFallback');
+    const wsNewFileBtn = document.getElementById('wsNewFileBtn');
+    const wsSpawnToggleBtn = document.getElementById('wsSpawnToggleBtn');
+    const wsSpawnBar = document.getElementById('wsSpawnBar');
+    const spawnKindSel = document.getElementById('spawnKindSel');
+    const spawnPathIn = document.getElementById('spawnPathIn');
+    const spawnContentIn = document.getElementById('spawnContentIn');
+    const spawnRunBtn = document.getElementById('spawnRunBtn');
+    const wsUndoBtn = document.getElementById('wsUndoBtn');
+    const wsExportZipBtn = document.getElementById('wsExportZipBtn');
+    const agentMaxStepsEl = document.getElementById('agentMaxSteps');
+    const agentAutoApproveEl = document.getElementById('agentAutoApprove');
+    const wsStatusLine = document.getElementById('wsStatusLine');
+    const wsTreeEl = document.getElementById('wsTree');
+    const wsCurPathEl = document.getElementById('wsCurPath');
+    const wsEditorEl = document.getElementById('wsEditor');
+    const wsPreviewEl = document.getElementById('wsPreview');
+    const wsSaveFileBtn = document.getElementById('wsSaveFileBtn');
+    const wsRunJsBtn = document.getElementById('wsRunJsBtn');
+    const wsDlFileBtn = document.getElementById('wsDlFileBtn');
+    const wsDelFileBtn = document.getElementById('wsDelFileBtn');
+    const wsArtifactsEl = document.getElementById('wsArtifacts');
+    let appMode = 'chat';
+    let wsActivePath = '';
+    const workspace = NanoJSLLM.createWorkspace({ name: 'virtual-project' });
+    let projectRag = NanoJSLLM.createOfflineRAG({ chunkSize: Number(ragChunkEl && ragChunkEl.value) || 320 });
+    const PREFS_KEY = 'nanojsllm_prefs_v1';
+    const LAST_URL_KEY = 'nanojsllm_last_model_url';
+    const DEFAULT_PREFS = {
+      max: '256', temp: '0', topk: '40', topp: '0.95', repp: '1.0', seed: '1', stopSeq: '', sysPrompt: '',
+      lowMem: 'auto', vramBudget: '0', kvQuant: 'auto', photonKv: 'off', autoCompact: '80', compactKeep: '4', compactMaxChars: '900',
+      autoScroll: true, mode: 'chat', maxSteps: '10', autoApprove: true,
+      autoLoadModel: 'off', ragEnable: 'on', ragTopK: '4', ragChunk: '320', autoStruct: 'on', guardMode: 'strict'
+    };
+    const readPrefsFromUi = () => ({
+      max: maxEl.value, temp: tempEl.value, topk: topkEl.value, topp: toppEl.value, repp: reppEl.value, seed: seedEl.value,
+      stopSeq: stopSeqEl ? stopSeqEl.value : '', sysPrompt: sysPromptEl ? sysPromptEl.value : '',
+      lowMem: lowMemSel ? lowMemSel.value : 'auto', vramBudget: vramBudgetEl ? vramBudgetEl.value : '0',
+      kvQuant: kvQuantSel ? kvQuantSel.value : 'auto', photonKv: photonKvSel ? photonKvSel.value : 'off',
+      autoCompact: autoCompactSel ? autoCompactSel.value : '80', compactKeep: compactKeepEl ? compactKeepEl.value : '4',
+      compactMaxChars: compactMaxCharsEl ? compactMaxCharsEl.value : '900',
+      autoScroll: !autoScrollChk || autoScrollChk.checked, mode: appMode,
+      maxSteps: agentMaxStepsEl ? agentMaxStepsEl.value : '10', autoApprove: !agentAutoApproveEl || agentAutoApproveEl.checked,
+      autoLoadModel: autoLoadModelSel ? autoLoadModelSel.value : 'off',
+      ragEnable: ragEnableSel ? ragEnableSel.value : 'on', ragTopK: ragTopKEl ? ragTopKEl.value : '4',
+      ragChunk: ragChunkEl ? ragChunkEl.value : '320', autoStruct: autoStructSel ? autoStructSel.value : 'on',
+      guardMode: guardModeSel ? guardModeSel.value : 'strict'
+    });
+    const applyPrefsToUi = (p) => {
+      const cfg = Object.assign({}, DEFAULT_PREFS, p || {});
+      maxEl.value = cfg.max; tempEl.value = cfg.temp; topkEl.value = cfg.topk; toppEl.value = cfg.topp; reppEl.value = cfg.repp; seedEl.value = cfg.seed;
+      if (stopSeqEl) stopSeqEl.value = cfg.stopSeq;
+      if (sysPromptEl) sysPromptEl.value = cfg.sysPrompt;
+      if (lowMemSel) lowMemSel.value = cfg.lowMem;
+      if (vramBudgetEl) vramBudgetEl.value = cfg.vramBudget;
+      if (kvQuantSel) kvQuantSel.value = cfg.kvQuant;
+      if (photonKvSel) photonKvSel.value = cfg.photonKv;
+      if (autoCompactSel) autoCompactSel.value = cfg.autoCompact;
+      if (compactKeepEl) compactKeepEl.value = cfg.compactKeep;
+      if (compactMaxCharsEl) compactMaxCharsEl.value = cfg.compactMaxChars;
+      if (autoScrollChk) autoScrollChk.checked = cfg.autoScroll !== false;
+      if (agentMaxStepsEl) agentMaxStepsEl.value = cfg.maxSteps;
+      if (agentAutoApproveEl) agentAutoApproveEl.checked = cfg.autoApprove !== false;
+      if (autoLoadModelSel) autoLoadModelSel.value = cfg.autoLoadModel;
+      if (ragEnableSel) ragEnableSel.value = cfg.ragEnable;
+      if (ragTopKEl) ragTopKEl.value = cfg.ragTopK;
+      if (ragChunkEl) ragChunkEl.value = cfg.ragChunk;
+      if (autoStructSel) autoStructSel.value = cfg.autoStruct;
+      if (guardModeSel) guardModeSel.value = cfg.guardMode;
+      projectRag = NanoJSLLM.createOfflineRAG({ chunkSize: Number(cfg.ragChunk) || 320 });
+      setAppMode(cfg.mode);
+    };
+    const savePrefsNow = () => {
+      try { localStorage.setItem(PREFS_KEY, JSON.stringify(readPrefsFromUi())); } catch (_) {}
+    };
+    if (savePrefsBtn) savePrefsBtn.addEventListener('click', () => {
+      projectRag = NanoJSLLM.createOfflineRAG({ chunkSize: Number(ragChunkEl && ragChunkEl.value) || 320 });
+      savePrefsNow();
+      metricsEl.textContent = tr('msgPrefsSaved');
+    });
+    if (resetPrefsBtn) resetPrefsBtn.addEventListener('click', () => {
+      try { localStorage.removeItem(PREFS_KEY); localStorage.removeItem(LAST_URL_KEY); } catch (_) {}
+      if (window.NanoKeepAlive) NanoKeepAlive.clearState();
+      applyPrefsToUi(DEFAULT_PREFS);
+      metricsEl.textContent = tr('msgPrefsSaved');
+    });
+    const scrollChatIfAuto = () => { if (!autoScrollChk || autoScrollChk.checked) chatLogEl.scrollTop = chatLogEl.scrollHeight; };
+    try {
+      const savedAS = localStorage.getItem('nanojsllm_autoscroll');
+      if (savedAS === '0' && autoScrollChk) autoScrollChk.checked = false;
+    } catch (_) {}
+    if (autoScrollChk) autoScrollChk.addEventListener('change', () => {
+      try { localStorage.setItem('nanojsllm_autoscroll', autoScrollChk.checked ? '1' : '0'); } catch (_) {}
+    });
+    const chatHeightRange = document.getElementById('chatHeightRange');
+    const chatHeightVal = document.getElementById('chatHeightVal');
+    const chatWidthSel = document.getElementById('chatWidthSel');
+    const applyChatSize = (h, w, save) => {
+      if (h && chatLogEl) {
+        const ch = Math.max(180, Math.min(1400, Math.round(Number(h) || 520)));
+        chatLogEl.style.height = ch + 'px';
+        if (chatHeightRange) chatHeightRange.value = String(Math.min(1200, ch));
+        if (chatHeightVal) chatHeightVal.textContent = ch + 'px';
+        if (save) try { localStorage.setItem('nanojsllm_chat_h', String(ch)); } catch (_) {}
+      }
+      if (w) {
+        document.body.style.maxWidth = w;
+        if (chatLogEl) chatLogEl.style.width = '';
+        if (chatWidthSel) chatWidthSel.value = w;
+        if (save) try { localStorage.setItem('nanojsllm_chat_w', w); } catch (_) {}
+      }
+    };
+    try {
+      const sh = localStorage.getItem('nanojsllm_chat_h');
+      const sw = localStorage.getItem('nanojsllm_chat_w');
+      applyChatSize(sh || 520, sw || '1280px', false);
+    } catch (_) {}
+    if (chatHeightRange) chatHeightRange.addEventListener('input', () => applyChatSize(chatHeightRange.value, null, true));
+    if (chatWidthSel) chatWidthSel.addEventListener('change', () => applyChatSize(null, chatWidthSel.value, true));
+    if (typeof ResizeObserver === 'function' && chatLogEl) {
+      let _roTimer = null;
+      new ResizeObserver(() => {
+        const curH = Math.round(chatLogEl.getBoundingClientRect().height);
+        if (curH >= 180) {
+          if (chatHeightRange) chatHeightRange.value = String(Math.min(1200, curH));
+          if (chatHeightVal) chatHeightVal.textContent = curH + 'px';
+          clearTimeout(_roTimer);
+          _roTimer = setTimeout(() => { try { localStorage.setItem('nanojsllm_chat_h', String(curH)); } catch (_) {} }, 200);
+        }
+      }).observe(chatLogEl);
+    }
+    const setAppMode = (mode) => {
+      appMode = mode === 'code' ? 'code' : 'chat';
+      if (modeChatBtn) modeChatBtn.classList.toggle('active', appMode === 'chat');
+      if (modeCodeBtn) modeCodeBtn.classList.toggle('active', appMode === 'code');
+      if (codeWorkspacePanel) codeWorkspacePanel.style.display = appMode === 'code' ? 'block' : 'none';
+      if (appMode === 'code') refreshWsTree();
+    };
+    if (modeChatBtn) modeChatBtn.addEventListener('click', () => setAppMode('chat'));
+    if (modeCodeBtn) modeCodeBtn.addEventListener('click', () => setAppMode('code'));
+    const downloadBlob = (u8, mime, filename) => {
+      const blob = new Blob([u8], { type: mime || 'application/octet-stream' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = filename.split('/').pop() || 'artifact.bin'; a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+    };
+    const renderArtifactChip = (art) => {
+      if (!wsArtifactsEl || !art || !art.path) return;
+      const chip = document.createElement('button');
+      chip.type = 'button'; chip.className = 'art-chip';
+      chip.textContent = art.path + ' (' + (art.bytes || 0) + 'B)';
+      chip.addEventListener('click', () => {
+        openWsFile(art.path);
+        const ent = workspace.getEntry(art.path);
+        if (ent && ent.u8) downloadBlob(ent.u8, ent.mime, art.path);
+      });
+      wsArtifactsEl.appendChild(chip);
+    };
+    const refreshWsTree = () => {
+      const ls = workspace.listDir('');
+      if (wsStatusLine) {
+        const st = workspace.stats();
+        wsStatusLine.textContent = 'ワークスペース: ' + st.root + ' (' + (st.localDisk ? 'ローカルディスク直結' : '仮想FS') + ' · ' + st.files + ' files · Undo ' + st.undoDepth + ')';
+      }
+      if (!wsTreeEl) return;
+      wsTreeEl.textContent = '';
+      if (!ls.ok || !ls.files.length) {
+        wsTreeEl.textContent = '(ファイルなし — フォルダを開くかエージェントに生成を指示)';
+        return;
+      }
+      for (const f of ls.files) {
+        const row = document.createElement('div');
+        row.className = 'ws-item' + (f.path === wsActivePath ? ' active' : '');
+        const left = document.createElement('span'); left.textContent = f.path;
+        const right = document.createElement('span'); right.style.opacity = '0.7'; right.textContent = f.bytes >= 1024 ? ((f.bytes / 1024).toFixed(1) + 'K') : (f.bytes + 'B');
+        row.appendChild(left); row.appendChild(right);
+        row.addEventListener('click', () => openWsFile(f.path));
+        wsTreeEl.appendChild(row);
+      }
+    };
+    const openWsFile = async (p) => {
+      const r = await workspace.readFile(p);
+      if (!r.ok) return;
+      wsActivePath = r.path;
+      if (wsCurPathEl) wsCurPathEl.textContent = r.path + ' (' + r.mime + ')';
+      if (wsDlFileBtn) wsDlFileBtn.disabled = false;
+      if (wsDelFileBtn) wsDelFileBtn.disabled = false;
+      if (r.binary) {
+        if (wsEditorEl) { wsEditorEl.value = '[Binary: ' + r.mime + ' / ' + r.bytes + ' bytes]'; wsEditorEl.disabled = true; }
+        if (wsSaveFileBtn) wsSaveFileBtn.disabled = true;
+        if (wsRunJsBtn) wsRunJsBtn.disabled = true;
+        if (wsPreviewEl) {
+          wsPreviewEl.style.display = 'block'; wsPreviewEl.textContent = '';
+          const url = URL.createObjectURL(new Blob([r.u8], { type: r.mime }));
+          if (r.mime.startsWith('image/')) { const im = document.createElement('img'); im.src = url; im.style.maxWidth = '100%'; wsPreviewEl.appendChild(im); }
+          else if (r.mime.startsWith('audio/')) { const au = document.createElement('audio'); au.src = url; au.controls = true; wsPreviewEl.appendChild(au); }
+          else { const sp = document.createElement('span'); sp.className = 'note'; sp.textContent = 'バイナリデータ (' + r.bytes + ' bytes) — DL ボタンで保存できます'; wsPreviewEl.appendChild(sp); }
+        }
+      } else {
+        if (wsEditorEl) { wsEditorEl.value = r.content; wsEditorEl.disabled = false; }
+        if (wsSaveFileBtn) wsSaveFileBtn.disabled = false;
+        if (wsRunJsBtn) wsRunJsBtn.disabled = !/\.m?js$/i.test(r.path);
+        if (wsPreviewEl) {
+          if (r.mime === 'image/svg+xml') {
+            wsPreviewEl.style.display = 'block'; wsPreviewEl.textContent = '';
+            const im = document.createElement('img'); im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(r.content); im.style.maxWidth = '100%'; wsPreviewEl.appendChild(im);
+          } else { wsPreviewEl.style.display = 'none'; wsPreviewEl.textContent = ''; }
+        }
+      }
+      refreshWsTree();
+    };
+    if (openDirBtn) openDirBtn.addEventListener('click', async () => {
+      if (typeof window.showDirectoryPicker === 'function') {
+        try {
+          const handle = await window.showDirectoryPicker({ mode: 'readwrite' });
+          const res = await workspace.attachDirectoryHandle(handle);
+          if (res.ok) { wsActivePath = ''; refreshWsTree(); }
+          return;
+        } catch (e) { if (e && e.name === 'AbortError') return; }
+      }
+      if (wsDirFallback) wsDirFallback.click();
+    });
+    if (wsDirFallback) wsDirFallback.addEventListener('change', async () => {
+      const list = Array.from(wsDirFallback.files || []);
+      for (const f of list.slice(0, 200)) {
+        const rel = f.webkitRelativePath || f.name;
+        if (/(\.git|node_modules)\//.test(rel) || f.size > 4 * 1024 * 1024) continue;
+        const isBin = /\.(png|jpe?g|webp|gif|wav|zip|pdf|bin|wasm|ico)$/i.test(rel);
+        await workspace.writeFile(rel, isBin ? new Uint8Array(await f.arrayBuffer()) : await f.text());
+      }
+      wsDirFallback.value = '';
+      refreshWsTree();
+    });
+    if (wsNewFileBtn) wsNewFileBtn.addEventListener('click', async () => {
+      const p = prompt('新規ファイルパス (例: src/app.js)', 'src/app.js');
+      if (!p) return;
+      const r = await workspace.writeFile(p, '');
+      if (r.ok) { refreshWsTree(); openWsFile(r.path); }
+    });
+    if (wsSpawnToggleBtn) wsSpawnToggleBtn.addEventListener('click', () => {
+      if (wsSpawnBar) wsSpawnBar.style.display = wsSpawnBar.style.display === 'none' ? 'block' : 'none';
+    });
+    if (spawnRunBtn) spawnRunBtn.addEventListener('click', async () => {
+      const kind = spawnKindSel ? spawnKindSel.value : 'png';
+      const p = (spawnPathIn && spawnPathIn.value.trim()) || ('spawned/out.' + (kind === 'base64' ? 'bin' : kind));
+      const val = spawnContentIn ? spawnContentIn.value : '';
+      const spec = { path: p, kind: kind, content: val };
+      if (kind === 'wav') { spec.freq = Number(val) || 440; spec.duration = 0.6; }
+      if (kind === 'base64') spec.base64 = val;
+      if (kind === 'svg' && !val.trim()) spec.content = '<svg xmlns="http://www.w3.org/2000/svg" width="240" height="80"><rect width="100%" height="100%" fill="#183654"/><text x="16" y="46" fill="#fff" font-size="18">NanoJSLLM</text></svg>';
+      const r = await workspace.spawnArtifact(spec);
+      if (r.ok) { renderArtifactChip(r); refreshWsTree(); openWsFile(r.path); }
+    });
+    if (wsSaveFileBtn) wsSaveFileBtn.addEventListener('click', async () => {
+      if (!wsActivePath || !wsEditorEl) return;
+      await workspace.writeFile(wsActivePath, wsEditorEl.value);
+      refreshWsTree();
+    });
+    if (wsRunJsBtn) wsRunJsBtn.addEventListener('click', async () => {
+      if (!wsActivePath) return;
+      const ag = NanoJSLLM.createAutonomousAgent({ engine: engine, workspace: workspace });
+      const res = await ag.executeTool({ name: 'run_js', arguments: { entry_file: wsActivePath } });
+      appendMsg('assistant', '[JSテスト ' + wsActivePath + ']\n' + JSON.stringify(res, null, 2));
+    });
+    if (wsDlFileBtn) wsDlFileBtn.addEventListener('click', () => {
+      const ent = workspace.getEntry(wsActivePath);
+      if (ent && ent.u8) downloadBlob(ent.u8, ent.mime, wsActivePath);
+    });
+    if (wsDelFileBtn) wsDelFileBtn.addEventListener('click', async () => {
+      if (!wsActivePath) return;
+      await workspace.deleteFile(wsActivePath);
+      wsActivePath = '';
+      if (wsCurPathEl) wsCurPathEl.textContent = '(未選択)';
+      if (wsEditorEl) { wsEditorEl.value = ''; wsEditorEl.disabled = true; }
+      if (wsPreviewEl) wsPreviewEl.style.display = 'none';
+      if (wsSaveFileBtn) wsSaveFileBtn.disabled = true;
+      if (wsRunJsBtn) wsRunJsBtn.disabled = true;
+      if (wsDlFileBtn) wsDlFileBtn.disabled = true;
+      if (wsDelFileBtn) wsDelFileBtn.disabled = true;
+      refreshWsTree();
+    });
+    if (wsUndoBtn) wsUndoBtn.addEventListener('click', async () => {
+      const r = await workspace.undo();
+      if (r.ok) { refreshWsTree(); if (r.path === wsActivePath && r.action === 'restored') openWsFile(r.path); }
+    });
+    if (wsExportZipBtn) wsExportZipBtn.addEventListener('click', () => {
+      const zipU8 = workspace.exportZip();
+      downloadBlob(zipU8, 'application/zip', workspace.name() + '.zip');
+    });
+    const ragDropZone = document.getElementById('ragDropZone');
+    const ragFilesIn = document.getElementById('ragFilesIn');
+    const ragFolderIn = document.getElementById('ragFolderIn');
+    const ragAddFilesBtn = document.getElementById('ragAddFilesBtn');
+    const ragAddFolderBtn = document.getElementById('ragAddFolderBtn');
+    const ragClearBtn = document.getElementById('ragClearBtn');
+    const ragStatusEl = document.getElementById('ragStatusEl');
+    const ragLoader = NanoJSLLM.createRagFolderLoader({ chunkSize: Number(ragChunkEl && ragChunkEl.value) || 320, maxTotalBytes: 24 * 1024 * 1024 });
+    const renderRagStatus = () => {
+      if (!ragStatusEl) return;
+      const st = ragLoader.stats();
+      if (!st.files) {
+        ragStatusEl.dataset.i18nLock = '';
+        ragStatusEl.textContent = tr('ragEmpty');
+        return;
+      }
+      ragStatusEl.dataset.i18nLock = '1';
+      const mb = (st.bytes / (1024 * 1024)).toFixed(2), capMb = Math.round(st.budgetBytes / (1024 * 1024));
+      const names = st.sources.slice(0, 4).map((s) => s.label + '(' + s.files + ')').join(', ') + (st.sources.length > 4 ? ' +' + (st.sources.length - 4) : '');
+      ragStatusEl.textContent = st.files + ' files · ' + st.chunks + ' chunks · ' + mb + '/' + capMb + ' MB' + (st.skipped ? (' · skip ' + st.skipped) : '') + (names ? (' — ' + names) : '');
+    };
+    const _ragProg = (p) => { if (ragStatusEl) { ragStatusEl.dataset.i18nLock = '1'; ragStatusEl.textContent = 'RAG indexing ' + p.done + '/' + p.total + ' (+' + p.added + ')...'; } };
+    if (ragAddFilesBtn && ragFilesIn) ragAddFilesBtn.addEventListener('click', () => ragFilesIn.click());
+    if (ragFilesIn) ragFilesIn.addEventListener('change', async () => { await ragLoader.ingestFileList(ragFilesIn.files, null, _ragProg); ragFilesIn.value = ''; renderRagStatus(); });
+    if (ragAddFolderBtn) ragAddFolderBtn.addEventListener('click', async () => {
+      if (typeof window.showDirectoryPicker === 'function') {
+        try {
+          const dh = await window.showDirectoryPicker({ mode: 'read' });
+          await ragLoader.ingestDirectoryHandle(dh, _ragProg);
+          renderRagStatus();
+          return;
+        } catch (e) { if (e && e.name === 'AbortError') return; }
+      }
+      if (ragFolderIn) ragFolderIn.click();
+    });
+    if (ragFolderIn) ragFolderIn.addEventListener('change', async () => { await ragLoader.ingestFileList(ragFolderIn.files, null, _ragProg); ragFolderIn.value = ''; renderRagStatus(); });
+    if (ragClearBtn) ragClearBtn.addEventListener('click', () => { ragLoader.clear(); renderRagStatus(); });
+    if (ragDropZone) {
+      ragDropZone.addEventListener('dragover', (e) => { e.preventDefault(); e.stopPropagation(); ragDropZone.classList.add('over'); });
+      ragDropZone.addEventListener('dragleave', () => { ragDropZone.classList.remove('over'); });
+      ragDropZone.addEventListener('drop', async (e) => {
+        e.preventDefault(); e.stopPropagation(); ragDropZone.classList.remove('over');
+        await ragLoader.ingestDataTransfer(e.dataTransfer, _ragProg);
+        renderRagStatus();
+      });
+    }
     const telRuntimeV = document.getElementById('telRuntimeV');
     const telMemV = document.getElementById('telMemV');
     const telMemBar = document.getElementById('telMemBar');
@@ -467,10 +982,12 @@
       const lm = lowMemSel ? lowMemSel.value : 'auto';
       const vb = vramBudgetEl ? (Number(vramBudgetEl.value) || 0) : 0;
       const kv = kvQuantSel ? kvQuantSel.value : 'auto';
+      const ph = photonKvSel ? photonKvSel.value : 'off';
       return {
         lowMem: lm === 'on' ? true : (lm === 'off' ? false : 'auto'),
         vramBudgetMB: vb > 0 ? vb : undefined,
-        kvQuant: kv === 'auto' ? undefined : kv
+        kvQuant: kv === 'auto' ? undefined : kv,
+        photonKv: ph === '4x4' ? { c1: 4, c2: 4, localWindow: 64, sink: 4 } : (ph === '2x2' ? { c1: 2, c2: 2, localWindow: 64, sink: 4 } : false)
       };
     };
     let engine = NanoJSLLM.createEngine(buildEngineOpts());
@@ -513,20 +1030,37 @@
       if (telGpuV) {
         const gName = (_hwProbe && _hwProbe.hw && _hwProbe.hw.gpuName) ? _hwProbe.hw.gpuName : tr('hwNone');
         const kvTag = mp && mp.kvQuant ? (' · ' + mp.kvQuant.toUpperCase() + ' KV') : '';
+        const phTag = (mp && mp.photonKv && mp.photonKv.active) ? (' · PHOTON ' + mp.photonKv.compressionRatio + 'x') : '';
         const b4Tag = prof && prof.hasBatch4 ? ' · B4' : '';
         const bufs = (prof && prof.gpu) ? (' · ' + prof.gpu.liveBuffers + ' bufs') : '';
-        telGpuV.textContent = gName + kvTag + b4Tag + bufs;
+        telGpuV.textContent = gName + kvTag + phTag + b4Tag + bufs;
       }
       if (telSpeedV && prof) {
         const pTps = prof.prefill && prof.prefill.tokPerSec ? ('P ' + prof.prefill.tokPerSec) : '';
         const dTps = prof.decode && prof.decode.tokPerSec ? ('D ' + prof.decode.tokPerSec) : '';
-        if (pTps || dTps) telSpeedV.textContent = [pTps, dTps].filter(Boolean).join(' · ') + ' tok/s';
+        const tpmStr = prof.tpm > 0 ? (' · ' + prof.tpm + ' TPM') : '';
+        if (pTps || dTps) telSpeedV.textContent = [pTps, dTps].filter(Boolean).join(' · ') + ' tok/s' + tpmStr;
       }
-      if (traceOutEl && prof) {
+      if (telCtxV && engine.contextStats) {
+        const cs = engine.contextStats();
+        if (cs.maxCtx > 0) {
+          const phNote = cs.photonActive && cs.compressionRatio > 1 ? (' · ' + cs.compressionRatio + 'x') : '';
+          telCtxV.textContent = cs.physicalSlots + ' / ' + cs.maxCtx + ' tok (' + cs.pct + '%)' + phNote;
+          if (telCtxBar) {
+            telCtxBar.style.width = Math.min(100, cs.pct) + '%';
+            telCtxBar.style.background = cs.pct >= 85 ? 'var(--danger)' : (cs.pct >= 65 ? '#d97706' : 'var(--accent)');
+          }
+        } else {
+          telCtxV.textContent = '--';
+          if (telCtxBar) telCtxBar.style.width = '0%';
+        }
+      }
+      if (traceOutEl && prof && traceOutEl.parentElement && traceOutEl.parentElement.open) {
         traceOutEl.textContent = JSON.stringify({ profile: prof, memory: mp, simd: simd ? { supported: simd.supported, kernels: simd.kernels } : null }, null, 2);
       }
     };
-    setInterval(updateTelemetry, 1500);
+    let _isGenerating = false;
+    setInterval(() => { if (!_isGenerating) updateTelemetry(); }, 2000);
     let messages = [];
     let activeModelUrl = null;
     const sessionModeSel = document.getElementById('sessionModeSel');
@@ -669,7 +1203,7 @@
       div.appendChild(span);
       chatLogEl.appendChild(div);
       while (chatLogEl.children.length > 200) chatLogEl.removeChild(chatLogEl.firstChild);
-      chatLogEl.scrollTop = chatLogEl.scrollHeight;
+      scrollChatIfAuto();
       span._metaEl = metaSpan;
       return span;
     }
@@ -706,6 +1240,7 @@
       renderStatusInfo();
       runEl.disabled = false;
       resetChatEl.disabled = false;
+      if (compactBtn) compactBtn.disabled = false;
       saveSessionNow();
     }
 
@@ -751,6 +1286,7 @@
       renderStatusInfo();
       runEl.disabled = false;
       resetChatEl.disabled = false;
+      if (compactBtn) compactBtn.disabled = false;
     }
 
     const mmprojFileEl = document.getElementById('mmprojFile');
@@ -867,6 +1403,7 @@
           }
         });
         if (!f.ok) { statusEl.textContent = tr('msgFetchFail', { why: f.why }); return; }
+        try { localStorage.setItem(LAST_URL_KEY, url); } catch (_) {}
         await loadBuffer(f.buffer, url, f.cached, { sourceUrl: url });
       });
     }
@@ -880,8 +1417,23 @@
         }
       });
       if (!f.ok) { statusEl.textContent = tr('msgFetchFail', { why: f.why }); return; }
+      try { localStorage.setItem(LAST_URL_KEY, url); } catch (_) {}
       await loadBuffer(f.buffer, url, f.cached, { sourceUrl: url });
     });
+    /* 保存済み設定の復元 + 前回モデル自動読み込み */
+    try {
+      const rawPrefs = localStorage.getItem(PREFS_KEY);
+      if (rawPrefs) applyPrefsToUi(JSON.parse(rawPrefs));
+      const lastUrl = localStorage.getItem(LAST_URL_KEY);
+      if (lastUrl && autoLoadModelSel && autoLoadModelSel.value === 'on') {
+        setTimeout(async () => {
+          if (engine.info()) return;
+          statusEl.textContent = tr('msgFetching', { url: lastUrl });
+          const f = await NanoJSLLM.fetchModel(lastUrl, {});
+          if (f && f.ok) await loadBuffer(f.buffer, lastUrl, f.cached, { sourceUrl: lastUrl });
+        }, 120);
+      }
+    } catch (_) {}
     for (const sbtn of document.querySelectorAll('[data-sample]')) {
       sbtn.addEventListener('click', () => { promptEl.value = sbtn.getAttribute('data-sample'); });
     }
@@ -909,6 +1461,10 @@
           }
         }
       }
+      if (ragLoader.stats().chunks > 0 && (!ragEnableSel || ragEnableSel.value === 'on')) {
+        const ragCtx = await ragLoader.buildContext(userText, Number(ragTopKEl && ragTopKEl.value) || 4, 3200);
+        if (ragCtx) extraParts.push(ragCtx);
+      }
       const combinedText = extraParts.length ? (extraParts.join('\n\n') + '\n\n' + userText) : userText;
       const displayLabel = pendingAttachments.length ? (pendingAttachments.map((a) => '[' + a.name + ']').join(' ') + ' ' + userText) : userText;
       for (const att of pendingAttachments) if (att.previewUrl) URL.revokeObjectURL(att.previewUrl);
@@ -927,49 +1483,143 @@
       const maxTokVal = Number(maxEl.value) || 256;
       const stopList = (stopSeqEl && stopSeqEl.value.trim()) ? stopSeqEl.value.split(',').map((s) => s.trim()).filter(Boolean) : undefined;
       const sysTxt = sysPromptEl ? sysPromptEl.value.trim() : '';
-      const sendMsgs = sysTxt ? [{ role: 'system', content: sysTxt }].concat(messages) : messages;
-      reqAbort = typeof AbortController !== 'undefined' ? new AbortController() : null;
-      if (window.NanoSession) NanoSession.holdWakeLock();
-      try {
-        const stream = engine.chat.completions.create({
-          messages: sendMsgs,
-          images: attachedImages.length ? attachedImages : undefined,
-          stream: true,
-          max_tokens: maxTokVal,
-          temperature: Number(tempEl.value) || 0,
-          top_k: Number(topkEl.value) || 40,
-          top_p: Number(toppEl.value) || 1,
-          repetition_penalty: Number(reppEl.value) || 1,
-          seed: Number(seedEl.value) || 1,
-          stop: stopList,
-          signal: reqAbort ? reqAbort.signal : undefined,
-          onPrefillProgress: (p) => {
-            metricsEl.textContent = tr('msgPrefillProg', { layer: p.layer, total: p.totalLayers, pct: p.pct, tokens: p.tokens });
-            if (telEtaV) { telEtaV.dataset.i18nLock = '1'; telEtaV.textContent = 'Prefill ' + p.pct + '%'; }
-            if (telEtaBar) telEtaBar.style.width = p.pct + '%';
-          }
-        });
-        for await (const ch of stream) {
-          const d = ch.choices[0].delta.content || '';
-          if (d) {
-            if (!tFirst) tFirst = performance.now();
-            reply += d; chunks++;
-            replySpan.textContent = reply;
-            chatLogEl.scrollTop = chatLogEl.scrollHeight;
-            const decSec = Math.max(0.001, (performance.now() - tFirst) / 1000);
-            const tps = chunks > 1 ? ((chunks - 1) / decSec) : (1 / Math.max(0.001, (performance.now() - t0) / 1000));
-            const eta = tps > 0 ? Math.max(0, (maxTokVal - chunks) / tps).toFixed(1) : '--';
-            const pct = Math.min(100, Math.round((chunks * 100) / maxTokVal));
-            metricsEl.textContent = tr('msgGenEta', { cur: chunks, max: maxTokVal, tps: tps.toFixed(1), eta: eta, backend: engine.backend() });
-            if (telEtaV) { telEtaV.dataset.i18nLock = '1'; telEtaV.textContent = chunks + '/' + maxTokVal + ' tok · ETA ' + eta + 's'; }
-            if (telEtaBar) telEtaBar.style.width = pct + '%';
-            if (telSpeedV) telSpeedV.textContent = tps.toFixed(1) + ' tok/s';
+      let sendMsgs = sysTxt ? [{ role: 'system', content: sysTxt }].concat(messages) : messages;
+      const autoPct = autoCompactSel ? (Number(autoCompactSel.value) || 0) : 0;
+      if (autoPct > 0 && engine.contextStats && engine.compactContext) {
+        const csPre = engine.contextStats(sendMsgs);
+        if (csPre.maxCtx > 0 && csPre.pct >= autoPct) {
+          const cr = engine.compactContext({
+            messages: messages,
+            keepRecent: compactKeepEl ? (Number(compactKeepEl.value) || 4) : 4,
+            maxSummaryChars: compactMaxCharsEl ? (Number(compactMaxCharsEl.value) || 900) : 900
+          });
+          if (cr && cr.ok && Array.isArray(cr.messages) && cr.savedTokens > 0) {
+            messages = cr.messages;
+            sendMsgs = sysTxt ? [{ role: 'system', content: sysTxt }].concat(messages) : messages;
+            metricsEl.textContent = '自動圧縮: ' + cr.beforeTokens + ' -> ' + cr.afterTokens + ' tok (-' + cr.savingsPct + '%)';
           }
         }
+      }
+      reqAbort = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      _isGenerating = true;
+      if (window.NanoSession) NanoSession.holdWakeLock();
+      let _rafPending = false, _lastTelMs = 0;
+      const _flushUi = () => {
+        _rafPending = false;
+        replySpan.textContent = reply;
+        scrollChatIfAuto();
+        if (chunks > 0) {
+          const nowMs = performance.now();
+          const decSec = Math.max(0.001, (nowMs - tFirst) / 1000);
+          const tps = chunks > 1 ? ((chunks - 1) / decSec) : (1 / Math.max(0.001, (nowMs - t0) / 1000));
+          const eta = tps > 0 ? Math.max(0, (maxTokVal - chunks) / tps).toFixed(1) : '--';
+          const pct = Math.min(100, Math.round((chunks * 100) / maxTokVal));
+          metricsEl.textContent = tr('msgGenEta', { cur: chunks, max: maxTokVal, tps: tps.toFixed(1), eta: eta, backend: engine.backend() });
+          if (telEtaV) { telEtaV.dataset.i18nLock = '1'; telEtaV.textContent = chunks + '/' + maxTokVal + ' tok · ETA ' + eta + 's'; }
+          if (nowMs - _lastTelMs >= 500) { _lastTelMs = nowMs; updateTelemetry(); }
+          if (telEtaBar) telEtaBar.style.width = pct + '%';
+          if (telSpeedV) telSpeedV.textContent = tps.toFixed(1) + ' tok/s';
+        }
+      };
+      let _hadErr = false;
+      try {
+        if (appMode === 'code') {
+          const agent = NanoJSLLM.createAutonomousAgent({ engine: engine, workspace: workspace, maxSteps: Number(agentMaxStepsEl && agentMaxStepsEl.value) || 10, guardMode: guardModeSel ? guardModeSel.value : 'strict' });
+          const resAg = await agent.run(combinedText, {
+            maxSteps: Number(agentMaxStepsEl && agentMaxStepsEl.value) || 10,
+            maxTokens: Math.max(maxTokVal, 384),
+            temperature: Number(tempEl.value) || 0.1,
+            topK: Number(topkEl.value) || 40,
+            topP: Number(toppEl.value) || 0.95,
+            repPenalty: Number(reppEl.value) || 1,
+            seed: Number(seedEl.value) || 1,
+            systemPrompt: sysTxt,
+            rag: (!ragEnableSel || ragEnableSel.value === 'on') ? projectRag : null,
+            useRag: !ragEnableSel || ragEnableSel.value === 'on',
+            ragTopK: Number(ragTopKEl && ragTopKEl.value) || 4,
+            autoStructure: !autoStructSel || autoStructSel.value === 'on',
+            guardMode: guardModeSel ? guardModeSel.value : 'strict',
+            allowConfirmOnTaint: true,
+            autoApprove: !agentAutoApproveEl || agentAutoApproveEl.checked,
+            confirmWrite: async (call) => window.confirm((call.taintWarning ? '[WARNING: Indirect Prompt Injection Detected]\n' + (call.taintReasons || []).join(', ') + '\n\n' : '') + 'Allow file/code action?\n' + call.name + ': ' + JSON.stringify(call.arguments).slice(0, 240)),
+            signal: reqAbort ? reqAbort.signal : undefined,
+            onStep: (st) => {
+              reply += (reply ? '\n\n' : '') + '--- [Step ' + st.step + '/' + st.maxSteps + '] ---\n';
+              metricsEl.textContent = '自律エージェント実行中: Step ' + st.step + '/' + st.maxSteps;
+              if (!_rafPending) { _rafPending = true; requestAnimationFrame(_flushUi); }
+            },
+            onToken: (d) => {
+              if (!tFirst) tFirst = performance.now();
+              reply += d; chunks++;
+              if (!_rafPending) { _rafPending = true; requestAnimationFrame(_flushUi); }
+            },
+            onToolStart: (ev) => {
+              reply += '\n[Tool] ' + ev.call.name + '(' + JSON.stringify(ev.call.arguments).slice(0, 180) + ')\n';
+              if (!_rafPending) { _rafPending = true; requestAnimationFrame(_flushUi); }
+            },
+            onToolResult: (ev) => {
+              const r = ev.result || {};
+              const brief = r.diff ? r.diff : JSON.stringify(Object.assign({}, r, { u8: undefined })).slice(0, 260);
+              reply += '[Result ' + (r.ok ? 'OK' : 'ERR') + '] ' + brief + '\n';
+              refreshWsTree();
+              if (!_rafPending) { _rafPending = true; requestAnimationFrame(_flushUi); }
+            },
+            onArtifact: (art) => { renderArtifactChip(art); refreshWsTree(); }
+          });
+          if (resAg && resAg.summary && !reply.includes(resAg.summary)) reply += '\n\n[完了サマリー]\n' + resAg.summary;
+          refreshWsTree();
+          _flushUi();
+        } else {
+          const stream = engine.chat.completions.create({
+            messages: sendMsgs,
+            images: attachedImages.length ? attachedImages : undefined,
+            stream: true,
+            max_tokens: maxTokVal,
+            temperature: Number(tempEl.value) || 0,
+            top_k: Number(topkEl.value) || 40,
+            top_p: Number(toppEl.value) || 1,
+            repetition_penalty: Number(reppEl.value) || 1,
+            seed: Number(seedEl.value) || 1,
+            stop: stopList,
+            signal: reqAbort ? reqAbort.signal : undefined,
+            onPrefillProgress: (p) => {
+              metricsEl.textContent = tr('msgPrefillProg', { layer: p.layer, total: p.totalLayers, pct: p.pct, tokens: p.tokens });
+              if (telEtaV) { telEtaV.dataset.i18nLock = '1'; telEtaV.textContent = 'Prefill ' + p.pct + '%'; }
+              if (telEtaBar) telEtaBar.style.width = p.pct + '%';
+            }
+          });
+          for await (const ch of stream) {
+            const d = ch.choices[0].delta.content || '';
+            if (d) {
+              if (!tFirst) tFirst = performance.now();
+              reply += d; chunks++;
+              if (!_rafPending) {
+                _rafPending = true;
+                if (typeof requestAnimationFrame === 'function') requestAnimationFrame(_flushUi);
+                else _flushUi();
+              }
+            }
+          }
+          _flushUi();
+        }
+      } catch (err) {
+        _hadErr = true;
+        const emsg = (err && err.message) ? err.message : String(err || 'error');
+        metricsEl.textContent = 'エラー: ' + emsg;
+        if (!reply) replySpan.textContent = '[Error: ' + emsg + ']';
       } finally {
+        _isGenerating = false;
+        stopEl.disabled = true;
+        runEl.disabled = !engine.info();
         if (window.NanoSession) NanoSession.releaseWakeLock();
       }
       reqAbort = null;
+      if (_hadErr) {
+        if (telEtaV) { telEtaV.dataset.i18nLock = ''; telEtaV.textContent = tr('telIdle'); }
+        if (telEtaBar) telEtaBar.style.width = '0%';
+        updateTelemetry();
+        return;
+      }
       messages.push({ role: 'assistant', content: reply });
       saveSessionNow();
       if (ttsToggleEl && ttsToggleEl.checked && reply && liveMedia) {
@@ -1097,10 +1747,34 @@
     window.addEventListener('beforeunload', () => liveMedia.dispose());
 
     stopEl.addEventListener('click', () => { if (reqAbort) reqAbort.abort(); engine.abort(); });
+    if (compactBtn) {
+      compactBtn.addEventListener('click', () => {
+        if (!engine.info() || !engine.compactContext) return;
+        const cr = engine.compactContext({
+          messages: messages,
+          keepRecent: compactKeepEl ? (Number(compactKeepEl.value) || 4) : 4,
+          maxSummaryChars: compactMaxCharsEl ? (Number(compactMaxCharsEl.value) || 900) : 900,
+          aggressive: true
+        });
+        if (cr && cr.ok) {
+          if (Array.isArray(cr.messages) && cr.savedTokens > 0) {
+            messages = cr.messages;
+            chatLogEl.textContent = '';
+            for (const m of messages) appendMsg(m.role === 'assistant' ? 'assistant' : 'user', m.content);
+            saveSessionNow();
+          }
+          metricsEl.textContent = cr.savedTokens > 0
+            ? ('圧縮完了 (' + cr.mode + '): ' + cr.beforeTokens + ' -> ' + cr.afterTokens + ' tok (-' + cr.savingsPct + '%)')
+            : ('圧縮不要 (現在 ' + cr.afterTokens + ' tok)');
+          updateTelemetry();
+        }
+      });
+    }
     resetChatEl.addEventListener('click', () => {
       messages = []; chatLogEl.textContent = ''; engine.reset();
       if (window.NanoSession) { if (NanoSession.getMode() === 'off') NanoSession.clear('chat'); else saveSessionNow(); }
       metricsEl.textContent = tr('msgCleared');
+      updateTelemetry();
     });
     promptEl.addEventListener('input', saveSessionNow);
     for (const el of [maxEl, tempEl, topkEl, toppEl, reppEl, seedEl]) el.addEventListener('change', saveSessionNow);
@@ -1136,7 +1810,7 @@
       }
     })();
   </script>
-  <template data-nj-wm="1">NJWM1|b32:PMRGC5LUNBXXE4ZCHJNSE23LHEZDQN3MN4RCYISQNBXWK3TJPBPUCUCUEJOSYITCOVUWYZC7NFSCEORCGA4GMY3CHFSDQNJXMU4TEMDCMM2DGYRQGE4GIZTDMFTDCMLEMVTCELBCMNXW45DFNZ2F643IMEZDKNRCHIRDIN3DHA2WENBYGZSWMMZUGYZDCMRYG43DQZJSHAYGEZLBGQ3GKOLCMI2DSODCMFRWINDBGI2DOMBSMVRWCYZXG5STENZTMNSDKNRQGARCYITGNFWGKIR2EJUW4ZDFPAXGQ5DNNQRCYITGN5ZG2YLUEI5CE3TBNZXWU43MNRWS24DSN53GK3TBNZRWKLLWGERCYITQOVRGY2LDL5VWK6JCHIRGMMZWMFSTSMZUMQ4GKMDDGZRDKOBVMQ4WCZJYMUZTEMTDG43GINTCGIZDCNRTGFTDINDEMJQTGMRXGI3TEZBTGA4DCNZUGFTGMZDFGYRCYITTNFTW4YLUOVZGKIR2EJTDSZLCGA2DMNTBMVRWINZYMI2DCZLGGU2DSYLEGYZWGYLEME4TOZDEG42TCNRTGQYGKNRUGQYWCMJQHFQTIZJRGA3GCMRQGVSTKMDFHA3TKYJUGNRDKYJWGYYTANBWGBTDIYJWGNRDKNJXGY2DAYTDMY3GGZJZHEZGEMJWGFSDCOBZMFTGCMJSMVRDEZJWGQZDSNBUMNSTAZRCPU|ENDNJWM1</template>
-  <!-- NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiIwOGZjYjlkODU3ZTkyMGJjNDNiMDE4ZGZjYWYxMWRlZiIsImNvbnRlbnRfc2hhMjU2IjoiNDdjODViNDg2ZWYzNDYyMTI4NzY4ZTI4MGJlYTQ2ZTliYjQ5OGJhY2Q0YTI0NzAyZWNhYzc3ZTI3M2NkNTYwMCIsImZpbGUiOiJpbmRleC5odG1sIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiZjM2YWU5MzRkOGUwYzZiNTg1ZDlhZThlMzIyYzc2ZDZiMjIxNjMxZjQ0ZGJhMzI3MjcyZDMwODE3NDFmZmRlNiIsInNpZ25hdHVyZSI6ImY5ZWIwNDY2YWVjZDc4YjQxZWY1NDlhZDYzY2FkYTk3ZGQ3NTE2MzQwZTY0NDFhMTA5YTRlMTA2YTIwNWU1MGU4NzVhNDNiNWE2NjEwNDYwZjRhNjNiNTU3NjQwYmNmNmNlOTkyYjE2MWQxODlhZmExMmViMmU2NDI5NDRjZTBmIn0|ENDNJWM1 -->
+  <template data-nj-wm="1">NJWM1|b32:PMRGC5LUNBXXE4ZCHJNSE23LHEZDQN3MN4RCYISQNBXWK3TJPBPUCUCUEJOSYITCOVUWYZC7NFSCEORCHA4WCNTEG44WCMRUMNQWCNRUHE4GENZWMU3TAMZTGIYTCMTCGNRSELBCMNXW45DFNZ2F643IMEZDKNRCHIRGGZRQGA4DINJRG44GMMBUGM4TKM3BGA3WKMJSGIYDGZRRGE4TKYTFGM3WGNJSGI4DEYTBGM4TGY3BMIZGGYZRMJSDENLGG5RGMMTFMQRCYITGNFWGKIR2EJUW4ZDFPAXGQ5DNNQRCYITGN5ZG2YLUEI5CE3TBNZXWU43MNRWS24DSN53GK3TBNZRWKLLWGERCYITQOVRGY2LDL5VWK6JCHIRGCMRQGZSTMY3GGAYTSMRTHA2WGNZRMIZDEMJXHEZTMYRXME2DKMJYMU3WMOJWGFSTENDBGJRTGOBXMM2WEZJTGM4DGOLCGQ4TKOJZMERCYITTNFTW4YLUOVZGKIR2EIZWGMRRGM2WENRVGI4WIYJSGUZTGZBVGE4TKZRYMMYGGNBYMM3DEMBSG44WMN3FGI3TGYTFHEYTCNBZHEYDONBQGYZTKZJSG4YTEYRUGYYWGMTFG5TGCZRXMU3WGYRQMVRDSYTFMQYDOMRXGM3GIMRRHBSDMNZWGY4TENBXGA3DQYRSGAZDSN3FGQ3TMOBXG4YTIOBRHA2DAOJCPU|ENDNJWM1</template>
+  <!-- NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiI4OWE2ZDc5YTI0Y2FhNjQ5OGI3NmU3MDMzMjExMmIzYyIsImNvbnRlbnRfc2hhMjU2IjoiY2YwMDg0NTE3OGYwNDM5NTNhMDdlMTIyMDNmMTE5NWJlMzdjNTIyODJiYTM5M2NhYjJjYzFiZDI1ZjdiZjJlZCIsImZpbGUiOiJpbmRleC5odG1sIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiYTIwNmU2Y2YwMTkyMzg1YzcxYjIyMTc5MzZiN2E0NTE4ZTdmOTYxZTI0YTJjMzg3YzViZTMzODM5YjQ5NTk5YSIsInNpZ25hdHVyZSI6IjNjMjEzNWI2NTI5ZGEyNTMzZDUxOTVmOGMwYzQ4YzYyMDI3OWY3ZTI3M2JlOTExNDk5MDc0MDYzNWUyNzEyYjQ2MWMyZTdmYWY3ZTdjYjBlYjliZWQwNzI3MzZkMjE4ZDY3NjY5MjQ3MDY4YjIwMjk3ZTQ3Njg3NzE0ODE4NDA5In0|ENDNJWM1 -->
 </body>
 </html>

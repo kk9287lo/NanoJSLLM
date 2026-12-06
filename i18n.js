@@ -494,6 +494,136 @@
     for (let i = 0; i < ext.length; i++) D[lc].push(ext[i]);
   }
 
+  /* 全30言語対応: コンテキスト圧縮 / PHOTON KV / オートスクロール / Chat・Code 自律エージェント・ファイル産卵 UI */
+  const _AGENT_KEYS = [
+    'telCtx', 'modeChat', 'modeCode', 'lblAutoScroll', 'btnOpenDir', 'btnNewFile', 'btnSpawn', 'btnExportZip',
+    'lblMaxSteps', 'lblAutoApprove', 'btnSpawnRun', 'btnSave', 'btnRunJs', 'btnDownload', 'btnDelete',
+    'phSpawnContent', 'phWsEditor', 'wsEmpty', 'wsNoneSel', 'lblPhotonKv', 'optPhotonOff', 'optPhoton4x4', 'optPhoton2x2',
+    'lblAutoCompact', 'optCompact80', 'optCompact70', 'optCompact90', 'optCompactOff', 'lblCompactKeep', 'lblCompactChars', 'btnCompact'
+  ];
+  const _AGENT_D = {
+    ja: ['コンテキスト使用率', 'Chat', 'Code (自律エージェント)', 'オートスクロール', 'フォルダを開く (ローカル直結)', '新規ファイル', 'ファイル産卵 (PNG/SVG/WAV/ZIP/BIN)', 'ZIP 一括書出', '最大ステップ', '自律実行 (書込確認なし)', '産卵実行', '保存', 'JS実行テスト', 'DL', '削除', '内容 / テキスト / 周波数(例:440) / Base64', '左のファイルを選択して編集・保存できます', '(ファイルなし — フォルダを開くかエージェントに生成を指示)', '(未選択)', 'PHOTON 階層 KV 圧縮', 'OFF (標準フラットKV)', 'ON (C1=4, C2=4 · 最大16x圧縮)', 'ON (C1=2, C2=2 · 高精度4x圧縮)', '自動コンテキスト圧縮', 'ON (80%到達で自動圧縮 · 推奨)', 'ON (70%到達で自動圧縮)', 'ON (90%到達で自動圧縮)', 'OFF (手動のみ)', '圧縮時の直近保持数', '圧縮要約の上限文字数', 'コンテキスト圧縮'],
+    en: ['Context Usage', 'Chat', 'Code (Autonomous Agent)', 'Auto-Scroll', 'Open Folder (Local Disk)', 'New File', 'Spawn File (PNG/SVG/WAV/ZIP/BIN)', 'Export ZIP', 'Max Steps', 'Autonomous (No Write Prompt)', 'Spawn', 'Save', 'Run JS Test', 'DL', 'Delete', 'Content / Text / Freq (e.g. 440) / Base64', 'Select a file on the left to edit and save', '(No files — open a folder or ask the agent to generate)', '(None)', 'PHOTON Hierarchical KV', 'OFF (Standard Flat KV)', 'ON (C1=4, C2=4 · up to 16x)', 'ON (C1=2, C2=2 · high-acc 4x)', 'Auto Context Compaction', 'ON (Auto at 80% · Rec)', 'ON (Auto at 70%)', 'ON (Auto at 90%)', 'OFF (Manual only)', 'Keep Recent Messages', 'Max Summary Chars', 'Compact Context'],
+    'zh-CN': ['上下文使用率', 'Chat', 'Code (自主代理)', '自动滚动', '打开文件夹 (本地直连)', '新建文件', '生成文件 (PNG/SVG/WAV/ZIP/BIN)', '导出 ZIP', '最大步数', '自主执行 (免写入确认)', '生成', '保存', '运行 JS 测试', '下载', '删除', '内容 / 文本 / 频率(如440) / Base64', '选择左侧文件进行编辑和保存', '(无文件 — 请打开文件夹或让代理生成)', '(未选择)', 'PHOTON 分层 KV 压缩', '关 (标准 KV)', '开 (C1=4, C2=4 · 最高16倍)', '开 (C1=2, C2=2 · 高精度4倍)', '自动上下文压缩', '开 (达80%自动压缩 · 推荐)', '开 (达70%自动压缩)', '开 (达90%自动压缩)', '关 (仅手动)', '压缩保留最近消息数', '压缩摘要最大字数', '压缩上下文'],
+    'zh-TW': ['上下文使用率', 'Chat', 'Code (自主代理)', '自動捲動', '開啟資料夾 (本機直連)', '新增檔案', '產出檔案 (PNG/SVG/WAV/ZIP/BIN)', '匯出 ZIP', '最大步數', '自主執行 (免寫入確認)', '產出', '儲存', '執行 JS 測試', '下載', '刪除', '內容 / 文字 / 頻率(例440) / Base64', '選取左側檔案進行編輯與儲存', '(無檔案 — 請開啟資料夾或指示代理產生)', '(未選取)', 'PHOTON 分層 KV 壓縮', '關 (標準 KV)', '開 (C1=4, C2=4 · 最高16倍)', '開 (C1=2, C2=2 · 高精度4倍)', '自動上下文壓縮', '開 (達80%自動壓縮 · 推薦)', '開 (達70%自動壓縮)', '開 (達90%自動壓縮)', '關 (僅手動)', '壓縮保留最近訊息數', '壓縮摘要上限字數', '壓縮上下文'],
+    ko: ['컨텍스트 사용률', 'Chat', 'Code (자율 에이전트)', '자동 스크롤', '폴더 열기 (로컬 직결)', '새 파일', '파일 생성 (PNG/SVG/WAV/ZIP/BIN)', 'ZIP 내보내기', '최대 단계', '자율 실행 (쓰기 확인 없음)', '생성', '저장', 'JS 테스트 실행', 'DL', '삭제', '내용 / 텍스트 / 주파수(예:440) / Base64', '왼쪽 파일을 선택해 편집 및 저장', '(파일 없음 — 폴더를 열거나 에이전트에 생성 지시)', '(미선택)', 'PHOTON 계층 KV 압축', 'OFF (표준 KV)', 'ON (C1=4, C2=4 · 최대 16x)', 'ON (C1=2, C2=2 · 고정밀 4x)', '자동 컨텍스트 압축', 'ON (80% 도달 시 자동 · 권장)', 'ON (70% 도달 시 자동)', 'ON (90% 도달 시 자동)', 'OFF (수동만)', '최근 유지 메시지 수', '요약 최대 글자 수', '컨텍스트 압축'],
+    es: ['Uso de contexto', 'Chat', 'Code (Agente autónomo)', 'Desplazamiento auto', 'Abrir carpeta (Disco local)', 'Nuevo archivo', 'Generar archivo (PNG/SVG/WAV/ZIP/BIN)', 'Exportar ZIP', 'Pasos máx.', 'Autónomo (sin confirmar)', 'Generar', 'Guardar', 'Ejecutar JS', 'DL', 'Eliminar', 'Contenido / Texto / Frec (440) / Base64', 'Selecciona un archivo a la izquierda para editar', '(Sin archivos — abre una carpeta o pide al agente)', '(Ninguno)', 'PHOTON KV jerárquico', 'OFF (KV estándar)', 'ON (C1=4, C2=4 · hasta 16x)', 'ON (C1=2, C2=2 · alta prec. 4x)', 'Compactación automática', 'ON (Auto al 80% · Rec)', 'ON (Auto al 70%)', 'ON (Auto al 90%)', 'OFF (Solo manual)', 'Mensajes recientes', 'Máx. caracteres resumen', 'Compactar contexto'],
+    fr: ['Utilisation du contexte', 'Chat', 'Code (Agent autonome)', 'Défilement auto', 'Ouvrir dossier (Disque local)', 'Nouveau fichier', 'Générer fichier (PNG/SVG/WAV/ZIP/BIN)', 'Exporter ZIP', 'Étapes max', 'Autonome (sans confirmation)', 'Générer', 'Enregistrer', 'Tester JS', 'DL', 'Supprimer', 'Contenu / Texte / Fréq (440) / Base64', 'Sélectionnez un fichier à gauche pour éditer', '(Aucun fichier — ouvrez un dossier ou demandez à l’agent)', '(Aucun)', 'PHOTON KV hiérarchique', 'OFF (KV standard)', 'ON (C1=4, C2=4 · jusqu’à 16x)', 'ON (C1=2, C2=2 · haute préc. 4x)', 'Compression auto contexte', 'ON (Auto à 80% · Rec)', 'ON (Auto à 70%)', 'ON (Auto à 90%)', 'OFF (Manuel)', 'Messages récents gardés', 'Max caractères résumé', 'Compresser contexte'],
+    de: ['Kontextauslastung', 'Chat', 'Code (Autonomer Agent)', 'Auto-Scroll', 'Ordner öffnen (Lokal)', 'Neue Datei', 'Datei erzeugen (PNG/SVG/WAV/ZIP/BIN)', 'ZIP exportieren', 'Max. Schritte', 'Autonom (ohne Rückfrage)', 'Erzeugen', 'Speichern', 'JS-Test', 'DL', 'Löschen', 'Inhalt / Text / Freq (440) / Base64', 'Datei links auswählen zum Bearbeiten', '(Keine Dateien — Ordner öffnen oder Agent beauftragen)', '(Keine)', 'PHOTON Hierarch. KV', 'AUS (Standard-KV)', 'EIN (C1=4, C2=4 · bis 16x)', 'EIN (C1=2, C2=2 · präzise 4x)', 'Auto-Kontextkompression', 'EIN (Auto ab 80% · Empf.)', 'EIN (Auto ab 70%)', 'EIN (Auto ab 90%)', 'AUS (Nur manuell)', 'Letzte Nachrichten', 'Max. Zusammenfassung', 'Kontext komprimieren'],
+    it: ['Uso contesto', 'Chat', 'Code (Agente autonomo)', 'Scorrimento auto', 'Apri cartella (Disco locale)', 'Nuovo file', 'Genera file (PNG/SVG/WAV/ZIP/BIN)', 'Esporta ZIP', 'Passi max', 'Autonomo (senza conferma)', 'Genera', 'Salva', 'Esegui JS', 'DL', 'Elimina', 'Contenuto / Testo / Freq (440) / Base64', 'Seleziona un file a sinistra per modificare', '(Nessun file — apri una cartella o chiedi all’agente)', '(Nessuno)', 'PHOTON KV gerarchico', 'OFF (KV standard)', 'ON (C1=4, C2=4 · fino a 16x)', 'ON (C1=2, C2=2 · alta prec. 4x)', 'Compattazione auto', 'ON (Auto 80% · Cons.)', 'ON (Auto 70%)', 'ON (Auto 90%)', 'OFF (Solo manuale)', 'Messaggi recenti', 'Max caratteri sintesi', 'Compatta contesto'],
+    pt: ['Uso de contexto', 'Chat', 'Code (Agente autônomo)', 'Rolagem automática', 'Abrir pasta (Disco local)', 'Novo arquivo', 'Gerar arquivo (PNG/SVG/WAV/ZIP/BIN)', 'Exportar ZIP', 'Passos máx.', 'Autônomo (sem confirmação)', 'Gerar', 'Salvar', 'Testar JS', 'DL', 'Excluir', 'Conteúdo / Texto / Freq (440) / Base64', 'Selecione um arquivo à esquerda para editar', '(Sem arquivos — abra uma pasta ou peça ao agente)', '(Nenhum)', 'PHOTON KV hierárquico', 'OFF (KV padrão)', 'ON (C1=4, C2=4 · até 16x)', 'ON (C1=2, C2=2 · alta prec. 4x)', 'Compactação automática', 'ON (Auto 80% · Rec)', 'ON (Auto 70%)', 'ON (Auto 90%)', 'OFF (Somente manual)', 'Mensagens recentes', 'Máx. caracteres resumo', 'Compactar contexto'],
+    ru: ['Использование контекста', 'Чат', 'Code (Автономный агент)', 'Автопрокрутка', 'Открыть папку (Диск)', 'Новый файл', 'Создать файл (PNG/SVG/WAV/ZIP/BIN)', 'Экспорт ZIP', 'Макс. шагов', 'Автономно (без подтверждения)', 'Создать', 'Сохранить', 'Тест JS', 'DL', 'Удалить', 'Содержимое / Текст / Частота (440) / Base64', 'Выберите файл слева для редактирования', '(Нет файлов — откройте папку или поручите агенту)', '(Нет)', 'PHOTON иерарх. KV', 'ВЫКЛ (обычный KV)', 'ВКЛ (C1=4, C2=4 · до 16x)', 'ВКЛ (C1=2, C2=2 · точн. 4x)', 'Автосжатие контекста', 'ВКЛ (Авто при 80% · Реком.)', 'ВКЛ (Авто при 70%)', 'ВКЛ (Авто при 90%)', 'ВЫКЛ (Только вручную)', 'Сохранять последних', 'Макс. символов сводки', 'Сжать контекст'],
+    ar: ['استخدام السياق', 'دردشة', 'Code (وكيل ذاتي)', 'تمرير تلقائي', 'فتح مجلد (قرص محلي)', 'ملف جديد', 'توليد ملف (PNG/SVG/WAV/ZIP/BIN)', 'تصدير ZIP', 'أقصى خطوات', 'ذاتي (بدون تأكيد)', 'توليد', 'حفظ', 'تشغيل JS', 'تنزيل', 'حذف', 'المحتوى / النص / التردد (440) / Base64', 'اختر ملفًا من القائمة للتحرير والحفظ', '(لا ملفات — افتح مجلدًا أو اطلب من الوكيل)', '(لا شيء)', 'ضغط PHOTON KV الهرمي', 'إيقاف (KV قياسي)', 'تشغيل (C1=4, C2=4 · حتى 16x)', 'تشغيل (C1=2, C2=2 · دقة 4x)', 'ضغط السياق التلقائي', 'تشغيل (تلقائي 80% · موصى)', 'تشغيل (تلقائي 70%)', 'تشغيل (تلقائي 90%)', 'إيقاف (يدوي فقط)', 'الرسائل الأخيرة المحفوظة', 'حد أحرف الملخص', 'ضغط السياق'],
+    hi: ['संदर्भ उपयोग', 'चैट', 'Code (स्वायत्त एजेंट)', 'ऑटो-स्क्रॉल', 'फ़ोल्डर खोलें (लोकल)', 'नई फ़ाइल', 'फ़ाइल जनरेट (PNG/SVG/WAV/ZIP/BIN)', 'ZIP निर्यात', 'अधिकतम चरण', 'स्वायत्त (बिना पुष्टि)', 'बनाएं', 'सहेजें', 'JS परीक्षण', 'DL', 'हटाएं', 'सामग्री / टेक्स्ट / आवृत्ति (440) / Base64', 'संपादित करने के लिए बाईं ओर फ़ाइल चुनें', '(कोई फ़ाइल नहीं — फ़ोल्डर खोलें या एजेंट से कहें)', '(कोई नहीं)', 'PHOTON पदानुक्रम KV', 'बंद (मानक KV)', 'चालू (C1=4, C2=4 · 16x तक)', 'चालू (C1=2, C2=2 · उच्च 4x)', 'ऑटो संदर्भ संपीड़न', 'चालू (80% पर ऑटो · अनुशंसित)', 'चालू (70% पर ऑटो)', 'चालू (90% पर ऑटो)', 'बंद (केवल मैनुअल)', 'हाल के संदेश रखें', 'सारांश अधिकतम अक्षर', 'संदर्भ संपीड़ित करें'],
+    id: ['Penggunaan Konteks', 'Chat', 'Code (Agen Otonom)', 'Gulir Otomatis', 'Buka Folder (Disk Lokal)', 'File Baru', 'Buat File (PNG/SVG/WAV/ZIP/BIN)', 'Ekspor ZIP', 'Maks Langkah', 'Otonom (Tanpa Konfirmasi)', 'Buat', 'Simpan', 'Uji JS', 'DL', 'Hapus', 'Isi / Teks / Frek (440) / Base64', 'Pilih file di kiri untuk edit & simpan', '(Belum ada file — buka folder atau minta agen)', '(Kosong)', 'PHOTON KV Hierarkis', 'MATI (KV Standar)', 'NYALA (C1=4, C2=4 · hingga 16x)', 'NYALA (C1=2, C2=2 · akurasi 4x)', 'Kompresi Konteks Otomatis', 'NYALA (Otomatis 80% · Rek)', 'NYALA (Otomatis 70%)', 'NYALA (Otomatis 90%)', 'MATI (Manual saja)', 'Simpan Pesan Terbaru', 'Maks Karakter Ringkasan', 'Kompres Konteks'],
+    vi: ['Mức dùng ngữ cảnh', 'Chat', 'Code (Tác tử tự chủ)', 'Tự động cuộn', 'Mở thư mục (Ổ đĩa cục bộ)', 'Tệp mới', 'Tạo tệp (PNG/SVG/WAV/ZIP/BIN)', 'Xuất ZIP', 'Bước tối đa', 'Tự chủ (Không hỏi xác nhận)', 'Tạo', 'Lưu', 'Chạy thử JS', 'DL', 'Xóa', 'Nội dung / Văn bản / Tần số (440) / Base64', 'Chọn tệp bên trái để sửa và lưu', '(Chưa có tệp — mở thư mục hoặc yêu cầu tác tử)', '(Trống)', 'Nén KV phân cấp PHOTON', 'TẮT (KV chuẩn)', 'BẬT (C1=4, C2=4 · tối đa 16x)', 'BẬT (C1=2, C2=2 · chính xác 4x)', 'Tự nén ngữ cảnh', 'BẬT (Tự động 80% · Khuyên dùng)', 'BẬT (Tự động 70%)', 'BẬT (Tự động 90%)', 'TẮT (Chỉ thủ công)', 'Giữ tin nhắn gần nhất', 'Số ký tự tóm tắt tối đa', 'Nén ngữ cảnh'],
+    th: ['การใช้บริบท', 'แชท', 'Code (เอเจนต์อัตโนมัติ)', 'เลื่อนอัตโนมัติ', 'เปิดโฟลเดอร์ (ดิสก์เครื่อง)', 'ไฟล์ใหม่', 'สร้างไฟล์ (PNG/SVG/WAV/ZIP/BIN)', 'ส่งออก ZIP', 'ขั้นตอนสูงสุด', 'ทำงานอัตโนมัติ (ไม่ถามยืนยัน)', 'สร้าง', 'บันทึก', 'ทดสอบ JS', 'DL', 'ลบ', 'เนื้อหา / ข้อความ / ความถี่ (440) / Base64', 'เลือกไฟล์ด้านซ้ายเพื่อแก้ไขและบันทึก', '(ไม่มีไฟล์ — เปิดโฟลเดอร์หรือสั่งเอเจนต์สร้าง)', '(ไม่ได้เลือก)', 'บีบอัด PHOTON KV แบบลำดับชั้น', 'ปิด (KV มาตรฐาน)', 'เปิด (C1=4, C2=4 · สูงสุด 16x)', 'เปิด (C1=2, C2=2 · แม่นยำ 4x)', 'บีบอัดบริบทอัตโนมัติ', 'เปิด (อัตโนมัติที่ 80% · แนะนำ)', 'เปิด (อัตโนมัติที่ 70%)', 'เปิด (อัตโนมัติที่ 90%)', 'ปิด (ทำเองเท่านั้น)', 'เก็บข้อความล่าสุด', 'จำนวนอักษรสรุปสูงสุด', 'บีบอัดบริบท'],
+    tr: ['Bağlam Kullanımı', 'Sohbet', 'Code (Otonom Ajan)', 'Otomatik Kaydır', 'Klasör Aç (Yerel Disk)', 'Yeni Dosya', 'Dosya Üret (PNG/SVG/WAV/ZIP/BIN)', 'ZIP Dışa Aktar', 'Maks Adım', 'Otonom (Onaysız Yazma)', 'Üret', 'Kaydet', 'JS Testi', 'DL', 'Sil', 'İçerik / Metin / Frekans (440) / Base64', 'Düzenlemek için soldan dosya seçin', '(Dosya yok — klasör açın veya ajandan isteyin)', '(Seçilmedi)', 'PHOTON Hiyerarşik KV', 'KAPALI (Standart KV)', 'AÇIK (C1=4, C2=4 · 16x’e kadar)', 'AÇIK (C1=2, C2=2 · hassas 4x)', 'Otomatik Bağlam Sıkıştırma', 'AÇIK (%80’de Oto · Önerilen)', 'AÇIK (%70’te Oto)', 'AÇIK (%90’da Oto)', 'KAPALI (Sadece Manuel)', 'Son Mesajları Tut', 'Maks Özet Karakteri', 'Bağlamı Sıkıştır'],
+    nl: ['Contextgebruik', 'Chat', 'Code (Autonome Agent)', 'Auto-scrollen', 'Map openen (Lokaal)', 'Nieuw bestand', 'Bestand genereren (PNG/SVG/WAV/ZIP/BIN)', 'ZIP exporteren', 'Max stappen', 'Autonoom (geen bevestiging)', 'Genereren', 'Opslaan', 'JS-test', 'DL', 'Verwijderen', 'Inhoud / Tekst / Freq (440) / Base64', 'Selecteer links een bestand om te bewerken', '(Geen bestanden — open een map of vraag de agent)', '(Geen)', 'PHOTON Hiërarchisch KV', 'UIT (Standaard KV)', 'AAN (C1=4, C2=4 · tot 16x)', 'AAN (C1=2, C2=2 · nauwk. 4x)', 'Auto-contextcompressie', 'AAN (Auto bij 80% · Aanbev.)', 'AAN (Auto bij 70%)', 'AAN (Auto bij 90%)', 'UIT (Alleen handmatig)', 'Recente berichten behouden', 'Max samenvattingstekens', 'Context comprimeren'],
+    pl: ['Użycie kontekstu', 'Czat', 'Code (Autonomiczny Agent)', 'Auto-przewijanie', 'Otwórz folder (Dysk lokalny)', 'Nowy plik', 'Generuj plik (PNG/SVG/WAV/ZIP/BIN)', 'Eksportuj ZIP', 'Maks. kroków', 'Autonomicznie (bez potwierdzeń)', 'Generuj', 'Zapisz', 'Test JS', 'DL', 'Usuń', 'Treść / Tekst / Częst. (440) / Base64', 'Wybierz plik po lewej, aby edytować', '(Brak plików — otwórz folder lub poproś agenta)', '(Brak)', 'PHOTON Hierarch. KV', 'WYŁ (Standardowe KV)', 'WŁ (C1=4, C2=4 · do 16x)', 'WŁ (C1=2, C2=2 · precyz. 4x)', 'Auto-kompresja kontekstu', 'WŁ (Auto przy 80% · Zalec.)', 'WŁ (Auto przy 70%)', 'WŁ (Auto przy 90%)', 'WYŁ (Tylko ręcznie)', 'Zachowaj ostatnie wiadomości', 'Maks. znaków streszczenia', 'Kompresuj kontekst'],
+    uk: ['Використання контексту', 'Чат', 'Code (Автономний агент)', 'Автопрокрутка', 'Відкрити папку (Диск)', 'Новий файл', 'Створити файл (PNG/SVG/WAV/ZIP/BIN)', 'Експорт ZIP', 'Макс. кроків', 'Автономно (без підтвердження)', 'Створити', 'Зберегти', 'Тест JS', 'DL', 'Видалити', 'Вміст / Текст / Частота (440) / Base64', 'Виберіть файл зліва для редагування', '(Немає файлів — відкрийте папку або доручіть агенту)', '(Немає)', 'PHOTON ієрарх. KV', 'ВИМК (звичайний KV)', 'УВІМК (C1=4, C2=4 · до 16x)', 'УВІМК (C1=2, C2=2 · точн. 4x)', 'Автостиснення контексту', 'УВІМК (Авто при 80% · Реком.)', 'УВІМК (Авто при 70%)', 'УВІМК (Авто при 90%)', 'ВИМК (Тільки вручну)', 'Зберігати останніх', 'Макс. символів підсумку', 'Стиснути контекст'],
+    sv: ['Kontextanvändning', 'Chatt', 'Code (Autonom Agent)', 'Autorullning', 'Öppna mapp (Lokal disk)', 'Ny fil', 'Skapa fil (PNG/SVG/WAV/ZIP/BIN)', 'Exportera ZIP', 'Max steg', 'Autonom (utan bekräftelse)', 'Skapa', 'Spara', 'Kör JS-test', 'DL', 'Ta bort', 'Innehåll / Text / Frek (440) / Base64', 'Välj en fil till vänster för att redigera', '(Inga filer — öppna en mapp eller be agenten)', '(Ingen)', 'PHOTON Hierarkisk KV', 'AV (Standard KV)', 'PÅ (C1=4, C2=4 · upp till 16x)', 'PÅ (C1=2, C2=2 · noggr. 4x)', 'Auto-komprimering', 'PÅ (Auto vid 80% · Rek)', 'PÅ (Auto vid 70%)', 'PÅ (Auto vid 90%)', 'AV (Endast manuellt)', 'Behåll senaste meddelanden', 'Max tecken i sammanfattning', 'Komprimera kontext'],
+    da: ['Kontekstforbrug', 'Chat', 'Code (Autonom Agent)', 'Auto-rul', 'Åbn mappe (Lokal disk)', 'Ny fil', 'Generer fil (PNG/SVG/WAV/ZIP/BIN)', 'Eksporter ZIP', 'Maks trin', 'Autonom (uden bekræftelse)', 'Generer', 'Gem', 'Kør JS-test', 'DL', 'Slet', 'Indhold / Tekst / Frek (440) / Base64', 'Vælg en fil til venstre for at redigere', '(Ingen filer — åbn en mappe eller bed agenten)', '(Ingen)', 'PHOTON Hierarkisk KV', 'FRA (Standard KV)', 'TIL (C1=4, C2=4 · op til 16x)', 'TIL (C1=2, C2=2 · præcis 4x)', 'Auto-komprimering', 'TIL (Auto ved 80% · Anb.)', 'TIL (Auto ved 70%)', 'TIL (Auto ved 90%)', 'FRA (Kun manuel)', 'Behold seneste beskeder', 'Maks tegn i resumé', 'Komprimer kontekst'],
+    fi: ['Kontekstin käyttö', 'Chat', 'Code (Autonominen Agentti)', 'Automaattivieritys', 'Avaa kansio (Paikallinen)', 'Uusi tiedosto', 'Luo tiedosto (PNG/SVG/WAV/ZIP/BIN)', 'Vie ZIP', 'Enint. vaiheet', 'Autonominen (ilman vahvistusta)', 'Luo', 'Tallenna', 'Aja JS-testi', 'DL', 'Poista', 'Sisältö / Teksti / Taajuus (440) / Base64', 'Valitse tiedosto vasemmalta muokataksesi', '(Ei tiedostoja — avaa kansio tai pyydä agenttia)', '(Ei valittu)', 'PHOTON Hierarkkinen KV', 'POIS (Tavallinen KV)', 'PÄÄLLÄ (C1=4, C2=4 · jopa 16x)', 'PÄÄLLÄ (C1=2, C2=2 · tarkka 4x)', 'Automaattinen tiivistys', 'PÄÄLLÄ (Auto 80% · Suos.)', 'PÄÄLLÄ (Auto 70%)', 'PÄÄLLÄ (Auto 90%)', 'POIS (Vain manuaalinen)', 'Säilytettävät viestit', 'Tiivistelmän enimmäismerkit', 'Tiivistä konteksti'],
+    nb: ['Kontekstbruk', 'Chat', 'Code (Autonom Agent)', 'Autorulling', 'Åpne mappe (Lokal disk)', 'Ny fil', 'Generer fil (PNG/SVG/WAV/ZIP/BIN)', 'Eksporter ZIP', 'Maks steg', 'Autonom (uten bekreftelse)', 'Generer', 'Lagre', 'Kjør JS-test', 'DL', 'Slett', 'Innhold / Tekst / Frek (440) / Base64', 'Velg en fil til venstre for å redigere', '(Ingen filer — åpne en mappe eller be agenten)', '(Ingen)', 'PHOTON Hierarkisk KV', 'AV (Standard KV)', 'PÅ (C1=4, C2=4 · opptil 16x)', 'PÅ (C1=2, C2=2 · presis 4x)', 'Auto-komprimering', 'PÅ (Auto ved 80% · Anb.)', 'PÅ (Auto ved 70%)', 'PÅ (Auto ved 90%)', 'AV (Kun manuelt)', 'Behold siste meldinger', 'Maks tegn i sammendrag', 'Komprimer kontekst'],
+    cs: ['Využití kontextu', 'Chat', 'Code (Autonomní agent)', 'Automatické posouvání', 'Otevřít složku (Lokální)', 'Nový soubor', 'Vytvořit soubor (PNG/SVG/WAV/ZIP/BIN)', 'Exportovat ZIP', 'Max. kroků', 'Autonomně (bez potvrzení)', 'Vytvořit', 'Uložit', 'Spustit JS test', 'DL', 'Smazat', 'Obsah / Text / Frekv. (440) / Base64', 'Vyberte soubor vlevo pro úpravu', '(Žádné soubory — otevřete složku nebo zadejte úkol)', '(Nic)', 'PHOTON Hierarchické KV', 'VYP (Standardní KV)', 'ZAP (C1=4, C2=4 · až 16x)', 'ZAP (C1=2, C2=2 · přesné 4x)', 'Auto-komprese kontextu', 'ZAP (Auto při 80% · Dop.)', 'ZAP (Auto při 70%)', 'ZAP (Auto při 90%)', 'VYP (Pouze ručně)', 'Ponechat poslední zprávy', 'Max. znaků shrnutí', 'Komprimovat kontext'],
+    el: ['Χρήση πλαισίου', 'Συνομιλία', 'Code (Αυτόνομος Πράκτορας)', 'Αυτόματη κύλιση', 'Άνοιγμα φακέλου (Τοπικά)', 'Νέο αρχείο', 'Δημιουργία αρχείου (PNG/SVG/WAV/ZIP/BIN)', 'Εξαγωγή ZIP', 'Μέγ. βήματα', 'Αυτόνομα (χωρίς επιβεβαίωση)', 'Δημιουργία', 'Αποθήκευση', 'Δοκιμή JS', 'DL', 'Διαγραφή', 'Περιεχόμενο / Κείμενο / Συχν. (440) / Base64', 'Επιλέξτε αρχείο αριστερά για επεξεργασία', '(Χωρίς αρχεία — ανοίξτε φάκελο ή ζητήστε από τον πράκτορα)', '(Κανένα)', 'PHOTON Ιεραρχικό KV', 'ΟΧΙ (Τυπικό KV)', 'ΝΑΙ (C1=4, C2=4 · έως 16x)', 'ΝΑΙ (C1=2, C2=2 · ακρίβ. 4x)', 'Αυτόματη συμπίεση', 'ΝΑΙ (Αυτόματα στο 80% · Πρ.)', 'ΝΑΙ (Αυτόματα στο 70%)', 'ΝΑΙ (Αυτόματα στο 90%)', 'ΟΧΙ (Μόνο χειροκίνητα)', 'Διατήρηση πρόσφατων', 'Μέγ. χαρακτήρες σύνοψης', 'Συμπίεση πλαισίου'],
+    he: ['ניצול הקשר', 'צ׳אט', 'Code (סוכן אוטונומי)', 'גלילה אוטומטית', 'פתח תיקייה (מקומי)', 'קובץ חדש', 'צור קובץ (PNG/SVG/WAV/ZIP/BIN)', 'ייצא ZIP', 'מקס צעדים', 'אוטונומי (ללא אישור)', 'צור', 'שמור', 'הרץ בדיקת JS', 'הורדה', 'מחק', 'תוכן / טקסט / תדר (440) / Base64', 'בחר קובץ משמאל לעריכה ושמירה', '(אין קבצים — פתח תיקייה או בקש מהסוכן)', '(ללא)', 'PHOTON KV היררכי', 'כבוי (KV רגיל)', 'פועל (C1=4, C2=4 · עד 16x)', 'פועל (C1=2, C2=2 · דיוק 4x)', 'דחיסת הקשר אוטומטית', 'פועל (אוטו ב-80% · מומלץ)', 'פועל (אוטו ב-70%)', 'פועל (אוטו ב-90%)', 'כבוי (ידני בלבד)', 'שמור הודעות אחרונות', 'מקס תווים לסיכום', 'דחוס הקשר'],
+    fa: ['مصرف زمینه', 'گفتگو', 'Code (عامل خودکار)', 'اسکرول خودکار', 'باز کردن پوشه (محلی)', 'فایل جدید', 'تولید فایل (PNG/SVG/WAV/ZIP/BIN)', 'خروجی ZIP', 'حداکثر گام', 'خودکار (بدون تایید)', 'تولید', 'ذخیره', 'اجرای تست JS', 'دانلود', 'حذف', 'محتوا / متن / فرکانس (440) / Base64', 'برای ویرایش فایلی را انتخاب کنید', '(فایلی نیست — پوشه باز کنید یا از عامل بخواهید)', '(هیچ)', 'فشرده‌سازی سلسله‌مراتبی PHOTON KV', 'خاموش (KV استاندارد)', 'روشن (C1=4, C2=4 · تا 16x)', 'روشن (C1=2, C2=2 · دقیق 4x)', 'فشرده‌سازی خودکار زمینه', 'روشن (خودکار 80% · پیشنهادی)', 'روشن (خودکار 70%)', 'روشن (خودکار 90%)', 'خاموش (فقط دستی)', 'نگهداری پیام‌های اخیر', 'حداکثر کاراکتر خلاصه', 'فشرده‌سازی زمینه'],
+    ro: ['Utilizare context', 'Chat', 'Code (Agent autonom)', 'Derulare automată', 'Deschide folder (Local)', 'Fișier nou', 'Generează fișier (PNG/SVG/WAV/ZIP/BIN)', 'Export ZIP', 'Pași max.', 'Autonom (fără confirmare)', 'Generează', 'Salvează', 'Test JS', 'DL', 'Șterge', 'Conținut / Text / Frecv. (440) / Base64', 'Selectează un fișier din stânga pentru editare', '(Fără fișiere — deschide un folder sau cere agentului)', '(Nimic)', 'PHOTON KV ierarhic', 'OPRIT (KV standard)', 'PORNIT (C1=4, C2=4 · până la 16x)', 'PORNIT (C1=2, C2=2 · precizie 4x)', 'Compactare auto context', 'PORNIT (Auto 80% · Rec)', 'PORNIT (Auto 70%)', 'PORNIT (Auto 90%)', 'OPRIT (Doar manual)', 'Păstrează mesaje recente', 'Max caractere rezumat', 'Compactează context'],
+    hu: ['Kontextus használat', 'Csevegés', 'Code (Autonóm Ágens)', 'Automatikus görgetés', 'Mappa megnyitása (Helyi)', 'Új fájl', 'Fájl generálás (PNG/SVG/WAV/ZIP/BIN)', 'ZIP export', 'Max lépés', 'Autonóm (jóváhagyás nélkül)', 'Generálás', 'Mentés', 'JS teszt', 'DL', 'Törlés', 'Tartalom / Szöveg / Frek (440) / Base64', 'Válassz fájlt balról szerkesztéshez', '(Nincs fájl — nyiss meg egy mappát vagy kérd az ágenst)', '(Nincs)', 'PHOTON Hierarchikus KV', 'KI (Normál KV)', 'BE (C1=4, C2=4 · akár 16x)', 'BE (C1=2, C2=2 · pontos 4x)', 'Automatikus tömörítés', 'BE (Auto 80%-nál · Ajánlott)', 'BE (Auto 70%-nál)', 'BE (Auto 90%-nál)', 'KI (Csak kézi)', 'Legutóbbi üzenetek megtartása', 'Összefoglaló max karakterszám', 'Kontextus tömörítése']
+  };
+  for (let i = 0; i < _AGENT_KEYS.length; i++) KEYS.push(_AGENT_KEYS[i]);
+  for (const lc of Object.keys(D)) {
+    const ext = _AGENT_D[lc] || _AGENT_D.en;
+    for (let i = 0; i < ext.length; i++) D[lc].push(ext[i]);
+  }
+
+  /* 全30言語対応: 設定保存/初期化・自動読込・参照RAG・構成自動読込・インジェクション防御 */
+  const _PREF_KEYS = [
+    'lblAutoLoadModel', 'optAutoLoadOff', 'optAutoLoadOn', 'lblRagEnable', 'lblRagTopK', 'lblRagChunk',
+    'lblAutoStruct', 'lblGuardMode', 'optGuardStrict', 'optGuardBalanced', 'btnSavePrefs', 'btnResetPrefs', 'msgPrefsSaved'
+  ];
+  const _PREF_D = {
+    ja: ['前回モデル自動読み込み', 'OFF (手動読み込み)', 'ON (起動時に自動読込)', '参照 RAG (プロジェクト検索)', 'RAG Top-K', 'RAG チャンクサイズ', 'プロジェクト構成自動読込', 'インジェクション防御', '厳格 (汚染時は全書込/実行を遮断)', '標準 (汚染時は削除/JS実行を遮断)', '設定を保存', '設定を初期化', '設定を保存・反映しました'],
+    en: ['Auto-Load Last Model', 'OFF (Manual Load)', 'ON (Auto-Load on Startup)', 'Reference RAG (Project Search)', 'RAG Top-K', 'RAG Chunk Size', 'Auto-Load Project Structure', 'Injection Guard', 'Strict (Block all writes/exec on taint)', 'Balanced (Block delete/exec on taint)', 'Save Settings', 'Reset Settings', 'Settings saved & applied'],
+    'zh-CN': ['自动加载上次模型', '关 (手动加载)', '开 (启动时自动加载)', '参考 RAG (项目检索)', 'RAG Top-K', 'RAG 分块大小', '自动读取项目结构', '注入防护', '严格 (污染时阻止所有写入/执行)', '标准 (污染时阻止删除/JS执行)', '保存设置', '重置设置', '设置已保存并生效'],
+    'zh-TW': ['自動載入上次模型', '關 (手動載入)', '開 (啟動時自動載入)', '參考 RAG (專案檢索)', 'RAG Top-K', 'RAG 分塊大小', '自動讀取專案結構', '注入防護', '嚴格 (污染時阻擋所有寫入/執行)', '標準 (污染時阻擋刪除/JS執行)', '儲存設定', '重設設定', '設定已儲存並套用'],
+    ko: ['이전 모델 자동 불러오기', 'OFF (수동 불러오기)', 'ON (시작 시 자동 로드)', '참조 RAG (프로젝트 검색)', 'RAG Top-K', 'RAG 청크 크기', '프로젝트 구조 자동 로드', '인젝션 방어', '엄격 (오염 시 모든 쓰기/실행 차단)', '표준 (오염 시 삭제/JS 실행 차단)', '설정 저장', '설정 초기화', '설정이 저장되었습니다'],
+    es: ['Autocargar último modelo', 'OFF (Manual)', 'ON (Autocargar al inicio)', 'RAG de referencia (Proyecto)', 'RAG Top-K', 'Tamaño de fragmento RAG', 'Autocargar estructura del proyecto', 'Defensa contra inyección', 'Estricto (Bloquear escritura/ejec.)', 'Equilibrado (Bloquear borrado/JS)', 'Guardar ajustes', 'Restablecer ajustes', 'Ajustes guardados'],
+    fr: ['Chargement auto dernier modèle', 'OFF (Manuel)', 'ON (Auto au démarrage)', 'RAG de référence (Projet)', 'RAG Top-K', 'Taille des blocs RAG', 'Lecture auto structure projet', 'Défense injection', 'Strict (Bloquer écriture/exéc.)', 'Équilibré (Bloquer suppr./JS)', 'Enregistrer réglages', 'Réinitialiser réglages', 'Réglages enregistrés'],
+    de: ['Letztes Modell auto-laden', 'AUS (Manuell)', 'EIN (Beim Start laden)', 'Referenz-RAG (Projektsuche)', 'RAG Top-K', 'RAG-Chunk-Größe', 'Projektstruktur auto-laden', 'Injection-Schutz', 'Strikt (Schreiben/Ausf. sperren)', 'Standard (Löschen/JS sperren)', 'Einstellungen speichern', 'Zurücksetzen', 'Einstellungen gespeichert'],
+    it: ['Carica auto ultimo modello', 'OFF (Manuale)', 'ON (Auto all’avvio)', 'RAG di riferimento (Progetto)', 'RAG Top-K', 'Dimensione chunk RAG', 'Carica auto struttura progetto', 'Difesa injection', 'Rigoroso (Blocca scrittura/esec.)', 'Bilanciato (Blocca elimina/JS)', 'Salva impostazioni', 'Ripristina impostazioni', 'Impostazioni salvate'],
+    pt: ['Autocarregar último modelo', 'OFF (Manual)', 'ON (Auto ao iniciar)', 'RAG de referência (Projeto)', 'RAG Top-K', 'Tamanho do bloco RAG', 'Autocarregar estrutura do projeto', 'Defesa contra injeção', 'Estrito (Bloquear escrita/exec.)', 'Equilibrado (Bloquear exclusão/JS)', 'Salvar configurações', 'Redefinir configurações', 'Configurações salvas'],
+    ru: ['Автозагрузка модели', 'ВЫКЛ (Вручную)', 'ВКЛ (При запуске)', 'Справочный RAG (Проект)', 'RAG Top-K', 'Размер чанка RAG', 'Авточтение структуры проекта', 'Защита от инъекций', 'Строгий (Блок записи/запуска)', 'Стандарт (Блок удаления/JS)', 'Сохранить настройки', 'Сбросить настройки', 'Настройки сохранены'],
+    ar: ['تحميل تلقائي لآخر نموذج', 'إيقاف (يدوي)', 'تشغيل (عند البدء)', 'RAG المرجعي (بحث المشروع)', 'RAG Top-K', 'حجم مقطع RAG', 'قراءة هيكل المشروع تلقائيًا', 'حماية من الحقن', 'صارم (حظر الكتابة والتنفيذ)', 'متوازن (حظر الحذف وJS)', 'حفظ الإعدادات', 'إعادة تعيين الإعدادات', 'تم حفظ الإعدادات'],
+    hi: ['पिछला मॉडल ऑटो-लोड', 'बंद (मैनुअल)', 'चालू (स्टार्टअप पर ऑटो)', 'संदर्भ RAG (प्रोजेक्ट खोज)', 'RAG Top-K', 'RAG चंक आकार', 'प्रोजेक्ट संरचना ऑटो-लोड', 'इंजेक्शन सुरक्षा', 'सख्त (सभी लेखन/निष्पादन रोकें)', 'संतुलित (हटाना/JS रोकें)', 'सेटिंग्स सहेजें', 'सेटिंग्स रीसेट करें', 'सेटिंग्स सहेजी गईं'],
+    id: ['Muat Otomatis Model Terakhir', 'MATI (Manual)', 'NYALA (Muat saat mulai)', 'RAG Referensi (Cari Proyek)', 'RAG Top-K', 'Ukuran Chunk RAG', 'Muat Struktur Proyek Otomatis', 'Pelindung Injeksi', 'Ketat (Blokir semua tulis/eksekusi)', 'Seimbang (Blokir hapus/JS)', 'Simpan Pengaturan', 'Reset Pengaturan', 'Pengaturan tersimpan'],
+    vi: ['Tự tải mô hình gần nhất', 'TẮT (Thủ công)', 'BẬT (Tự tải khi mở)', 'RAG tham chiếu (Dự án)', 'RAG Top-K', 'Kích thước đoạn RAG', 'Tự đọc cấu trúc dự án', 'Chống tiêm lệnh', 'Nghiêm ngặt (Chặn ghi/chạy)', 'Cân bằng (Chặn xóa/JS)', 'Lưu cài đặt', 'Đặt lại cài đặt', 'Đã lưu cài đặt'],
+    th: ['โหลดโมเดลล่าสุดอัตโนมัติ', 'ปิด (โหลดเอง)', 'เปิด (โหลดเมื่อเริ่ม)', 'RAG อ้างอิง (ค้นหาโปรเจกต์)', 'RAG Top-K', 'ขนาดชิ้นส่วน RAG', 'อ่านโครงสร้างโปรเจกต์อัตโนมัติ', 'ป้องกันการแทรกคำสั่ง', 'เข้มงวด (บล็อกเขียน/รันทั้งหมด)', 'สมดุล (บล็อกลบ/JS)', 'บันทึกการตั้งค่า', 'รีเซ็ตการตั้งค่า', 'บันทึกการตั้งค่าแล้ว'],
+    tr: ['Son Modeli Otomatik Yükle', 'KAPALI (Manuel)', 'AÇIK (Başlangıçta yükle)', 'Referans RAG (Proje Arama)', 'RAG Top-K', 'RAG Parça Boyutu', 'Proje Yapısını Oto Oku', 'Enjeksiyon Koruması', 'Sıkı (Tüm yazma/çalıştırmayı engelle)', 'Dengeli (Silme/JS engelle)', 'Ayarları Kaydet', 'Ayarları Sıfırla', 'Ayarlar kaydedildi'],
+    nl: ['Laatste model auto-laden', 'UIT (Handmatig)', 'AAN (Bij opstarten)', 'Referentie-RAG (Project)', 'RAG Top-K', 'RAG-blokgrootte', 'Projectstructuur auto-laden', 'Injectiebeveiliging', 'Strikt (Blokkeer schrijven/uitv.)', 'Standaard (Blokkeer verw./JS)', 'Instellingen opslaan', 'Instellingen resetten', 'Instellingen opgeslagen'],
+    pl: ['Auto-ładowanie modelu', 'WYŁ (Ręcznie)', 'WŁ (Przy starcie)', 'RAG referencyjny (Projekt)', 'RAG Top-K', 'Rozmiar fragmentu RAG', 'Auto-odczyt struktury projektu', 'Ochrona przed wstrzyknięciem', 'Ścisła (Blokuj zapis/wykonanie)', 'Zrównoważona (Blokuj usuwanie/JS)', 'Zapisz ustawienia', 'Resetuj ustawienia', 'Ustawienia zapisane'],
+    uk: ['Автозавантаження моделі', 'ВИМК (Вручну)', 'УВІМК (При запуску)', 'Довідковий RAG (Проєкт)', 'RAG Top-K', 'Розмір фрагмента RAG', 'Авточитання структури проєкту', 'Захист від ін’єкцій', 'Суворий (Блок запису/запуску)', 'Стандарт (Блок видалення/JS)', 'Зберегти налаштування', 'Скинути налаштування', 'Налаштування збережено'],
+    sv: ['Autoladda senaste modell', 'AV (Manuell)', 'PÅ (Vid start)', 'Referens-RAG (Projekt)', 'RAG Top-K', 'RAG-blockstorlek', 'Autoläs projektstruktur', 'Injektionsskydd', 'Strikt (Blockera skriv/körning)', 'Balanserad (Blockera radering/JS)', 'Spara inställningar', 'Återställ inställningar', 'Inställningar sparade'],
+    da: ['Auto-indlæs seneste model', 'FRA (Manuel)', 'TIL (Ved start)', 'Reference-RAG (Projekt)', 'RAG Top-K', 'RAG-blokstørrelse', 'Auto-læs projektstruktur', 'Injektionsbeskyttelse', 'Streng (Bloker skriv/kørsel)', 'Balanceret (Bloker slet/JS)', 'Gem indstillinger', 'Nulstil indstillinger', 'Indstillinger gemt'],
+    fi: ['Lataa viimeisin malli autom.', 'POIS (Manuaalinen)', 'PÄÄLLÄ (Käynnistyksessä)', 'Viite-RAG (Projektihaku)', 'RAG Top-K', 'RAG-lohkon koko', 'Lue projektirakenne autom.', 'Injektiosuoja', 'Tiukka (Estä kirjoitus/ajo)', 'Tasapainoinen (Estä poisto/JS)', 'Tallenna asetukset', 'Palauta asetukset', 'Asetukset tallennettu'],
+    nb: ['Autolast siste modell', 'AV (Manuell)', 'PÅ (Ved oppstart)', 'Referanse-RAG (Prosjekt)', 'RAG Top-K', 'RAG-blokkstørrelse', 'Autoles prosjektstruktur', 'Injeksjonsvern', 'Streng (Blokker skriving/kjøring)', 'Balansert (Blokker sletting/JS)', 'Lagre innstillinger', 'Tilbakestill innstillinger', 'Innstillinger lagret'],
+    cs: ['Auto-načtení modelu', 'VYP (Ručně)', 'ZAP (Při spuštění)', 'Referenční RAG (Projekt)', 'RAG Top-K', 'Velikost bloku RAG', 'Auto-čtení struktury projektu', 'Ochrana proti injekci', 'Přísná (Blokovat zápis/spuštění)', 'Vyvážená (Blokovat mazání/JS)', 'Uložit nastavení', 'Obnovit nastavení', 'Nastavení uloženo'],
+    el: ['Αυτόματη φόρτωση μοντέλου', 'ΟΧΙ (Χειροκίνητα)', 'ΝΑΙ (Κατά την εκκίνηση)', 'RAG Αναφοράς (Έργο)', 'RAG Top-K', 'Μέγεθος τμήματος RAG', 'Αυτόματη δομή έργου', 'Προστασία έγχυσης', 'Αυστηρή (Φραγή εγγραφής/εκτ.)', 'Ισορροπημένη (Φραγή διαγρ./JS)', 'Αποθήκευση ρυθμίσεων', 'Επαναφορά ρυθμίσεων', 'Οι ρυθμίσεις αποθηκεύτηκαν'],
+    he: ['טעינה אוטומטית של מודל', 'כבוי (ידני)', 'פועל (בהפעלה)', 'RAG עזר (חיפוש פרויקט)', 'RAG Top-K', 'גודל מקטע RAG', 'קריאת מבנה פרויקט אוטומטית', 'הגנת הזרקה', 'מחמיר (חסום כתיבה והרצה)', 'מאוזן (חסום מחיקה ו-JS)', 'שמור הגדרות', 'אפס הגדרות', 'ההגדרות נשמרו'],
+    fa: ['بارگذاری خودکار آخرین مدل', 'خاموش (دستی)', 'روشن (هنگام شروع)', 'RAG مرجع (جستجوی پروژه)', 'RAG Top-K', 'اندازه تکه RAG', 'خواندن خودکار ساختار پروژه', 'محافظ تزریق', 'سخت‌گیرانه (مسدودسازی نوشتن/اجرا)', 'متعادل (مسدودسازی حذف/JS)', 'ذخیره تنظیمات', 'بازنشانی تنظیمات', 'تنظیمات ذخیره شد'],
+    ro: ['Auto-încărcare ultim model', 'OPRIT (Manual)', 'PORNIT (La pornire)', 'RAG de referință (Proiect)', 'RAG Top-K', 'Dimensiune bloc RAG', 'Auto-citire structură proiect', 'Protecție injecție', 'Strict (Blochează scriere/exec.)', 'Echilibrat (Blochează ștergere/JS)', 'Salvează setările', 'Resetează setările', 'Setări salvate'],
+    hu: ['Utolsó modell auto-betöltése', 'KI (Kézi)', 'BE (Indításkor)', 'Referencia RAG (Projekt)', 'RAG Top-K', 'RAG blokkméret', 'Projektstruktúra auto-olvasása', 'Injekció elleni védelem', 'Szigorú (Írás/futtatás tiltása)', 'Kiegyensúlyozott (Törlés/JS tiltása)', 'Beállítások mentése', 'Alaphelyzet', 'Beállítások elmentve']
+  };
+  for (let i = 0; i < _PREF_KEYS.length; i++) KEYS.push(_PREF_KEYS[i]);
+  for (const lc of Object.keys(D)) {
+    const ext = _PREF_D[lc] || _PREF_D.en;
+    for (let i = 0; i < ext.length; i++) D[lc].push(ext[i]);
+  }
+
+  /* 全30言語対応: 個別・複数ファイル/フォルダ RAG 読み込み & D&D & メモリ上限 & チャット枠リサイズ */
+  const _RAG_KEYS = [
+    'secRag', 'btnRagFiles', 'btnRagFolder', 'btnRagClear', 'ragDropHint', 'ragEmpty', 'lblRagBudget', 'lblChatHeight', 'optWidthFull'
+  ];
+  const _RAG_D = {
+    ja: ['参照 RAG (個別・複数ファイル / フォルダ)', 'ファイル追加 (個別・複数)', 'フォルダ追加', 'RAGクリア', 'ファイル(1件・複数)またはフォルダをここにドロップ', 'RAG未読込 (0件 / 0チャンク)', 'RAGメモリ上限 (MB)', '枠高さ', '幅: 全幅'],
+    en: ['Reference RAG (Files / Folders)', 'Add Files (Single / Multi)', 'Add Folder', 'Clear RAG', 'Drop single/multiple files or folders here', 'No RAG files (0 files / 0 chunks)', 'RAG Memory Cap (MB)', 'Box Height', 'Width: Full'],
+    'zh-CN': ['参考 RAG (单个/多个文件・文件夹)', '添加文件 (单选/多选)', '添加文件夹', '清空 RAG', '将单个/多个文件或文件夹拖放到此处', '未加载 RAG (0 文件 / 0 分块)', 'RAG 内存上限 (MB)', '框高度', '宽度: 全宽'],
+    'zh-TW': ['參考 RAG (單個/多個檔案・資料夾)', '新增檔案 (單選/多選)', '新增資料夾', '清除 RAG', '將單個/多個檔案或資料夾拖放至此', '未載入 RAG (0 檔案 / 0 分塊)', 'RAG 記憶體上限 (MB)', '框高度', '寬度: 全寬'],
+    ko: ['참조 RAG (개별/다중 파일・폴더)', '파일 추가 (단일/다중)', '폴더 추가', 'RAG 비우기', '단일/다중 파일 또는 폴더를 여기에 드롭', 'RAG 미로드 (0파일 / 0청크)', 'RAG 메모리 상한 (MB)', '창 높이', '너비: 전체'],
+    es: ['RAG de referencia (Archivos / Carpetas)', 'Añadir archivos', 'Añadir carpeta', 'Limpiar RAG', 'Arrastra archivos o carpetas aquí', 'Sin archivos RAG (0 / 0 bloques)', 'Límite memoria RAG (MB)', 'Alto', 'Ancho: 100%'],
+    fr: ['RAG de référence (Fichiers / Dossiers)', 'Ajouter fichiers', 'Ajouter dossier', 'Vider RAG', 'Déposez des fichiers ou dossiers ici', 'Aucun fichier RAG (0 / 0 blocs)', 'Limite mémoire RAG (Mo)', 'Hauteur', 'Largeur: 100%'],
+    de: ['Referenz-RAG (Dateien / Ordner)', 'Dateien hinzufügen', 'Ordner hinzufügen', 'RAG leeren', 'Dateien oder Ordner hier ablegen', 'Kein RAG geladen (0 Dateien / 0 Chunks)', 'RAG-Speicherlimit (MB)', 'Höhe', 'Breite: Voll'],
+    it: ['RAG di riferimento (File / Cartelle)', 'Aggiungi file', 'Aggiungi cartella', 'Svuota RAG', 'Trascina file o cartelle qui', 'Nessun file RAG (0 / 0 blocchi)', 'Limite memoria RAG (MB)', 'Altezza', 'Larghezza: 100%'],
+    pt: ['RAG de referência (Arquivos / Pastas)', 'Adicionar arquivos', 'Adicionar pasta', 'Limpar RAG', 'Arraste arquivos ou pastas aqui', 'Sem arquivos RAG (0 / 0 blocos)', 'Limite memória RAG (MB)', 'Altura', 'Largura: 100%'],
+    ru: ['Справочный RAG (Файлы / Папки)', 'Добавить файлы', 'Добавить папку', 'Очистить RAG', 'Перетащите файлы или папки сюда', 'RAG пуст (0 файлов / 0 чанков)', 'Лимит памяти RAG (МБ)', 'Высота', 'Ширина: 100%'],
+    ar: ['RAG المرجعي (ملفات / مجلدات)', 'إضافة ملفات', 'إضافة مجلد', 'مسح RAG', 'أسقط ملفًا أو عدة ملفات أو مجلدات هنا', 'لا توجد ملفات RAG (0 ملف / 0 مقطع)', 'حد ذاكرة RAG (MB)', 'ارتفاع الإطار', 'العرض: كامل'],
+    hi: ['संदर्भ RAG (फ़ाइलें / फ़ोल्डर)', 'फ़ाइलें जोड़ें', 'फ़ोल्डर जोड़ें', 'RAG साफ़ करें', 'एक/अनेक फ़ाइलें या फ़ोल्डर यहाँ छोड़ें', 'कोई RAG फ़ाइल नहीं (0 / 0 चंक)', 'RAG मेमोरी सीमा (MB)', 'बॉक्स ऊँचाई', 'चौड़ाई: पूर्ण'],
+    id: ['RAG Referensi (File / Folder)', 'Tambah File', 'Tambah Folder', 'Bersihkan RAG', 'Seret file atau folder ke sini', 'Belum ada file RAG (0 file / 0 chunk)', 'Batas Memori RAG (MB)', 'Tinggi Kotak', 'Lebar: Penuh'],
+    vi: ['RAG tham chiếu (Tệp / Thư mục)', 'Thêm tệp', 'Thêm thư mục', 'Xóa RAG', 'Kéo thả tệp hoặc thư mục vào đây', 'Chưa có tệp RAG (0 tệp / 0 đoạn)', 'Giới hạn bộ nhớ RAG (MB)', 'Chiều cao', 'Rộng: Toàn màn'],
+    th: ['RAG อ้างอิง (ไฟล์ / โฟลเดอร์)', 'เพิ่มไฟล์', 'เพิ่มโฟลเดอร์', 'ล้าง RAG', 'ลากไฟล์หรือโฟลเดอร์มาวางที่นี่', 'ยังไม่มีไฟล์ RAG (0 ไฟล์ / 0 ชิ้น)', 'จำกัดหน่วยความจำ RAG (MB)', 'ความสูงกล่อง', 'กว้าง: เต็มจอ'],
+    tr: ['Referans RAG (Dosya / Klasör)', 'Dosya Ekle', 'Klasör Ekle', 'RAG Temizle', 'Tek/çoklu dosya veya klasör bırakın', 'RAG dosyası yok (0 dosya / 0 parça)', 'RAG Bellek Sınırı (MB)', 'Kutu Yüksekliği', 'Genişlik: Tam'],
+    nl: ['Referentie-RAG (Bestanden / Mappen)', 'Bestanden toevoegen', 'Map toevoegen', 'RAG wissen', 'Sleep bestanden of mappen hierheen', 'Geen RAG-bestanden (0 / 0 blokken)', 'RAG-geheugenlimiet (MB)', 'Hoogte', 'Breedte: Vol'],
+    pl: ['RAG referencyjny (Pliki / Foldery)', 'Dodaj pliki', 'Dodaj folder', 'Wyczyść RAG', 'Upuść pliki lub foldery tutaj', 'Brak plików RAG (0 / 0 fragmentów)', 'Limit pamięci RAG (MB)', 'Wysokość', 'Szerokość: 100%'],
+    uk: ['Довідковий RAG (Файли / Папки)', 'Додати файли', 'Додати папку', 'Очистити RAG', 'Перетягніть файли або папки сюди', 'RAG порожній (0 файлів / 0 чанків)', 'Ліміт памʼяті RAG (МБ)', 'Висота', 'Ширина: 100%'],
+    sv: ['Referens-RAG (Filer / Mappar)', 'Lägg till filer', 'Lägg till mapp', 'Rensa RAG', 'Släpp filer eller mappar här', 'Inga RAG-filer (0 filer / 0 block)', 'RAG-minnesgräns (MB)', 'Höjd', 'Bredd: Full'],
+    da: ['Reference-RAG (Filer / Mapper)', 'Tilføj filer', 'Tilføj mappe', 'Ryd RAG', 'Slip filer eller mapper her', 'Ingen RAG-filer (0 filer / 0 blokke)', 'RAG-hukommelsesgrænse (MB)', 'Højde', 'Bredde: Fuld'],
+    fi: ['Viite-RAG (Tiedostot / Kansiot)', 'Lisää tiedostoja', 'Lisää kansio', 'Tyhjennä RAG', 'Pudota tiedostoja tai kansioita tähän', 'Ei RAG-tiedostoja (0 / 0 lohkoa)', 'RAG-muistiraja (MB)', 'Korkeus', 'Leveys: Täysi'],
+    nb: ['Referanse-RAG (Filer / Mapper)', 'Legg til filer', 'Legg til mappe', 'Tøm RAG', 'Slipp filer eller mapper her', 'Ingen RAG-filer (0 filer / 0 blokker)', 'RAG-minnegrense (MB)', 'Høyde', 'Bredde: Full'],
+    cs: ['Referenční RAG (Soubory / Složky)', 'Přidat soubory', 'Přidat složku', 'Vymazat RAG', 'Přetáhněte soubory nebo složky sem', 'Žádné RAG soubory (0 / 0 bloků)', 'Limit paměti RAG (MB)', 'Výška', 'Šířka: 100%'],
+    el: ['RAG Αναφοράς (Αρχεία / Φάκελοι)', 'Προσθήκη αρχείων', 'Προσθήκη φακέλου', 'Εκκαθάριση RAG', 'Σύρετε αρχεία ή φακέλους εδώ', 'Κανένα αρχείο RAG (0 / 0 τμήματα)', 'Όριο μνήμης RAG (MB)', 'Ύψος', 'Πλάτος: Πλήρες'],
+    he: ['RAG עזר (קבצים / תיקיות)', 'הוסף קבצים', 'הוסף תיקייה', 'נקה RAG', 'גרור לכאן קבצים או תיקיות', 'אין קבצי RAG (0 קבצים / 0 מקטעים)', 'מגבלת זיכרון RAG (MB)', 'גובה תיבה', 'רוחב: מלא'],
+    fa: ['RAG مرجع (فایل‌ها / پوشه‌ها)', 'افزودن فایل‌ها', 'افزودن پوشه', 'پاک‌سازی RAG', 'فایل‌ها یا پوشه‌ها را اینجا رها کنید', 'فایلی در RAG نیست (0 فایل / 0 تکه)', 'سقف حافظه RAG (MB)', 'ارتفاع کادر', 'عرض: تمام‌عرض'],
+    ro: ['RAG de referință (Fișiere / Dosare)', 'Adaugă fișiere', 'Adaugă dosar', 'Golește RAG', 'Trage fișiere sau dosare aici', 'Fără fișiere RAG (0 / 0 blocuri)', 'Limită memorie RAG (MB)', 'Înălțime', 'Lățime: 100%'],
+    hu: ['Referencia RAG (Fájlok / Mappák)', 'Fájlok hozzáadása', 'Mappa hozzáadása', 'RAG törlése', 'Húzzon ide fájlokat vagy mappákat', 'Nincs RAG fájl (0 fájl / 0 blokk)', 'RAG memóriakorlát (MB)', 'Magasság', 'Szélesség: Teljes']
+  };
+  for (let i = 0; i < _RAG_KEYS.length; i++) KEYS.push(_RAG_KEYS[i]);
+  for (const lc of Object.keys(D)) {
+    const ext = _RAG_D[lc] || _RAG_D.en;
+    for (let i = 0; i < ext.length; i++) D[lc].push(ext[i]);
+  }
+
   const resolveLang = (pref) => {
     if (pref && pref !== 'auto' && D[pref]) return pref;
     const navs = (typeof navigator !== 'undefined' && (navigator.languages || (navigator.language ? [navigator.language] : []))) || [];
@@ -1476,8 +1606,243 @@
     releaseWakeLock: releaseWakeLock
   };
 
+  /* ---- NanoJSLLM 内部遷移キープアライブ & セッション画面保持 (NanoKeepAlive) ----
+   * ブラウザを開いている間、NanoJSLLM 関連ページ (index/chat/editor/multi/embed) 間を移動しても
+   * ページ内容・入力値・読込済みモデル・RAG・チャット履歴を破棄せずメモリ上に保持。
+   * 外部サイトへ離脱またはタブを閉じた時点で自動解放する。
+   */
+  const _NANO_PAGE_RE = /(?:^|\/)((?:index|chat|editor|multi|embed|NanoJSLLM-(?:all|chat|standalone))\.html)(?:[?#].*)?$/i;
+  const _PAGE_LABELS = {
+    'index.html': 'Chat+Code', 'chat.html': 'Chat', 'editor.html': 'Editor', 'multi.html': 'Multi', 'embed.html': 'Embed',
+    'NanoJSLLM-all.html': 'All', 'NanoJSLLM-chat.html': 'Chat', 'NanoJSLLM-standalone.html': 'Standalone'
+  };
+  const _parseNanoHref = (rawHref) => {
+    if (!rawHref || typeof rawHref !== 'string') return null;
+    const h = rawHref.trim();
+    if (!h || h.startsWith('#') || h.startsWith('javascript:') || h.startsWith('mailto:') || h.startsWith('blob:') || h.startsWith('data:')) return null;
+    try {
+      const base = (typeof location !== 'undefined' && location.href) ? location.href : 'http://localhost/index.html';
+      const u = new URL(h, base);
+      if (typeof location !== 'undefined') {
+        if (u.protocol !== location.protocol) return null;
+        if (location.protocol !== 'file:' && u.origin !== location.origin) return null;
+      } else if (u.origin !== 'http://localhost') {
+        return null;
+      }
+      const m = u.pathname.match(_NANO_PAGE_RE);
+      if (!m) return null;
+      return { key: m[1], url: u.href, raw: h };
+    } catch (e) {
+      const m = h.match(_NANO_PAGE_RE);
+      return m ? { key: m[1], url: h, raw: h } : null;
+    }
+  };
+  const _STATE_PFX = 'nanojsllm_page_state_';
+  const _clearAllPageStates = () => {
+    try {
+      if (typeof sessionStorage === 'undefined') return;
+      const rm = [];
+      for (let i = 0; i < sessionStorage.length; i++) {
+        const k = sessionStorage.key(i);
+        if (k && k.startsWith(_STATE_PFX)) rm.push(k);
+      }
+      for (let i = 0; i < rm.length; i++) sessionStorage.removeItem(rm[i]);
+    } catch (e) {}
+  };
+  const _initKeepAlive = () => {
+    if (typeof window === 'undefined' || typeof document === 'undefined') {
+      return { parseNanoHref: _parseNanoHref, open: () => false, close: () => false, list: () => [], clearState: _clearAllPageStates };
+    }
+    const selfInfo = _parseNanoHref(location.href) || { key: 'index.html', url: location.href, raw: './index.html' };
+    const selfKey = selfInfo.key;
+    const isManagedChild = (window.self !== window.top) && (location.search || '').includes('_njkeep=1');
+
+    /* セッション内フォーム状態スナップショット保存・復元 (リロード・戻る対策) */
+    const stateKey = _STATE_PFX + selfKey;
+    const saveDomState = () => {
+      try {
+        if (typeof sessionStorage === 'undefined') return;
+        const fields = {};
+        const els = document.querySelectorAll('input[id], textarea[id], select[id]');
+        for (let i = 0; i < els.length; i++) {
+          const el = els[i];
+          if (el.type === 'file' || el.type === 'password' || el.id === 'langSel') continue;
+          fields[el.id] = (el.type === 'checkbox' || el.type === 'radio') ? !!el.checked : el.value;
+        }
+        sessionStorage.setItem(stateKey, JSON.stringify({ ts: Date.now(), fields: fields, scrollY: window.scrollY || 0 }));
+      } catch (e) {}
+    };
+    const restoreDomState = () => {
+      try {
+        if (typeof sessionStorage === 'undefined') return;
+        const raw = sessionStorage.getItem(stateKey);
+        if (!raw) return;
+        const snap = JSON.parse(raw);
+        if (!snap || !snap.fields) return;
+        for (const id of Object.keys(snap.fields)) {
+          const el = document.getElementById(id);
+          if (!el || el.type === 'file' || el.type === 'password' || el.id === 'langSel') continue;
+          const v = snap.fields[id];
+          if (el.type === 'checkbox' || el.type === 'radio') el.checked = !!v;
+          else if (typeof v === 'string') el.value = v;
+        }
+      } catch (e) {}
+    };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', restoreDomState, { once: true });
+    else setTimeout(restoreDomState, 0);
+    let _stTimer = null;
+    const scheduleSave = () => { clearTimeout(_stTimer); _stTimer = setTimeout(saveDomState, 250); };
+    document.addEventListener('input', scheduleSave, true);
+    document.addEventListener('change', scheduleSave, true);
+    window.addEventListener('pagehide', saveDomState);
+
+    /* 親ページ側: ゼロアンロード・キープアライブペイン管理 */
+    const panes = new Map(); /* key -> { key, iframe, url } */
+    let activeKey = selfKey;
+    let shellEl = null, barEl = null;
+
+    const renderBar = () => {
+      if (isManagedChild) return;
+      if (!panes.size) {
+        if (barEl) { barEl.remove(); barEl = null; }
+        return;
+      }
+      if (!barEl) {
+        barEl = document.createElement('div');
+        barEl.id = 'njKeepBar';
+        barEl.style.cssText = 'position:fixed;right:12px;bottom:12px;z-index:2147483646;display:flex;align-items:center;gap:4px;padding:4px 6px;border-radius:999px;background:rgba(17,24,39,0.92);color:#e5e7eb;border:1px solid rgba(148,163,184,0.35);box-shadow:0 6px 20px rgba(0,0,0,0.3);font:12px/1.2 system-ui,sans-serif;backdrop-filter:blur(6px);';
+        document.body.appendChild(barEl);
+      }
+      barEl.textContent = '';
+      const keys = [selfKey, ...panes.keys()];
+      for (let i = 0; i < keys.length; i++) {
+        const k = keys[i];
+        const wrap = document.createElement('span');
+        wrap.style.cssText = 'display:inline-flex;align-items:center;border-radius:999px;overflow:hidden;border:1px solid ' + (k === activeKey ? '#60a5fa' : 'rgba(148,163,184,0.28)') + ';background:' + (k === activeKey ? '#1d4ed8' : 'rgba(30,41,59,0.8)') + ';';
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = _PAGE_LABELS[k] || k.replace(/\.html$/i, '');
+        btn.style.cssText = 'border:0;background:transparent;color:#fff;padding:4px 9px;font-size:11px;font-weight:600;cursor:pointer;';
+        btn.addEventListener('click', () => activatePane(k));
+        wrap.appendChild(btn);
+        if (k !== selfKey) {
+          const x = document.createElement('button');
+          x.type = 'button';
+          x.textContent = '\u00d7';
+          x.title = 'Close';
+          x.style.cssText = 'border:0;background:transparent;color:#cbd5e1;padding:4px 7px 4px 2px;font-size:12px;cursor:pointer;';
+          x.addEventListener('click', () => closePane(k));
+          wrap.appendChild(x);
+        }
+        barEl.appendChild(wrap);
+      }
+    };
+
+    const ensureShell = () => {
+      if (shellEl) return shellEl;
+      shellEl = document.createElement('div');
+      shellEl.id = 'njKeepShell';
+      shellEl.style.cssText = 'position:fixed;inset:0;z-index:2147483640;display:none;background:var(--bg,#f5f2eb);';
+      document.body.appendChild(shellEl);
+      return shellEl;
+    };
+
+    const activatePane = (key, targetUrl) => {
+      if (isManagedChild) {
+        try { window.parent.postMessage({ type: 'nanojsllm:nav', href: targetUrl || ('./' + key) }, '*'); } catch (e) {}
+        return true;
+      }
+      saveDomState();
+      if (key === selfKey) {
+        activeKey = selfKey;
+        if (shellEl) shellEl.style.display = 'none';
+        document.documentElement.style.overflow = '';
+        renderBar();
+        return true;
+      }
+      const sh = ensureShell();
+      let ent = panes.get(key);
+      if (!ent) {
+        const ifr = document.createElement('iframe');
+        ifr.setAttribute('data-nj-pane', key);
+        const u = targetUrl || ('./' + key);
+        const sep = u.includes('?') ? '&' : '?';
+        ifr.src = u.includes('_njkeep=1') ? u : (u + sep + '_njkeep=1');
+        ifr.style.cssText = 'width:100%;height:100%;border:0;display:none;background:transparent;';
+        sh.appendChild(ifr);
+        ent = { key: key, iframe: ifr, url: u };
+        panes.set(key, ent);
+      }
+      for (const [pk, p] of panes.entries()) p.iframe.style.display = pk === key ? 'block' : 'none';
+      sh.style.display = 'block';
+      document.documentElement.style.overflow = 'hidden';
+      activeKey = key;
+      renderBar();
+      return true;
+    };
+
+    const closePane = (key) => {
+      const ent = panes.get(key);
+      if (!ent) return false;
+      try { ent.iframe.src = 'about:blank'; ent.iframe.remove(); } catch (e) {}
+      panes.delete(key);
+      if (activeKey === key) activatePane(selfKey);
+      else renderBar();
+      return true;
+    };
+
+    /* 内部リンククリックを捕捉 (修飾キー・target=_blank 外部リンクはブラウザ標準動作) */
+    document.addEventListener('click', (e) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const a = e.target && typeof e.target.closest === 'function' ? e.target.closest('a[href]') : null;
+      if (!a) return;
+      const rawHref = a.getAttribute('href') || '';
+      const info = _parseNanoHref(rawHref);
+      if (info) {
+        if (a.target === '_blank' && !isManagedChild) return;
+        e.preventDefault();
+        if (isManagedChild) {
+          try { window.parent.postMessage({ type: 'nanojsllm:nav', href: info.raw }, '*'); } catch (_) {}
+        } else {
+          activatePane(info.key, info.raw);
+        }
+      } else if (/^https?:\/\//i.test(rawHref) && a.target !== '_blank') {
+        /* NanoJSLLM 外部へ離脱する遷移時はセッション保持データを明示破棄 */
+        _clearAllPageStates();
+        if (isManagedChild) {
+          e.preventDefault();
+          try { window.parent.postMessage({ type: 'nanojsllm:leave', href: rawHref }, '*'); } catch (_) {}
+        }
+      }
+    }, true);
+
+    if (!isManagedChild) {
+      window.addEventListener('message', (ev) => {
+        const d = ev && ev.data;
+        if (!d || typeof d !== 'object') return;
+        if (d.type === 'nanojsllm:nav' && typeof d.href === 'string') {
+          const info = _parseNanoHref(d.href);
+          if (info) activatePane(info.key, info.raw);
+        } else if (d.type === 'nanojsllm:leave' && typeof d.href === 'string' && /^https?:\/\//i.test(d.href)) {
+          _clearAllPageStates();
+          location.href = d.href;
+        }
+      });
+    }
+
+    return {
+      parseNanoHref: _parseNanoHref,
+      open: (href) => { const info = _parseNanoHref(href); return info ? activatePane(info.key, info.raw) : false; },
+      close: closePane,
+      list: () => [selfKey, ...panes.keys()],
+      active: () => activeKey,
+      clearState: _clearAllPageStates
+    };
+  };
+  G.NanoKeepAlive = _initKeepAlive();
+
   G.NanoI18n = { LANGS: LANGS, KEYS: KEYS, D: D, resolveLang: resolveLang, get: () => active, pref: () => pref, set: set, t: t, apply: apply, mountSelect: mountSelect };
   if (typeof module !== 'undefined' && module.exports) module.exports = G.NanoI18n;
 })(typeof self !== 'undefined' ? self : typeof window !== 'undefined' ? window : typeof globalThis !== 'undefined' ? globalThis : this);
 
-/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiIwOGZjYjlkODU3ZTkyMGJjNDNiMDE4ZGZjYWYxMWRlZiIsImNvbnRlbnRfc2hhMjU2IjoiOGVjYjQ0NThiYjg0YWNkNjgxODIwZWY5ZmQzY2E3ZWRjYWQyZWI5MmRhZWY0M2E5NGUzYzhmM2VjYzE1NjkzZCIsImZpbGUiOiJpMThuLmpzIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiZjM2YWU5MzRkOGUwYzZiNTg1ZDlhZThlMzIyYzc2ZDZiMjIxNjMxZjQ0ZGJhMzI3MjcyZDMwODE3NDFmZmRlNiIsInNpZ25hdHVyZSI6IjM3NDk4MGU5N2QzMTc5MDZiNzA4NThiMTI4Yzg4MTlmNGU1OTk2YWM2MGZmZjNlYmJiN2ExZjBlMzNhNTc2YmQ2YjRjZTBjMzBkOWQ0NTc1N2M3ODRkZWY3MzM2YjFjMGE2ODNlYTNhNzJhZjk3Mzc5YWE4MDJjY2Q3YWVlMDBjIn0 */
+/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiI4OWE2ZDc5YTI0Y2FhNjQ5OGI3NmU3MDMzMjExMmIzYyIsImNvbnRlbnRfc2hhMjU2IjoiZjk3MDMyNWQ0MTdlZDE4NjA3YTQyYjE2Zjg2OTIyNzFlZWU2NzQ1NzU5ODgzZDc5NTcwNjFhMDY0M2EyZGY2MSIsImZpbGUiOiJpMThuLmpzIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiYTIwNmU2Y2YwMTkyMzg1YzcxYjIyMTc5MzZiN2E0NTE4ZTdmOTYxZTI0YTJjMzg3YzViZTMzODM5YjQ5NTk5YSIsInNpZ25hdHVyZSI6IjRmNjY0Njg2ZDIzNmJiMDI0NzA5NmE5MjM4ZTFiYTNkMGU5MWY1ZjIxNzA0YWJmMzMzODk1NWQ5M2M4NzU5YzgzZjlhM2Y0MjMxYmI1YTM0Y2Y1MDhmZTIwN2E2MzM4M2U5OWI1MDU4MjZjNWZkZWY4MmQzNzI5NDk5YjRhNjA1In0 */

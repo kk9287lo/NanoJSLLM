@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ja" data-nj-wm="NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiIwOGZjYjlkODU3ZTkyMGJjNDNiMDE4ZGZjYWYxMWRlZiIsImNvbnRlbnRfc2hhMjU2IjoiZmZlOWNlNjYwZjM1MTNlOTZmMDZlNzhkM2E0NDkwMzFkOTQ0OTUwY2M3MzhiNDIyNDlhOTZmYjJkMzgyYmFmZCIsImZpbGUiOiJtdWx0aS5odG1sIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiZjM2YWU5MzRkOGUwYzZiNTg1ZDlhZThlMzIyYzc2ZDZiMjIxNjMxZjQ0ZGJhMzI3MjcyZDMwODE3NDFmZmRlNiIsInNpZ25hdHVyZSI6IjZhZDU5ZDI0ZDU2ODc4NzYzYTg0YTAxNTkwYjBjNjYwNDk3NzM0YTIyOGRhODJmZTFmZjE5NzlhMzJiODFkMGI4ZmM5YzJhZGYyNmIyNmI3NTU2Y2QwN2U2YTI3OWI2ZmIzYzQ4NDNlZTllZDM0N2MzODdhN2YxNzJjM2ZlMjBkIn0|ENDNJWM1">
+<html lang="ja" data-nj-wm="NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiI4OWE2ZDc5YTI0Y2FhNjQ5OGI3NmU3MDMzMjExMmIzYyIsImNvbnRlbnRfc2hhMjU2IjoiNmY5MzgxNDIzY2U0NzU3ZGRhMjAzM2ZjNjQ1OWFmYTdhNGVkZjFhYWVkMjg3NmNhMjg2YTU3ZThkMGJhNjRlOCIsImZpbGUiOiJtdWx0aS5odG1sIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiYTIwNmU2Y2YwMTkyMzg1YzcxYjIyMTc5MzZiN2E0NTE4ZTdmOTYxZTI0YTJjMzg3YzViZTMzODM5YjQ5NTk5YSIsInNpZ25hdHVyZSI6ImNlZjU0MWI1ZWZmN2YxNmE3YTExMjY4NGNlMzk4NzY0YThkOGRkNmNhOTc2YzQ0Njk1MGM3NjBhZDkyNTdkMjNmNDBjZjdmYjQ1MTBiMDcwYjc0MWIwYTJjZmRiY2Q0ZTFiNDQ0OTcxMTEzYWNkYTk4ODYxMmU3MTViOTEyOTBhIn0|ENDNJWM1">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -29,7 +29,7 @@
     body.dark .res-box { background: #12151b; }
     * { box-sizing: border-box; }
     body {
-      margin: 0 auto; max-width: 1020px; padding: 24px 18px 48px;
+      margin: 0 auto; max-width: 1320px; padding: 24px 18px 48px;
       background: var(--bg); color: var(--ink);
       font-family: "Inter", "BIZ UDPGothic", "Hiragino Kaku Gothic ProN", system-ui, -apple-system, sans-serif;
       font-size: 13.5px; line-height: 1.55; -webkit-font-smoothing: antialiased;
@@ -72,8 +72,8 @@
     .note { font-size: 0.8rem; color: var(--muted); }
     footer { margin-top: 24px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 0.78rem; color: var(--muted); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
   </style>
-  <meta name="x-nanojsllm-provenance" content="NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiIwOGZjYjlkODU3ZTkyMGJjNDNiMDE4ZGZjYWYxMWRlZiIsImNvbnRlbnRfc2hhMjU2IjoiZmZlOWNlNjYwZjM1MTNlOTZmMDZlNzhkM2E0NDkwMzFkOTQ0OTUwY2M3MzhiNDIyNDlhOTZmYjJkMzgyYmFmZCIsImZpbGUiOiJtdWx0aS5odG1sIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiZjM2YWU5MzRkOGUwYzZiNTg1ZDlhZThlMzIyYzc2ZDZiMjIxNjMxZjQ0ZGJhMzI3MjcyZDMwODE3NDFmZmRlNiIsInNpZ25hdHVyZSI6IjZhZDU5ZDI0ZDU2ODc4NzYzYTg0YTAxNTkwYjBjNjYwNDk3NzM0YTIyOGRhODJmZTFmZjE5NzlhMzJiODFkMGI4ZmM5YzJhZGYyNmIyNmI3NTU2Y2QwN2U2YTI3OWI2ZmIzYzQ4NDNlZTllZDM0N2MzODdhN2YxNzJjM2ZlMjBkIn0|ENDNJWM1">
-  <!-- NJWM1|hex:7b22617574686f7273223a5b226b6b393238376c6f222c2250686f656e69785f415054225d2c226275696c645f6964223a223038666362396438353765393230626334336230313864666361663131646566222c22636f6e74656e745f736861323536223a2266666539636536363066333531336539366630366537386433613434393033316439343439353063633733386234323234396139366662326433383262616664222c2266696c65223a226d756c74692e68746d6c222c22666f726d6174223a226e616e6f6a736c6c6d2d70726f76656e616e63652d7631222c227075626c69635f6b6579223a2266333661653933346438653063366235383564396165386533323263373664366232323136333166343464626133323732373264333038313734316666646536222c227369676e6174757265223a223661643539643234643536383738373633613834613031353930623063363630343937373334613232386461383266653166663139373961333262383164306238666339633261646632366232366237353536636430376536613237396236666233633438343365653965643334376333383761376631373263336665323064227d|ENDNJWM1 -->
+  <meta name="x-nanojsllm-provenance" content="NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiI4OWE2ZDc5YTI0Y2FhNjQ5OGI3NmU3MDMzMjExMmIzYyIsImNvbnRlbnRfc2hhMjU2IjoiNmY5MzgxNDIzY2U0NzU3ZGRhMjAzM2ZjNjQ1OWFmYTdhNGVkZjFhYWVkMjg3NmNhMjg2YTU3ZThkMGJhNjRlOCIsImZpbGUiOiJtdWx0aS5odG1sIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiYTIwNmU2Y2YwMTkyMzg1YzcxYjIyMTc5MzZiN2E0NTE4ZTdmOTYxZTI0YTJjMzg3YzViZTMzODM5YjQ5NTk5YSIsInNpZ25hdHVyZSI6ImNlZjU0MWI1ZWZmN2YxNmE3YTExMjY4NGNlMzk4NzY0YThkOGRkNmNhOTc2YzQ0Njk1MGM3NjBhZDkyNTdkMjNmNDBjZjdmYjQ1MTBiMDcwYjc0MWIwYTJjZmRiY2Q0ZTFiNDQ0OTcxMTEzYWNkYTk4ODYxMmU3MTViOTEyOTBhIn0|ENDNJWM1">
+  <!-- NJWM1|hex:7b22617574686f7273223a5b226b6b393238376c6f222c2250686f656e69785f415054225d2c226275696c645f6964223a223839613664373961323463616136343938623736653730333332313132623363222c22636f6e74656e745f736861323536223a2236663933383134323363653437353764646132303333666336343539616661376134656466316161656432383736636132383661353765386430626136346538222c2266696c65223a226d756c74692e68746d6c222c22666f726d6174223a226e616e6f6a736c6c6d2d70726f76656e616e63652d7631222c227075626c69635f6b6579223a2261323036653663663031393233383563373162323231373933366237613435313865376639363165323461326333383763356265333338333962343935393961222c227369676e6174757265223a226365663534316235656666376631366137613131323638346365333938373634613864386464366361393736633434363935306337363061643932353764323366343063663766623435313062303730623734316230613263666462636434653162343434393731313133616364613938383631326537313562393132393061227d|ENDNJWM1 -->
 </head>
 <body>
   <header>
@@ -149,7 +149,19 @@
 
   <fieldset>
     <legend data-i18n="secCompare">一斉比較・リレー・AI討論 (Broadcast / Pipeline / Debate)</legend>
-    <textarea id="prompt" rows="2" data-i18n-val="defaultPrompt">Windowsで開いているポートを確認したい</textarea>
+    <div id="ragDropZone" class="drop" style="margin-bottom:8px;padding:8px 10px;text-align:left;">
+      <input id="ragFilesIn" type="file" multiple style="display:none">
+      <input id="ragFolderIn" type="file" webkitdirectory directory multiple style="display:none">
+      <div class="row" style="align-items:center;gap:6px;flex-wrap:wrap;">
+        <strong style="font-size:0.8rem;color:var(--accent);" data-i18n="secRag">参照 RAG (個別・複数ファイル / フォルダ)</strong>
+        <button id="ragAddFilesBtn" type="button" class="sec" style="padding:3px 8px;font-size:0.76rem;" data-i18n="btnRagFiles">ファイル追加 (個別・複数)</button>
+        <button id="ragAddFolderBtn" type="button" class="sec" style="padding:3px 8px;font-size:0.76rem;" data-i18n="btnRagFolder">フォルダ追加</button>
+        <button id="ragClearBtn" type="button" class="sec" style="padding:3px 8px;font-size:0.76rem;" data-i18n="btnRagClear">RAGクリア</button>
+        <span class="note" style="margin:0;" data-i18n="ragDropHint">ファイル(1件・複数)またはフォルダをここにドロップ</span>
+      </div>
+      <div id="ragStatusEl" class="note" style="margin-top:4px;font-family:ui-monospace,Consolas,monospace;font-size:0.76rem;" data-i18n="ragEmpty">RAG未読込 (0件 / 0チャンク)</div>
+    </div>
+    <textarea id="prompt" rows="4" data-i18n-val="defaultPrompt">Windowsで開いているポートを確認したい</textarea>
     <div class="row" style="margin-top:8px;">
       <label class="note"><span data-i18n="lblMax">最大トークン</span> <input id="maxTok" type="number" value="96" min="1" max="256" style="width:70px;"></label>
       <label class="note"><span data-i18n="lblQuota">テナントクォータ</span> <input id="quota" type="number" value="2000" min="10" style="width:84px;"></label>
@@ -387,13 +399,40 @@
       refresh();
     });
 
+    const ragLoader = NanoJSLLM.createRagFolderLoader({ chunkSize: 320, maxTotalBytes: 24 * 1024 * 1024 });
+    const renderRagStatus = () => {
+      const el = $('ragStatusEl');
+      if (!el) return;
+      const st = ragLoader.stats();
+      if (!st.files) { el.dataset.i18nLock = ''; el.textContent = (window.NanoI18n ? NanoI18n.t('ragEmpty') : 'No RAG files'); return; }
+      el.dataset.i18nLock = '1';
+      el.textContent = st.files + ' files · ' + st.chunks + ' chunks · ' + (st.bytes / (1024 * 1024)).toFixed(2) + '/' + Math.round(st.budgetBytes / (1024 * 1024)) + ' MB';
+    };
+    const _ragProg = (p) => { const el = $('ragStatusEl'); if (el) { el.dataset.i18nLock = '1'; el.textContent = 'RAG ' + p.done + '/' + p.total + '...'; } };
+    $('ragAddFilesBtn').addEventListener('click', () => $('ragFilesIn').click());
+    $('ragFilesIn').addEventListener('change', async () => { await ragLoader.ingestFileList($('ragFilesIn').files, null, _ragProg); $('ragFilesIn').value = ''; renderRagStatus(); });
+    $('ragAddFolderBtn').addEventListener('click', async () => {
+      if (typeof window.showDirectoryPicker === 'function') {
+        try { const dh = await window.showDirectoryPicker({ mode: 'read' }); await ragLoader.ingestDirectoryHandle(dh, _ragProg); renderRagStatus(); return; }
+        catch (e) { if (e && e.name === 'AbortError') return; }
+      }
+      $('ragFolderIn').click();
+    });
+    $('ragFolderIn').addEventListener('change', async () => { await ragLoader.ingestFileList($('ragFolderIn').files, null, _ragProg); $('ragFolderIn').value = ''; renderRagStatus(); });
+    $('ragClearBtn').addEventListener('click', () => { ragLoader.clear(); renderRagStatus(); });
+    $('ragDropZone').addEventListener('dragover', (e) => { e.preventDefault(); e.stopPropagation(); $('ragDropZone').classList.add('over'); });
+    $('ragDropZone').addEventListener('dragleave', () => { $('ragDropZone').classList.remove('over'); });
+    $('ragDropZone').addEventListener('drop', async (e) => { e.preventDefault(); e.stopPropagation(); $('ragDropZone').classList.remove('over'); await ragLoader.ingestDataTransfer(e.dataTransfer, _ragProg); renderRagStatus(); });
+
     $('runAllBtn').addEventListener('click', async () => {
       const st = vrt.status();
       if (!st.mounted.length) return;
       $('runAllBtn').disabled = true;
       $('runInfo').textContent = '実行中...';
       $('results').textContent = '';
-      const q = $('prompt').value;
+      const rawQ = $('prompt').value;
+      const ragCtx = ragLoader.stats().chunks > 0 ? await ragLoader.buildContext(rawQ, 4, 2400) : '';
+      const q = ragCtx ? (ragCtx + '\n\n' + rawQ) : rawQ;
       const maxTok = Number($('maxTok').value) || 40;
       const quota = Number($('quota').value) || 2000;
       vrt.createTenant('user-vm', { quotaTokens: quota, maxTokensPerCall: maxTok });
@@ -526,7 +565,7 @@
     });
     renderCouncilSeats();
   </script>
-  <template data-nj-wm="1">NJWM1|b32:PMRGC5LUNBXXE4ZCHJNSE23LHEZDQN3MN4RCYISQNBXWK3TJPBPUCUCUEJOSYITCOVUWYZC7NFSCEORCGA4GMY3CHFSDQNJXMU4TEMDCMM2DGYRQGE4GIZTDMFTDCMLEMVTCELBCMNXW45DFNZ2F643IMEZDKNRCHIRGMZTFHFRWKNRWGBTDGNJRGNSTSNTGGA3GKNZYMQZWCNBUHEYDGMLEHE2DIOJVGBRWGNZTHBRDIMRSGQ4WCOJWMZRDEZBTHAZGEYLGMQRCYITGNFWGKIR2EJWXK3DUNEXGQ5DNNQRCYITGN5ZG2YLUEI5CE3TBNZXWU43MNRWS24DSN53GK3TBNZRWKLLWGERCYITQOVRGY2LDL5VWK6JCHIRGMMZWMFSTSMZUMQ4GKMDDGZRDKOBVMQ4WCZJYMUZTEMTDG43GINTCGIZDCNRTGFTDINDEMJQTGMRXGI3TEZBTGA4DCNZUGFTGMZDFGYRCYITTNFTW4YLUOVZGKIR2EI3GCZBVHFSDENDEGU3DQNZYG43DGYJYGRQTAMJVHEYGEMDDGY3DANBZG43TGNDBGIZDQZDBHAZGMZJRMZTDCOJXHFQTGMTCHAYWIMDCHBTGGOLDGJQWIZRSGZRDENTCG42TKNTDMQYDOZJWMEZDOOLCGZTGEM3DGQ4DIM3FMU4WKZBTGQ3WGMZYG5QTOZRRG4ZGGM3GMUZDAZBCPU|ENDNJWM1</template>
-  <!-- NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiIwOGZjYjlkODU3ZTkyMGJjNDNiMDE4ZGZjYWYxMWRlZiIsImNvbnRlbnRfc2hhMjU2IjoiZmZlOWNlNjYwZjM1MTNlOTZmMDZlNzhkM2E0NDkwMzFkOTQ0OTUwY2M3MzhiNDIyNDlhOTZmYjJkMzgyYmFmZCIsImZpbGUiOiJtdWx0aS5odG1sIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiZjM2YWU5MzRkOGUwYzZiNTg1ZDlhZThlMzIyYzc2ZDZiMjIxNjMxZjQ0ZGJhMzI3MjcyZDMwODE3NDFmZmRlNiIsInNpZ25hdHVyZSI6IjZhZDU5ZDI0ZDU2ODc4NzYzYTg0YTAxNTkwYjBjNjYwNDk3NzM0YTIyOGRhODJmZTFmZjE5NzlhMzJiODFkMGI4ZmM5YzJhZGYyNmIyNmI3NTU2Y2QwN2U2YTI3OWI2ZmIzYzQ4NDNlZTllZDM0N2MzODdhN2YxNzJjM2ZlMjBkIn0|ENDNJWM1 -->
+  <template data-nj-wm="1">NJWM1|b32:PMRGC5LUNBXXE4ZCHJNSE23LHEZDQN3MN4RCYISQNBXWK3TJPBPUCUCUEJOSYITCOVUWYZC7NFSCEORCHA4WCNTEG44WCMRUMNQWCNRUHE4GENZWMU3TAMZTGIYTCMTCGNRSELBCMNXW45DFNZ2F643IMEZDKNRCHIRDMZRZGM4DCNBSGNRWKNBXGU3WIZDBGIYDGM3GMM3DINJZMFTGCN3BGRSWIZRRMFQWKZBSHA3TMY3BGI4DMYJVG5STQZBQMJQTMNDFHARCYITGNFWGKIR2EJWXK3DUNEXGQ5DNNQRCYITGN5ZG2YLUEI5CE3TBNZXWU43MNRWS24DSN53GK3TBNZRWKLLWGERCYITQOVRGY2LDL5VWK6JCHIRGCMRQGZSTMY3GGAYTSMRTHA2WGNZRMIZDEMJXHEZTMYRXME2DKMJYMU3WMOJWGFSTENDBGJRTGOBXMM2WEZJTGM4DGOLCGQ4TKOJZMERCYITTNFTW4YLUOVZGKIR2EJRWKZRVGQYWENLFMZTDOZRRGZQTOYJRGEZDMOBUMNSTGOJYG43DIYJYMQ4GIZBWMNQTSNZWMM2DINRZGUYGGNZWGBQWIOJSGU3WIMRTMY2DAY3GG5TGENBVGEYGEMBXGBRDONBRMIYGCMTDMZSGEY3EGRSTCYRUGQ2DSNZRGEYTGYLDMRQTSOBYGYYTEZJXGE2WEOJRGI4TAYJCPU|ENDNJWM1</template>
+  <!-- NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiI4OWE2ZDc5YTI0Y2FhNjQ5OGI3NmU3MDMzMjExMmIzYyIsImNvbnRlbnRfc2hhMjU2IjoiNmY5MzgxNDIzY2U0NzU3ZGRhMjAzM2ZjNjQ1OWFmYTdhNGVkZjFhYWVkMjg3NmNhMjg2YTU3ZThkMGJhNjRlOCIsImZpbGUiOiJtdWx0aS5odG1sIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiYTIwNmU2Y2YwMTkyMzg1YzcxYjIyMTc5MzZiN2E0NTE4ZTdmOTYxZTI0YTJjMzg3YzViZTMzODM5YjQ5NTk5YSIsInNpZ25hdHVyZSI6ImNlZjU0MWI1ZWZmN2YxNmE3YTExMjY4NGNlMzk4NzY0YThkOGRkNmNhOTc2YzQ0Njk1MGM3NjBhZDkyNTdkMjNmNDBjZjdmYjQ1MTBiMDcwYjc0MWIwYTJjZmRiY2Q0ZTFiNDQ0OTcxMTEzYWNkYTk4ODYxMmU3MTViOTEyOTBhIn0|ENDNJWM1 -->
 </body>
 </html>

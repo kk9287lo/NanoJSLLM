@@ -1,0 +1,1461 @@
+<!DOCTYPE html>
+<html lang="ja" data-nj-wm="NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiI0NGE4N2NlMWRkMWY3YTVlODk3OTdhZGRlZTA1NjY2ZCIsImNvbnRlbnRfc2hhMjU2IjoiNTk0M2I0Mzk5YmE2MDJkZmFjYTdjOWVjYjg4MDJkZWYxNmE3NThlNDdmMmM1NWM4NTM4NzFmM2VjZTYyOWQ5YSIsImZpbGUiOiJpbmRleC5odG1sIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiNWM1YWIzODg1NWU0MDg4YTYwNWYzOTU3MDE1OWI5ZGE5ZGRiZGI4MWM4MTY2ZGIyM2NhOWE3ODhiNWE0YWYxYSIsInNpZ25hdHVyZSI6ImE0MTU0YWE5MzViNGI1NWQ0NTJmZTZkYWNiNzAxMWQwYmJjY2YzZDk2Yjc4NGJkNGUwYTEyZDQ3NmUwZDQ1NjM0YWFjYWEyMDFkOTMxNzhkMGI1M2E3MjAxYmZhMTYzMzRjYjE4MzFiMjg4YzI4OWQ4YWE2ZWFjNWQwMzUzMzBkIn0|ENDNJWM1">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="author" content="kk9287lo (Phoenix_APT)">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' https: blob:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' https: blob: data:; media-src 'self' blob: mediastream:; object-src 'none'; base-uri 'self';">
+  <title>NanoJSLLM — Chat</title>
+  <link rel="icon" type="image/png" href="./assets/favicon.png">
+  <link rel="apple-touch-icon" href="./assets/favicon.png">
+  <style>
+    :root {
+      --bg: #f6f4ef;
+      --paper: #ffffff;
+      --subtle: #f2efe8;
+      --field: #ffffff;
+      --ink: #1a2230;
+      --muted: #5d6574;
+      --line: #e2dcd0;
+      --line-strong: #c9c0b0;
+      --accent: #1c2b45;
+      --accent-hover: #293e63;
+      --gold: #b08d57;
+      --ok: #1d6b42;
+      --danger: #b8332a;
+      --radius: 10px;
+      --radius-sm: 7px;
+      --shadow: 0 1px 2px rgba(20, 24, 31, 0.04);
+      --code-bg: #faf9f6;
+      --bar-bg: #e8e4da;
+    }
+    body.dark {
+      --bg: #111317;
+      --paper: #171a21;
+      --subtle: #1d212a;
+      --field: #12151b;
+      --ink: #e6e9ef;
+      --muted: #8b93a3;
+      --line: #262b36;
+      --line-strong: #343b4a;
+      --accent: #e6e9ef;
+      --accent-hover: #ffffff;
+      --gold: #c8a464;
+      --ok: #34d399;
+      --danger: #e05248;
+      --shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+      --code-bg: #12151b;
+      --bar-bg: #252a35;
+    }
+    body.dark button:not(.sub):not(.danger) { color: #111317; }
+    body.dark .drop.over { background: #232833; }
+    .tel-bar {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 8px;
+      margin: 0 0 16px;
+    }
+    @media (max-width: 780px) { .tel-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .tel-card {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-sm);
+      padding: 8px 10px;
+      min-width: 0;
+    }
+    .tel-k { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tel-v { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 0.8rem; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tel-meter { height: 3px; background: var(--bar-bg); border-radius: 99px; margin-top: 5px; overflow: hidden; }
+    .tel-meter > i { display: block; height: 100%; width: 0%; background: var(--ok); transition: width 0.15s ease; }
+    .msg-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 3px; }
+    .msg-meta { font-family: ui-monospace, Consolas, monospace; font-size: 0.72rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .msg-copy { padding: 1px 7px; font-size: 0.72rem; border-radius: 5px; }
+    * { box-sizing: border-box; }
+    body {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 24px 18px 48px;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: "Inter", "BIZ UDPGothic", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", system-ui, -apple-system, sans-serif;
+      font-size: 14px;
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--line);
+      margin-bottom: 20px;
+    }
+    h1 {
+      font-size: 1.35rem;
+      font-weight: 700;
+      margin: 0;
+      letter-spacing: -0.01em;
+      color: var(--accent);
+    }
+    nav { display: flex; flex-wrap: wrap; gap: 6px; font-size: 0.85rem; align-items: center; }
+    nav a {
+      color: var(--muted);
+      text-decoration: none;
+      padding: 5px 10px;
+      border-radius: var(--radius-sm);
+      transition: background 0.15s, color 0.15s;
+    }
+    nav a:hover { background: var(--subtle); color: var(--accent); }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { color: var(--gold); text-decoration: underline; text-underline-offset: 3px; }
+    fieldset {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      padding: 16px 18px 18px;
+      margin: 0 0 18px;
+    }
+    legend {
+      padding: 2px 10px;
+      font-weight: 600;
+      font-size: 0.84rem;
+      color: var(--accent);
+      background: var(--subtle);
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      letter-spacing: 0.01em;
+    }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .params { display: grid; grid-template-columns: repeat(4, minmax(90px, 1fr)); gap: 10px; margin-top: 10px; }
+    @media (max-width: 600px) { .params { grid-template-columns: repeat(2, 1fr); } }
+    label { display: block; font-size: 0.78rem; font-weight: 500; color: var(--muted); margin-bottom: 4px; }
+    input[type="text"], input[type="number"], textarea, select {
+      background: var(--field);
+      color: var(--ink);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-sm);
+      padding: 7px 10px;
+      font-family: inherit;
+      font-size: 0.86rem;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+    input[type="text"], input[type="number"], textarea { width: 100%; }
+    textarea { font-family: inherit; line-height: 1.5; resize: vertical; }
+    input:focus, textarea:focus, select:focus {
+      outline: none;
+      border-color: var(--gold);
+      box-shadow: 0 0 0 3px rgba(176, 141, 87, 0.2);
+    }
+    button {
+      background: var(--accent);
+      color: #ffffff;
+      border: 1px solid var(--accent);
+      border-radius: var(--radius-sm);
+      padding: 7px 14px;
+      cursor: pointer;
+      font-size: 0.84rem;
+      font-weight: 500;
+      font-family: inherit;
+      transition: background 0.15s, border-color 0.15s, transform 0.05s;
+    }
+    button:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+    button:active:not(:disabled) { transform: translateY(1px); }
+    button.sub { background: var(--paper); color: var(--ink); border-color: var(--line-strong); }
+    button.sub:hover:not(:disabled) { border-color: var(--accent); background: var(--subtle); color: var(--accent); }
+    button.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+    button.danger:hover:not(:disabled) { background: #982820; }
+    button:disabled { opacity: 0.42; cursor: not-allowed; }
+    .drop {
+      border: 1.5px dashed var(--line-strong);
+      border-radius: var(--radius-sm);
+      background: var(--subtle);
+      padding: 12px 14px;
+      margin-top: 10px;
+      font-size: 0.84rem;
+      color: var(--muted);
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .drop.over { border-style: solid; border-color: var(--gold); color: var(--ink); background: #efe9dc; }
+    .note { font-size: 0.82rem; color: var(--muted); margin-top: 6px; }
+    .ok { color: var(--ok); font-weight: 600; }
+    code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 0.84em; background: var(--subtle); padding: 1px 5px; border-radius: 4px; }
+    #chatLog {
+      background: var(--code-bg);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-sm);
+      padding: 16px;
+      min-height: 180px;
+      height: 540px;
+      max-height: none;
+      max-width: 100%;
+      resize: both;
+      overflow: auto;
+      margin-bottom: 12px;
+      font-size: 0.94rem;
+    }
+    .msg { margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--line); content-visibility: auto; contain-intrinsic-size: 0 56px; }
+    .msg:last-child { border-bottom: 0; margin-bottom: 0; padding-bottom: 0; }
+    .role-u { font-weight: 600; font-size: 0.8rem; color: var(--accent); margin-right: 6px; }
+    .role-a { font-weight: 600; font-size: 0.8rem; color: var(--ok); margin-right: 6px; }
+    .mode-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+    pre {
+      background: var(--code-bg);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-sm);
+      padding: 12px;
+      overflow: auto;
+      max-height: 240px;
+      font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+      font-size: 0.8rem;
+      white-space: pre-wrap;
+      word-break: break-word;
+      margin: 8px 0 0;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 0.8rem; margin-top: 8px; }
+    th, td { text-align: left; padding: 7px 9px; border-bottom: 1px solid var(--line); font-family: ui-monospace, Consolas, monospace; }
+    th { background: var(--subtle); font-weight: 600; color: var(--accent); }
+    summary { cursor: pointer; font-weight: 600; font-size: 0.86rem; color: var(--accent); }
+    footer {
+      margin-top: 28px;
+      padding-top: 14px;
+      border-top: 1px solid var(--line);
+      font-size: 0.78rem;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1 style="display:inline-flex;align-items:center;gap:8px;"><img src="./assets/favicon.png" alt="NanoJSLLM" width="34" height="34" style="vertical-align:middle;object-fit:contain;">NanoJSLLM</h1>
+      <div class="note" style="margin:2px 0 0;" data-i18n="subtitle">外部ライブラリなし・純粋なJSだけで動くローカルLLM (.gguf / .safetensors)</div>
+    </div>
+    <nav style="align-items:center;">
+      <a href="./index.html">Chat+Code</a>
+      <a href="./editor.html" data-i18n="navEditor">モデル編集</a>
+      <a href="./multi.html" data-i18n="navMulti">マルチ・連携</a>
+      <a href="./embed.html" data-i18n="navEmbed">埋込版</a>
+      <button id="themeToggle" type="button" class="sub" style="padding:3px 9px;font-size:0.78rem;" data-i18n="btnThemeDark">ダーク</button>
+      <select id="langSel" aria-label="Language" style="padding:3px 6px;border:1px solid var(--line);background:var(--field);color:var(--ink);font-size:0.8rem;"></select>
+    </nav>
+  </header>
+
+  <section class="tel-bar" aria-label="Live Telemetry">
+    <div class="tel-card"><div class="tel-k" data-i18n="telRuntime">実行バックエンド</div><div id="telRuntimeV" class="tel-v">CPU / Idle</div></div>
+    <div class="tel-card"><div class="tel-k" data-i18n="telMemory">メモリ (Heap / RAM)</div><div id="telMemV" class="tel-v">--</div><div class="tel-meter"><i id="telMemBar"></i></div></div>
+    <div class="tel-card"><div class="tel-k" data-i18n="telGpu">GPU / KV キャッシュ</div><div id="telGpuV" class="tel-v">--</div></div>
+    <div class="tel-card"><div class="tel-k" data-i18n="telSpeed">スループット</div><div id="telSpeedV" class="tel-v">--</div></div>
+    <div class="tel-card"><div class="tel-k" data-i18n="telEta">進捗 / 推定残り時間</div><div id="telEtaV" class="tel-v" data-i18n="telIdle">待機中</div><div class="tel-meter"><i id="telEtaBar"></i></div></div>
+    <div class="tel-card"><div class="tel-k" data-i18n="telCtx">コンテキスト使用率</div><div id="telCtxV" class="tel-v">--</div><div class="tel-meter"><i id="telCtxBar"></i></div></div>
+  </section>
+
+  <fieldset>
+    <legend data-i18n="secModel">モデル読み込み</legend>
+    <div id="hw" class="note" style="margin-top:0;" data-i18n="hwMeasuring">環境を計測中...</div>
+    <div class="row" style="margin-top:8px;">
+      <button data-preset="./model/js-nano.q4_0.gguf" data-i18n="btnTryPreset">まずは試す: js-nano Q4_0</button>
+      <button class="sub" data-preset="./model/js-nano.q8_0.gguf">js-nano Q8_0</button>
+      <button class="sub" data-preset="./model/js-nano.safetensors">js-nano safetensors</button>
+    </div>
+    <div class="row" style="margin-top:8px;">
+      <input id="urlInput" type="text" data-i18n-ph="phUrl" placeholder="モデルのURLを入力 (.gguf / .safetensors)" style="flex:1;">
+      <button id="loadUrlBtn" class="sub" type="button" data-i18n="btnUrl">URLから読込</button>
+    </div>
+    <div id="drop" class="drop">
+      <input id="file" type="file" accept=".safetensors,.gguf,.ppuf" style="display:none">
+      <input id="mmprojFile" type="file" accept=".gguf" style="display:none">
+      <code>.gguf</code> / <code>.safetensors</code>
+      <button id="pick" type="button" class="sub" style="padding:3px 8px;" data-i18n="btnFile">ファイル選択</button>
+      <button id="pickMmproj" type="button" class="sub" style="padding:3px 8px;" data-i18n="btnMmproj">Vision mmproj 読込</button>
+    </div>
+    <div id="status" class="note" data-i18n="lblIdle">未読み込み</div>
+    <div id="visionStatus" class="note" style="margin-top:2px;"></div>
+  </fieldset>
+
+  <fieldset>
+    <legend data-i18n="secChat">チャット</legend>
+    <div class="mode-bar" style="justify-content:flex-end;gap:10px;">
+      <label class="note" style="margin:0;display:inline-flex;align-items:center;gap:4px;">
+        <span data-i18n="lblChatHeight">枠高さ</span>
+        <input id="chatHeightRange" type="range" min="180" max="1200" step="20" value="540" style="width:92px;padding:0;border:0;background:transparent;">
+        <span id="chatHeightVal" style="min-width:44px;font-variant-numeric:tabular-nums;">540px</span>
+      </label>
+      <select id="chatWidthSel" aria-label="Page Width" style="padding:2px 6px;border:1px solid var(--line);background:var(--field);color:var(--ink);font-size:0.78rem;">
+        <option value="960px">960px</option>
+        <option value="1280px" selected>1280px</option>
+        <option value="1600px">1600px</option>
+        <option value="100%" data-i18n="optWidthFull">幅: 全幅</option>
+      </select>
+      <label class="note" style="margin:0;display:inline-flex;align-items:center;gap:4px;cursor:pointer;">
+        <input id="autoScrollChk" type="checkbox" checked style="width:auto;"> <span data-i18n="lblAutoScroll">オートスクロール</span>
+      </label>
+    </div>
+    <div id="chatLog"></div>
+    <div class="row" style="margin-top:6px;align-items:center;">
+      <input id="attachFile" type="file" multiple accept=".png,.jpg,.jpeg,.webp,.gif,.bmp,.txt,.md,.json,.csv,.tsv,.js,.ts,.py,.html,.css,.xml,.yaml,.yml,.log,.wav" style="display:none">
+      <button id="attachBtn" type="button" class="sub" style="padding:3px 8px;font-size:0.8rem;" data-i18n="btnAttach">ファイル添付 (画像 / 文書 / WAV)</button>
+      <button id="voiceBtn" type="button" class="sub" style="padding:4px 10px;font-size:0.8rem;" data-i18n="btnVoice">音声入力</button>
+      <button id="micRecBtn" type="button" class="sub" style="padding:4px 10px;font-size:0.8rem;" data-i18n="btnMicRec">マイク録音(WAV)</button>
+      <button id="camBtn" type="button" class="sub" style="padding:4px 10px;font-size:0.8rem;" data-i18n="btnCam">カメラ</button>
+      <label class="note" style="margin:0;display:inline-flex;align-items:center;gap:4px;"><input id="voiceAutoSend" type="checkbox" style="width:auto;"> <span data-i18n="lblAutoSend">発話後に自動送信</span></label>
+      <label class="note" style="margin:0;display:inline-flex;align-items:center;gap:4px;"><input id="ttsToggle" type="checkbox" style="width:auto;"> <span data-i18n="lblTts">音声読み上げ</span></label>
+      <span id="attachHint" class="note" style="margin:0;" data-i18n="hintAttach">読める添付: 文書(.txt/.md/.json/.csv等) | 画像: Vision mmproj 未読込 | WAV: 長さ・Mel形状のみ</span>
+    </div>
+    <div id="liveStatus" class="note" style="margin-top:4px;min-height:1em;"></div>
+    <div id="camPanel" style="display:none;margin-top:8px;padding:10px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--subtle);">
+      <div class="row" style="align-items:center;gap:10px;">
+        <video id="camVideo" autoplay playsinline muted style="width:220px;max-width:100%;border:1px solid var(--line);border-radius:var(--radius-sm);background:#000;"></video>
+        <div style="display:flex;flex-direction:column;gap:6px;">
+          <button id="camSnapBtn" type="button" style="padding:5px 12px;font-size:0.8rem;" data-i18n="btnCamSnap">撮影して添付</button>
+          <button id="camSendBtn" type="button" class="sub" style="padding:5px 12px;font-size:0.8rem;" data-i18n="btnCamSend">撮影して即送信</button>
+          <button id="camSwitchBtn" type="button" class="sub" style="padding:5px 12px;font-size:0.8rem;" data-i18n="btnCamSwitch">カメラ切替</button>
+          <button id="camLiveBtn" type="button" class="sub" style="padding:5px 12px;font-size:0.8rem;" data-i18n="btnCamLive">リアルタイム読取</button>
+          <button id="camCloseBtn" type="button" class="danger" style="padding:5px 12px;font-size:0.8rem;" data-i18n="btnCamClose">閉じる</button>
+        </div>
+      </div>
+    </div>
+    <div id="attachList" class="row" style="margin-top:6px;gap:6px;flex-wrap:wrap;"></div>
+    <div id="ragDropZone" class="drop" style="margin-top:8px;padding:8px 10px;text-align:left;">
+      <input id="ragFilesIn" type="file" multiple style="display:none">
+      <input id="ragFolderIn" type="file" webkitdirectory directory multiple style="display:none">
+      <div class="row" style="align-items:center;gap:6px;flex-wrap:wrap;">
+        <strong style="font-size:0.8rem;color:var(--accent);" data-i18n="secRag">参照 RAG (個別・複数ファイル / フォルダ)</strong>
+        <button id="ragAddFilesBtn" type="button" class="sub" style="padding:3px 8px;font-size:0.76rem;" data-i18n="btnRagFiles">ファイル追加 (個別・複数)</button>
+        <button id="ragAddFolderBtn" type="button" class="sub" style="padding:3px 8px;font-size:0.76rem;" data-i18n="btnRagFolder">フォルダ追加</button>
+        <button id="ragClearBtn" type="button" class="sub" style="padding:3px 8px;font-size:0.76rem;" data-i18n="btnRagClear">RAGクリア</button>
+        <span class="note" style="margin:0;" data-i18n="ragDropHint">ファイル(1件・複数)またはフォルダをここにドロップ</span>
+      </div>
+      <div id="ragStatusEl" class="note" style="margin-top:4px;font-family:ui-monospace,Consolas,monospace;font-size:0.76rem;" data-i18n="ragEmpty">RAG未読込 (0件 / 0チャンク)</div>
+    </div>
+    <label for="prompt" data-i18n="lblInput">メッセージ</label>
+    <textarea id="prompt" rows="4" data-i18n-val="defaultPrompt">Windowsで開いているポートを確認したい</textarea>
+    <div class="row" style="margin-top:6px;">
+      <button type="button" class="sub" data-sample="Windowsで開いているポートを確認したい" style="padding:3px 7px;font-size:0.78rem;">Windows port</button>
+      <button type="button" class="sub" data-sample="Linuxで開いているポートを確認する" style="padding:3px 7px;font-size:0.78rem;">Linux port</button>
+      <button type="button" class="sub" data-sample="Macでポートを使用中のプロセスを調べる" style="padding:3px 7px;font-size:0.78rem;">Mac process</button>
+    </div>
+    <details style="margin-top:8px;">
+      <summary style="font-size:0.8rem;color:var(--muted);" data-i18n="lblAdvanced">詳細設定 (トークン数 / 温度 / Top-K / Top-P / 反復抑制 / シード)</summary>
+      <div style="margin-top:8px;">
+        <label for="sysPrompt" data-i18n="lblSysPrompt">システムプロンプト</label>
+        <textarea id="sysPrompt" rows="2" data-i18n-ph="phSysPrompt" placeholder="モデルの役割や出力形式の指示（任意）"></textarea>
+      </div>
+      <div class="params">
+        <div><label for="max" data-i18n="lblMax">最大トークン</label><input id="max" type="number" value="256" min="1" max="4096"></div>
+        <div><label for="temp" data-i18n="lblTemp">温度</label><input id="temp" type="number" value="0" min="0" max="2" step="0.1"></div>
+        <div><label for="topk" data-i18n="lblTopk">Top-K</label><input id="topk" type="number" value="40" min="1" max="256"></div>
+        <div><label for="topp">Top-P</label><input id="topp" type="number" value="0.95" min="0.05" max="1" step="0.05"></div>
+        <div><label for="repp">Rep Penalty</label><input id="repp" type="number" value="1.0" min="1" max="2" step="0.05"></div>
+        <div><label for="seed" data-i18n="lblSeed">シード</label><input id="seed" type="number" value="1" min="0"></div>
+        <div><label for="stopSeq" data-i18n="lblStopSeq">停止文字列 (カンマ区切り)</label><input id="stopSeq" type="text" placeholder="<|im_end|>"></div>
+        <div>
+          <label for="lowMemSel" data-i18n="lblLowMem">低メモリ / 低VRAM モード</label>
+          <select id="lowMemSel" style="width:100%;">
+            <option value="auto" data-i18n="optAuto">自動 (Auto)</option>
+            <option value="on" data-i18n="optLowMemOn">ON (Ping-Pong + Q8 KV)</option>
+            <option value="off" data-i18n="optLowMemOff">OFF (最高速・全常駐優先)</option>
+          </select>
+        </div>
+        <div><label for="vramBudgetEl" data-i18n="lblVramBudget">VRAM 予算 (MB / 0=自動)</label><input id="vramBudgetEl" type="number" value="0" min="0" max="32768" step="256"></div>
+        <div>
+          <label for="kvQuantSel" data-i18n="lblKvQuant">KV キャッシュ量子化</label>
+          <select id="kvQuantSel" style="width:100%;">
+            <option value="auto" data-i18n="optAuto">自動 (Auto)</option>
+            <option value="q8" data-i18n="optKvQ8">Q8 (INT8 / VRAM半減)</option>
+            <option value="f16" data-i18n="optKvF16">F16 (標準)</option>
+            <option value="f32">F32</option>
+          </select>
+        </div>
+        <div>
+          <label for="photonKvSel" data-i18n="lblPhotonKv">PHOTON 階層 KV 圧縮</label>
+          <select id="photonKvSel" style="width:100%;">
+            <option value="off" data-i18n="optPhotonOff">OFF (標準フラットKV)</option>
+            <option value="4x4" data-i18n="optPhoton4x4">ON (C1=4, C2=4 · 最大16x圧縮)</option>
+            <option value="2x2" data-i18n="optPhoton2x2">ON (C1=2, C2=2 · 高精度4x圧縮)</option>
+          </select>
+        </div>
+        <div>
+          <label for="autoCompactSel" data-i18n="lblAutoCompact">自動コンテキスト圧縮</label>
+          <select id="autoCompactSel" style="width:100%;">
+            <option value="80" data-i18n="optCompact80">ON (80%到達で自動圧縮 · 推奨)</option>
+            <option value="70" data-i18n="optCompact70">ON (70%到達で自動圧縮)</option>
+            <option value="90" data-i18n="optCompact90">ON (90%到達で自動圧縮)</option>
+            <option value="0" data-i18n="optCompactOff">OFF (手動のみ)</option>
+          </select>
+        </div>
+        <div><label for="compactKeepEl" data-i18n="lblCompactKeep">圧縮時の直近保持数</label><input id="compactKeepEl" type="number" value="4" min="1" max="20"></div>
+        <div><label for="compactMaxCharsEl" data-i18n="lblCompactChars">圧縮要約の上限文字数</label><input id="compactMaxCharsEl" type="number" value="900" min="200" max="4000" step="100"></div>
+        <div>
+          <label for="autoLoadModelSel" data-i18n="lblAutoLoadModel">前回モデル自動読み込み</label>
+          <select id="autoLoadModelSel" style="width:100%;">
+            <option value="off" data-i18n="optAutoLoadOff">OFF (手動読み込み)</option>
+            <option value="on" data-i18n="optAutoLoadOn">ON (起動時に自動読込)</option>
+          </select>
+        </div>
+        
+      </div>
+      <div class="row" style="margin-top:8px;">
+        <button id="applyEngineBtn" type="button" class="sub" style="padding:4px 10px;font-size:0.78rem;" data-i18n="btnApplyEngine">エンジン設定を適用</button>
+        <button id="savePrefsBtn" type="button" class="sub" style="padding:4px 10px;font-size:0.78rem;" data-i18n="btnSavePrefs">設定を保存</button>
+        <button id="resetPrefsBtn" type="button" class="sub" style="padding:4px 10px;font-size:0.78rem;" data-i18n="btnResetPrefs">設定を初期化</button>
+      </div>
+    </details>
+    <details style="margin-top:8px;">
+      <summary style="font-size:0.8rem;color:var(--muted);" data-i18n="lblTrace">処理詳細・ボトルネック計測 (Profiler)</summary>
+      <pre id="traceOut">(-)</pre>
+    </details>
+    <div class="row" style="margin-top:10px;">
+      <button id="run" disabled data-i18n="btnSend">送信</button>
+      <button id="stop" class="danger" disabled data-i18n="btnStop">停止</button>
+      <button id="compactBtn" type="button" class="sub" disabled data-i18n="btnCompact">コンテキスト圧縮</button>
+      <button id="resetChat" class="sub" disabled data-i18n="btnClear">履歴を消す</button>
+      <select id="sessionModeSel" aria-label="Session Persistence" style="padding:5px 8px;border:1px solid var(--line);background:var(--field);color:var(--ink);font-size:0.8rem;">
+        <option value="persist" data-i18n="sessPersist">セッション保持: ON (閉じても復元)</option>
+        <option value="tab" data-i18n="sessTab">セッション保持: タブ内のみ</option>
+        <option value="off" data-i18n="sessOff">セッション保持: OFF (保存しない)</option>
+      </select>
+      <span class="note" style="margin:0;" data-i18n="hintCtrlEnter">(Ctrl+Enter で送信)</span>
+      <span id="metrics" class="note" style="margin:0;"></span>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend data-i18n="secInspect">モデルの中身</legend>
+    <details>
+      <summary><span data-i18n="edTensors">テンソル一覧</span> (<span id="tcount">0</span>)</summary>
+      <pre id="meta">(-)</pre>
+      <div style="overflow:auto; max-height:240px;">
+        <table>
+          <thead><tr><th>Name</th><th>Dtype</th><th>Shape</th><th>Bytes</th><th>Run</th></tr></thead>
+          <tbody id="tbody"></tbody>
+        </table>
+      </div>
+    </details>
+  </fieldset>
+
+  <fieldset>
+    <legend data-i18n="secEmbed">埋め込み用コード</legend>
+    <div class="row" style="margin-bottom:8px;">
+      <select id="embMode" style="padding:4px 6px;border:1px solid var(--line);background:var(--field);color:var(--ink);font-size:0.8rem;">
+        <option value="script-inline" data-i18n="optScriptInline">1行スクリプト (embed-kit.js / インライン)</option>
+        <option value="script-float" data-i18n="optScriptFloat">1行スクリプト (embed-kit.js / 右下フローティング)</option>
+        <option value="iframe" data-i18n="optIframe">素の iframe</option>
+      </select>
+      <select id="embTheme" style="padding:4px 6px;border:1px solid var(--line);background:var(--field);color:var(--ink);font-size:0.8rem;">
+        <option value="light">light</option>
+        <option value="dark">dark</option>
+      </select>
+      <label style="display:inline-flex;align-items:center;gap:4px;margin:0;"><input id="embAuto" type="checkbox" checked> autoload</label>
+    </div>
+    <pre id="embedCode"></pre>
+    <div class="row" style="margin-top:8px;">
+      <button id="copyEmbed" class="sub" data-i18n="btnCopy">コピー</button>
+      <a href="./embed.html?model=./model/js-nano.q4_0.gguf&autoload=1" target="_blank" rel="noopener" data-i18n="navEmbed">埋込版</a>
+    </div>
+  </fieldset>
+
+  <footer>
+    <span>NanoJSLLM — kk9287lo (Phoenix_APT) (MPL-2.0) · <a href="https://ko-fi.com/phoenix_apt" target="_blank" rel="noopener noreferrer">Support on Ko-fi</a></span>
+    <span data-i18n="footLocal">ブラウザ内ローカル実行・外部送信なし</span>
+  </footer>
+
+  <script src="./i18n.js"></script>
+  <script src="./nanojsllm.js"></script>
+  <script>
+    const tr = (k, v) => (window.NanoI18n ? NanoI18n.t(k, v) : k);
+    if (window.NanoI18n) NanoI18n.mountSelect(document.getElementById('langSel'));
+    const hwEl = document.getElementById('hw');
+    const statusEl = document.getElementById('status');
+    const fileEl = document.getElementById('file');
+    const dropEl = document.getElementById('drop');
+    const pickEl = document.getElementById('pick');
+    const promptEl = document.getElementById('prompt');
+    const maxEl = document.getElementById('max');
+    const tempEl = document.getElementById('temp');
+    const topkEl = document.getElementById('topk');
+    const toppEl = document.getElementById('topp');
+    const reppEl = document.getElementById('repp');
+    const seedEl = document.getElementById('seed');
+    const runEl = document.getElementById('run');
+    const stopEl = document.getElementById('stop');
+    const resetChatEl = document.getElementById('resetChat');
+    const metricsEl = document.getElementById('metrics');
+    const chatLogEl = document.getElementById('chatLog');
+    const tcountEl = document.getElementById('tcount');
+    const metaEl = document.getElementById('meta');
+    const tbodyEl = document.getElementById('tbody');
+    const embedCodeEl = document.getElementById('embedCode');
+    const copyEmbedEl = document.getElementById('copyEmbed');
+
+    const sysPromptEl = document.getElementById('sysPrompt');
+    const stopSeqEl = document.getElementById('stopSeq');
+    const lowMemSel = document.getElementById('lowMemSel');
+    const vramBudgetEl = document.getElementById('vramBudgetEl');
+    const kvQuantSel = document.getElementById('kvQuantSel');
+    const photonKvSel = document.getElementById('photonKvSel');
+    const autoCompactSel = document.getElementById('autoCompactSel');
+    const compactKeepEl = document.getElementById('compactKeepEl');
+    const compactMaxCharsEl = document.getElementById('compactMaxCharsEl');
+    const autoLoadModelSel = document.getElementById('autoLoadModelSel');
+    const savePrefsBtn = document.getElementById('savePrefsBtn');
+    const resetPrefsBtn = document.getElementById('resetPrefsBtn');
+    const compactBtn = document.getElementById('compactBtn');
+    const telCtxV = document.getElementById('telCtxV');
+    const telCtxBar = document.getElementById('telCtxBar');
+    const applyEngineBtn = document.getElementById('applyEngineBtn');
+    const traceOutEl = document.getElementById('traceOut');
+    const autoScrollChk = document.getElementById('autoScrollChk');
+    const PREFS_KEY = 'nanojsllm_chat_prefs_v1';
+    const LAST_URL_KEY = 'nanojsllm_last_model_url';
+    const DEFAULT_PREFS = {
+      max: '256', temp: '0', topk: '40', topp: '0.95', repp: '1.0', seed: '1', stopSeq: '', sysPrompt: '',
+      lowMem: 'auto', vramBudget: '0', kvQuant: 'auto', photonKv: 'off', autoCompact: '80', compactKeep: '4', compactMaxChars: '900',
+      autoScroll: true, autoLoadModel: 'off'
+    };
+    const readPrefsFromUi = () => ({
+      max: maxEl.value, temp: tempEl.value, topk: topkEl.value, topp: toppEl.value, repp: reppEl.value, seed: seedEl.value,
+      stopSeq: stopSeqEl ? stopSeqEl.value : '', sysPrompt: sysPromptEl ? sysPromptEl.value : '',
+      lowMem: lowMemSel ? lowMemSel.value : 'auto', vramBudget: vramBudgetEl ? vramBudgetEl.value : '0',
+      kvQuant: kvQuantSel ? kvQuantSel.value : 'auto', photonKv: photonKvSel ? photonKvSel.value : 'off',
+      autoCompact: autoCompactSel ? autoCompactSel.value : '80', compactKeep: compactKeepEl ? compactKeepEl.value : '4',
+      compactMaxChars: compactMaxCharsEl ? compactMaxCharsEl.value : '900',
+      autoScroll: !autoScrollChk || autoScrollChk.checked,
+      autoLoadModel: autoLoadModelSel ? autoLoadModelSel.value : 'off'
+    });
+    const applyPrefsToUi = (p) => {
+      const cfg = Object.assign({}, DEFAULT_PREFS, p || {});
+      maxEl.value = cfg.max; tempEl.value = cfg.temp; topkEl.value = cfg.topk; toppEl.value = cfg.topp; reppEl.value = cfg.repp; seedEl.value = cfg.seed;
+      if (stopSeqEl) stopSeqEl.value = cfg.stopSeq;
+      if (sysPromptEl) sysPromptEl.value = cfg.sysPrompt;
+      if (lowMemSel) lowMemSel.value = cfg.lowMem;
+      if (vramBudgetEl) vramBudgetEl.value = cfg.vramBudget;
+      if (kvQuantSel) kvQuantSel.value = cfg.kvQuant;
+      if (photonKvSel) photonKvSel.value = cfg.photonKv;
+      if (autoCompactSel) autoCompactSel.value = cfg.autoCompact;
+      if (compactKeepEl) compactKeepEl.value = cfg.compactKeep;
+      if (compactMaxCharsEl) compactMaxCharsEl.value = cfg.compactMaxChars;
+      if (autoScrollChk) autoScrollChk.checked = cfg.autoScroll !== false;
+      if (autoLoadModelSel) autoLoadModelSel.value = cfg.autoLoadModel;
+    };
+    const savePrefsNow = () => {
+      try { localStorage.setItem(PREFS_KEY, JSON.stringify(readPrefsFromUi())); } catch (_) {}
+    };
+    if (savePrefsBtn) savePrefsBtn.addEventListener('click', () => {
+      savePrefsNow();
+      metricsEl.textContent = tr('msgPrefsSaved');
+    });
+    if (resetPrefsBtn) resetPrefsBtn.addEventListener('click', () => {
+      try { localStorage.removeItem(PREFS_KEY); localStorage.removeItem(LAST_URL_KEY); } catch (_) {}
+      if (window.NanoKeepAlive) NanoKeepAlive.clearState();
+      applyPrefsToUi(DEFAULT_PREFS);
+      metricsEl.textContent = tr('msgPrefsSaved');
+    });
+    const scrollChatIfAuto = () => { if (!autoScrollChk || autoScrollChk.checked) chatLogEl.scrollTop = chatLogEl.scrollHeight; };
+    try {
+      const savedAS = localStorage.getItem('nanojsllm_autoscroll');
+      if (savedAS === '0' && autoScrollChk) autoScrollChk.checked = false;
+    } catch (_) {}
+    if (autoScrollChk) autoScrollChk.addEventListener('change', () => {
+      try { localStorage.setItem('nanojsllm_autoscroll', autoScrollChk.checked ? '1' : '0'); } catch (_) {}
+    });
+    const chatHeightRange = document.getElementById('chatHeightRange');
+    const chatHeightVal = document.getElementById('chatHeightVal');
+    const chatWidthSel = document.getElementById('chatWidthSel');
+    const applyChatSize = (h, w, save) => {
+      if (h && chatLogEl) {
+        const ch = Math.max(180, Math.min(1400, Math.round(Number(h) || 540)));
+        chatLogEl.style.height = ch + 'px';
+        if (chatHeightRange) chatHeightRange.value = String(Math.min(1200, ch));
+        if (chatHeightVal) chatHeightVal.textContent = ch + 'px';
+        if (save) try { localStorage.setItem('nanojsllm_chat_h', String(ch)); } catch (_) {}
+      }
+      if (w) {
+        document.body.style.maxWidth = w;
+        if (chatLogEl) chatLogEl.style.width = '';
+        if (chatWidthSel) chatWidthSel.value = w;
+        if (save) try { localStorage.setItem('nanojsllm_chat_w', w); } catch (_) {}
+      }
+    };
+    try {
+      const sh = localStorage.getItem('nanojsllm_chat_h');
+      const sw = localStorage.getItem('nanojsllm_chat_w');
+      applyChatSize(sh || 540, sw || '1280px', false);
+    } catch (_) {}
+    if (chatHeightRange) chatHeightRange.addEventListener('input', () => applyChatSize(chatHeightRange.value, null, true));
+    if (chatWidthSel) chatWidthSel.addEventListener('change', () => applyChatSize(null, chatWidthSel.value, true));
+    if (typeof ResizeObserver === 'function' && chatLogEl) {
+      let _roTimer = null;
+      new ResizeObserver(() => {
+        const curH = Math.round(chatLogEl.getBoundingClientRect().height);
+        if (curH >= 180) {
+          if (chatHeightRange) chatHeightRange.value = String(Math.min(1200, curH));
+          if (chatHeightVal) chatHeightVal.textContent = curH + 'px';
+          clearTimeout(_roTimer);
+          _roTimer = setTimeout(() => { try { localStorage.setItem('nanojsllm_chat_h', String(curH)); } catch (_) {} }, 200);
+        }
+      }).observe(chatLogEl);
+    }
+    const ragDropZone = document.getElementById('ragDropZone');
+    const ragFilesIn = document.getElementById('ragFilesIn');
+    const ragFolderIn = document.getElementById('ragFolderIn');
+    const ragAddFilesBtn = document.getElementById('ragAddFilesBtn');
+    const ragAddFolderBtn = document.getElementById('ragAddFolderBtn');
+    const ragClearBtn = document.getElementById('ragClearBtn');
+    const ragStatusEl = document.getElementById('ragStatusEl');
+    const ragLoader = NanoJSLLM.createRagFolderLoader({ chunkSize: 320, maxTotalBytes: 24 * 1024 * 1024 });
+    const renderRagStatus = () => {
+      if (!ragStatusEl) return;
+      const st = ragLoader.stats();
+      if (!st.files) {
+        ragStatusEl.dataset.i18nLock = '';
+        ragStatusEl.textContent = tr('ragEmpty');
+        return;
+      }
+      ragStatusEl.dataset.i18nLock = '1';
+      const mb = (st.bytes / (1024 * 1024)).toFixed(2), capMb = Math.round(st.budgetBytes / (1024 * 1024));
+      const names = st.sources.slice(0, 4).map((s) => s.label + '(' + s.files + ')').join(', ') + (st.sources.length > 4 ? ' +' + (st.sources.length - 4) : '');
+      ragStatusEl.textContent = st.files + ' files · ' + st.chunks + ' chunks · ' + mb + '/' + capMb + ' MB' + (st.skipped ? (' · skip ' + st.skipped) : '') + (names ? (' — ' + names) : '');
+    };
+    const _ragProg = (p) => { if (ragStatusEl) { ragStatusEl.dataset.i18nLock = '1'; ragStatusEl.textContent = 'RAG indexing ' + p.done + '/' + p.total + ' (+' + p.added + ')...'; } };
+    if (ragAddFilesBtn && ragFilesIn) ragAddFilesBtn.addEventListener('click', () => ragFilesIn.click());
+    if (ragFilesIn) ragFilesIn.addEventListener('change', async () => { await ragLoader.ingestFileList(ragFilesIn.files, null, _ragProg); ragFilesIn.value = ''; renderRagStatus(); });
+    if (ragAddFolderBtn) ragAddFolderBtn.addEventListener('click', async () => {
+      if (typeof window.showDirectoryPicker === 'function') {
+        try {
+          const dh = await window.showDirectoryPicker({ mode: 'read' });
+          await ragLoader.ingestDirectoryHandle(dh, _ragProg);
+          renderRagStatus();
+          return;
+        } catch (e) { if (e && e.name === 'AbortError') return; }
+      }
+      if (ragFolderIn) ragFolderIn.click();
+    });
+    if (ragFolderIn) ragFolderIn.addEventListener('change', async () => { await ragLoader.ingestFileList(ragFolderIn.files, null, _ragProg); ragFolderIn.value = ''; renderRagStatus(); });
+    if (ragClearBtn) ragClearBtn.addEventListener('click', () => { ragLoader.clear(); renderRagStatus(); });
+    if (ragDropZone) {
+      ragDropZone.addEventListener('dragover', (e) => { e.preventDefault(); e.stopPropagation(); ragDropZone.classList.add('over'); });
+      ragDropZone.addEventListener('dragleave', () => { ragDropZone.classList.remove('over'); });
+      ragDropZone.addEventListener('drop', async (e) => {
+        e.preventDefault(); e.stopPropagation(); ragDropZone.classList.remove('over');
+        await ragLoader.ingestDataTransfer(e.dataTransfer, _ragProg);
+        renderRagStatus();
+      });
+    }
+    const telRuntimeV = document.getElementById('telRuntimeV');
+    const telMemV = document.getElementById('telMemV');
+    const telMemBar = document.getElementById('telMemBar');
+    const telGpuV = document.getElementById('telGpuV');
+    const telSpeedV = document.getElementById('telSpeedV');
+    const telEtaV = document.getElementById('telEtaV');
+    const telEtaBar = document.getElementById('telEtaBar');
+    const themeToggleEl = document.getElementById('themeToggle');
+
+    const applyTheme = (dark) => {
+      document.body.classList.toggle('dark', !!dark);
+      if (themeToggleEl) {
+        themeToggleEl.setAttribute('data-i18n', dark ? 'btnThemeLight' : 'btnThemeDark');
+        themeToggleEl.textContent = tr(dark ? 'btnThemeLight' : 'btnThemeDark');
+      }
+      try { localStorage.setItem('nanojsllm_theme', dark ? 'dark' : 'light'); } catch (e) {}
+    };
+    try {
+      const savedTh = localStorage.getItem('nanojsllm_theme');
+      if (savedTh === 'dark') applyTheme(true);
+    } catch (e) {}
+    if (themeToggleEl) themeToggleEl.addEventListener('click', () => applyTheme(!document.body.classList.contains('dark')));
+
+    const buildEngineOpts = () => {
+      const lm = lowMemSel ? lowMemSel.value : 'auto';
+      const vb = vramBudgetEl ? (Number(vramBudgetEl.value) || 0) : 0;
+      const kv = kvQuantSel ? kvQuantSel.value : 'auto';
+      const ph = photonKvSel ? photonKvSel.value : 'off';
+      return {
+        lowMem: lm === 'on' ? true : (lm === 'off' ? false : 'auto'),
+        vramBudgetMB: vb > 0 ? vb : undefined,
+        kvQuant: kv === 'auto' ? undefined : kv,
+        photonKv: ph === '4x4' ? { c1: 4, c2: 4, localWindow: 64, sink: 4 } : (ph === '2x2' ? { c1: 2, c2: 2, localWindow: 64, sink: 4 } : false)
+      };
+    };
+    let engine = NanoJSLLM.createEngine(buildEngineOpts());
+    if (applyEngineBtn) {
+      applyEngineBtn.addEventListener('click', () => {
+        if (reqAbort) { reqAbort.abort(); reqAbort = null; }
+        engine.unload();
+        engine = NanoJSLLM.createEngine(buildEngineOpts());
+        _loadedInfo = null;
+        runEl.disabled = true;
+        metricsEl.textContent = tr('msgEngineApplied');
+        updateTelemetry();
+      });
+    }
+    const updateTelemetry = () => {
+      const prof = engine.profile ? engine.profile() : null;
+      const mp = engine.memoryProfile ? engine.memoryProfile() : null;
+      const simd = NanoJSLLM.simdInfo ? NanoJSLLM.simdInfo() : null;
+      if (telRuntimeV) {
+        let rt = (prof && prof.backend) ? prof.backend : engine.backend();
+        if (mp && mp.totalLayers > 0 && mp.residentLayers > 0) {
+          rt += mp.streamingLayers ? (' Ping-Pong ' + mp.residentLayers + '/' + mp.totalLayers + 'L') : (' ' + mp.residentLayers + '/' + mp.totalLayers + 'L');
+        } else if (rt === 'cpu' && simd && simd.supported) {
+          rt = 'CPU WASM-SIMD128';
+        }
+        telRuntimeV.textContent = rt;
+      }
+      if (telMemV) {
+        const pm = (typeof performance !== 'undefined' && performance.memory) ? performance.memory : null;
+        const ramGB = (_hwProbe && _hwProbe.hw && _hwProbe.hw.ramTotal) ? Math.round(_hwProbe.hw.ramTotal / (1024 * 1024 * 1024)) : 0;
+        if (pm && pm.usedJSHeapSize) {
+          const usedMB = Math.round(pm.usedJSHeapSize / (1024 * 1024));
+          const limMB = Math.round(pm.jsHeapSizeLimit / (1024 * 1024));
+          telMemV.textContent = usedMB + ' MB' + (ramGB ? (' / ' + ramGB + ' GB RAM') : (' / ' + limMB + ' MB'));
+          if (telMemBar) telMemBar.style.width = Math.min(100, Math.round((usedMB * 100) / Math.max(1, limMB))) + '%';
+        } else if (ramGB) {
+          telMemV.textContent = ramGB + ' GB RAM';
+        }
+      }
+      if (telGpuV) {
+        const gName = (_hwProbe && _hwProbe.hw && _hwProbe.hw.gpuName) ? _hwProbe.hw.gpuName : tr('hwNone');
+        const kvTag = mp && mp.kvQuant ? (' · ' + mp.kvQuant.toUpperCase() + ' KV') : '';
+        const phTag = (mp && mp.photonKv && mp.photonKv.active) ? (' · PHOTON ' + mp.photonKv.compressionRatio + 'x') : '';
+        const b4Tag = prof && prof.hasBatch4 ? ' · B4' : '';
+        const bufs = (prof && prof.gpu) ? (' · ' + prof.gpu.liveBuffers + ' bufs') : '';
+        telGpuV.textContent = gName + kvTag + phTag + b4Tag + bufs;
+      }
+      if (telSpeedV && prof) {
+        const pTps = prof.prefill && prof.prefill.tokPerSec ? ('P ' + prof.prefill.tokPerSec) : '';
+        const dTps = prof.decode && prof.decode.tokPerSec ? ('D ' + prof.decode.tokPerSec) : '';
+        const tpmStr = prof.tpm > 0 ? (' · ' + prof.tpm + ' TPM') : '';
+        if (pTps || dTps) telSpeedV.textContent = [pTps, dTps].filter(Boolean).join(' · ') + ' tok/s' + tpmStr;
+      }
+      if (telCtxV && engine.contextStats) {
+        const cs = engine.contextStats();
+        if (cs.maxCtx > 0) {
+          const phNote = cs.photonActive && cs.compressionRatio > 1 ? (' · ' + cs.compressionRatio + 'x') : '';
+          telCtxV.textContent = cs.physicalSlots + ' / ' + cs.maxCtx + ' tok (' + cs.pct + '%)' + phNote;
+          if (telCtxBar) {
+            telCtxBar.style.width = Math.min(100, cs.pct) + '%';
+            telCtxBar.style.background = cs.pct >= 85 ? 'var(--danger)' : (cs.pct >= 65 ? '#d97706' : 'var(--accent)');
+          }
+        } else {
+          telCtxV.textContent = '--';
+          if (telCtxBar) telCtxBar.style.width = '0%';
+        }
+      }
+      if (traceOutEl && prof && traceOutEl.parentElement && traceOutEl.parentElement.open) {
+        traceOutEl.textContent = JSON.stringify({ profile: prof, memory: mp, simd: simd ? { supported: simd.supported, kernels: simd.kernels } : null }, null, 2);
+      }
+    };
+    let _isGenerating = false;
+    setInterval(() => { if (!_isGenerating) updateTelemetry(); }, 2000);
+    let messages = [];
+    let activeModelUrl = null;
+    const sessionModeSel = document.getElementById('sessionModeSel');
+    const getSessionSnapshot = () => ({
+      messages: messages.slice(-100),
+      prompt: promptEl.value,
+      modelUrl: activeModelUrl,
+      params: { max: maxEl.value, temp: tempEl.value, topk: topkEl.value, topp: toppEl.value, repp: reppEl.value, seed: seedEl.value }
+    });
+    const saveSessionNow = () => { if (window.NanoSession) NanoSession.save('chat', getSessionSnapshot()); };
+    if (window.NanoSession && sessionModeSel) {
+      sessionModeSel.value = NanoSession.getMode();
+      sessionModeSel.addEventListener('change', () => {
+        const m = NanoSession.setMode(sessionModeSel.value, 'chat', getSessionSnapshot());
+        metricsEl.textContent = m === 'persist' ? tr('sessMsgPersist') : m === 'tab' ? tr('sessMsgTab') : tr('sessMsgOff');
+      });
+      NanoSession.bindLifecycle(getSessionSnapshot, 'chat');
+    }
+
+    const fmtMB = (b) => b ? Math.round(b / (1024 * 1024)) + ' MB' : tr('hwUnknown');
+    let _hwProbe = null, _loadedInfo = null, _visionInfo = null;
+    const renderHwInfo = () => {
+      if (!_hwProbe) return;
+      const { hw, limits } = _hwProbe;
+      const gpu = hw.gpuName || tr('hwNone');
+      const vram = limits.vramBudget ? tr('hwVram', { vram: fmtMB(limits.vramBudget) }) : '';
+      hwEl.dataset.i18nLock = '1';
+      hwEl.textContent = tr('hwSummary', { file: fmtMB(limits.file), ram: fmtMB(hw.ramTotal), vram: vram, gpu: gpu, ctx: limits.ctx });
+    };
+    const renderStatusInfo = () => {
+      if (!_loadedInfo) return;
+      const s = _loadedInfo;
+      const parts = [s.backend];
+      if (s.cached) parts.push(tr('flagCached'));
+      if (s.restored) parts.push(tr('flagRestored'));
+      if (s.streaming) parts.push(tr('flagStreaming'));
+      statusEl.dataset.i18nLock = '1';
+      statusEl.className = 'note ok';
+      statusEl.textContent = tr('msgReady', { flags: parts.join(' / '), name: s.name, L: s.L, D: s.D, V: s.V });
+    };
+    const renderVisionInfo = () => {
+      if (!_visionInfo) return;
+      const v = _visionInfo;
+      visionStatusEl.className = 'note ok';
+      visionStatusEl.textContent = tr('visionReady', { name: v.name, size: v.size, patch: v.patch, outDim: v.outDim });
+      const ah = document.getElementById('attachHint');
+      if (ah) { ah.dataset.i18nLock = '1'; ah.textContent = tr('hintAttachReady'); }
+    };
+    const langSelEl = document.getElementById('langSel');
+    if (langSelEl) langSelEl.addEventListener('change', () => { renderHwInfo(); renderStatusInfo(); renderVisionInfo(); });
+    NanoJSLLM.probe().then((res) => { _hwProbe = res; renderHwInfo(); }).catch(() => { hwEl.dataset.i18nLock = '1'; hwEl.textContent = tr('hwSkip'); });
+
+    const embModeEl = document.getElementById('embMode');
+    const embThemeEl = document.getElementById('embTheme');
+    const embAutoEl = document.getElementById('embAuto');
+    function updateEmbedCode() {
+      const mode = embModeEl.value, theme = embThemeEl.value, auto = embAutoEl.checked ? '1' : '0';
+      const kitUrl = new URL('./embed-kit.js', location.href).href;
+      const baseEmb = new URL('./embed.html', location.href);
+      baseEmb.searchParams.set('model', './model/js-nano.q4_0.gguf');
+      if (theme === 'dark') baseEmb.searchParams.set('theme', 'dark');
+      if (auto === '1') baseEmb.searchParams.set('autoload', '1');
+      if (mode === 'iframe') {
+        embedCodeEl.textContent = '<iframe src="' + baseEmb.href + '" width="100%" height="340" style="border:1px solid #cfc8b8;" loading="lazy"></iframe>';
+      } else {
+        const dm = mode === 'script-float' ? ' data-mode="floating"' : '';
+        const dt = theme === 'dark' ? ' data-theme="dark"' : '';
+        const da = auto === '1' ? ' data-autoload="1"' : '';
+        embedCodeEl.textContent = '<script src="' + kitUrl + '" data-model="./model/js-nano.q4_0.gguf"' + dm + dt + da + '><\/script>';
+      }
+    }
+    embModeEl.addEventListener('change', updateEmbedCode);
+    embThemeEl.addEventListener('change', updateEmbedCode);
+    embAutoEl.addEventListener('change', updateEmbedCode);
+    updateEmbedCode();
+    copyEmbedEl.addEventListener('click', () => {
+      if (navigator.clipboard) navigator.clipboard.writeText(embedCodeEl.textContent);
+      copyEmbedEl.textContent = 'OK';
+      setTimeout(() => { copyEmbedEl.textContent = window.NanoI18n ? NanoI18n.t('btnCopy') : 'Copy'; }, 1200);
+    });
+
+    function renderInspector(parsed) {
+      const rows = NanoJSLLM.describe(parsed);
+      tcountEl.textContent = rows.length;
+      const metaPreview = {};
+      for (const k of Object.keys(parsed.meta || {})) {
+        const v = parsed.meta[k];
+        metaPreview[k] = (Array.isArray(v) || ArrayBuffer.isView(v)) ? tr('lblItems', { n: v.length }) : v;
+      }
+      metaEl.textContent = JSON.stringify(metaPreview, null, 2);
+      tbodyEl.textContent = '';
+      const frag = document.createDocumentFragment();
+      for (const r of rows.slice(0, 128)) {
+        const tr = document.createElement('tr');
+        for (const val of [r.name, r.dtype, '[' + r.shape.join(', ') + ']', String(r.bytes), r.run ? 'OK' : '-']) {
+          const td = document.createElement('td');
+          td.textContent = val;
+          tr.appendChild(td);
+        }
+        frag.appendChild(tr);
+      }
+      tbodyEl.appendChild(frag);
+    }
+
+    function appendMsg(role, text) {
+      const div = document.createElement('div');
+      div.className = 'msg';
+      const head = document.createElement('div');
+      head.className = 'msg-head';
+      const b = document.createElement('span');
+      const bk = document.createElement('span');
+      bk.setAttribute('data-i18n', role === 'user' ? 'lblUser' : 'lblAssistant');
+      bk.textContent = role === 'user' ? tr('lblUser') : tr('lblAssistant');
+      b.appendChild(bk);
+      b.className = role === 'user' ? 'role-u' : 'role-a';
+      head.appendChild(b);
+      const right = document.createElement('span');
+      right.style.cssText = 'display:inline-flex;align-items:center;gap:6px;';
+      const metaSpan = document.createElement('span');
+      metaSpan.className = 'msg-meta';
+      right.appendChild(metaSpan);
+      if (role === 'assistant') {
+        const cp = document.createElement('button');
+        cp.type = 'button';
+        cp.className = 'sub msg-copy';
+        cp.setAttribute('data-i18n', 'btnCopy');
+        cp.textContent = tr('btnCopy');
+        cp.addEventListener('click', () => {
+          if (navigator.clipboard) navigator.clipboard.writeText(span.textContent || '');
+          cp.textContent = 'OK';
+          setTimeout(() => { cp.textContent = tr('btnCopy'); }, 900);
+        });
+        right.appendChild(cp);
+      }
+      head.appendChild(right);
+      const span = document.createElement('div');
+      span.style.whiteSpace = 'pre-wrap';
+      span.textContent = text;
+      div.appendChild(head);
+      div.appendChild(span);
+      chatLogEl.appendChild(div);
+      while (chatLogEl.children.length > 200) chatLogEl.removeChild(chatLogEl.firstChild);
+      scrollChatIfAuto();
+      span._metaEl = metaSpan;
+      return span;
+    }
+
+    async function loadBuffer(buf, label, cached, opt) {
+      opt = opt || {};
+      if (reqAbort) { reqAbort.abort(); reqAbort = null; }
+      engine.abort();
+      statusEl.dataset.i18nLock = '1';
+      statusEl.textContent = tr('msgParsing', { name: label, mb: (buf.byteLength / (1024 * 1024)).toFixed(2) });
+      statusEl.className = 'note';
+      const parsed = NanoJSLLM.parse(new Uint8Array(buf));
+      if (!parsed.ok) {
+        _loadedInfo = null;
+        statusEl.textContent = tr('msgParseFail', { why: parsed.why });
+        runEl.disabled = true;
+        return;
+      }
+      renderInspector(parsed);
+      const res = await engine.load(parsed);
+      if (!res.ok) {
+        if (res.why === 'aborted') return;
+        _loadedInfo = null;
+        statusEl.textContent = tr('msgLoadFail', { why: res.why });
+        runEl.disabled = true;
+        return;
+      }
+      if (!opt.keepMessages) {
+        messages = [];
+        chatLogEl.textContent = '';
+      }
+      activeModelUrl = opt.sourceUrl || null;
+      _loadedInfo = { backend: res.backend, cached: !!cached, restored: !!opt.restored, streaming: false, name: res.info.name || label, L: res.info.L, D: res.info.D, V: res.info.V };
+      renderStatusInfo();
+      runEl.disabled = false;
+      resetChatEl.disabled = false;
+      if (compactBtn) compactBtn.disabled = false;
+      saveSessionNow();
+    }
+
+    async function loadFileStreaming(file) {
+      if (reqAbort) { reqAbort.abort(); reqAbort = null; }
+      engine.abort();
+      statusEl.dataset.i18nLock = '1';
+      statusEl.textContent = tr('msgStreamParsing', { name: file.name, mb: (file.size / (1024 * 1024)).toFixed(2) });
+      statusEl.className = 'note';
+      await new Promise((r) => setTimeout(r, 0));
+      const parsed = await NanoJSLLM.parseStream(file, { maxBytes: file.size + 1024 });
+      if (!parsed.ok) {
+        _loadedInfo = null;
+        statusEl.textContent = tr('msgParseFail', { why: parsed.why });
+        runEl.disabled = true;
+        return;
+      }
+      renderInspector(parsed);
+      await new Promise((r) => setTimeout(r, 0));
+      const loadT0 = performance.now();
+      const res = await engine.load(parsed, {
+        onProgress: (p) => {
+          const elap = (performance.now() - loadT0) / 1000;
+          const eta = p.layer > 0 ? ((elap / p.layer) * Math.max(0, p.totalLayers - p.layer)).toFixed(1) : '--';
+          statusEl.textContent = tr('msgLoadEta', { name: file.name, pct: p.pct, layer: p.layer, total: p.totalLayers, eta: eta });
+          if (telEtaV) { telEtaV.dataset.i18nLock = '1'; telEtaV.textContent = p.pct + '% · ETA ' + eta + 's'; }
+          if (telEtaBar) telEtaBar.style.width = p.pct + '%';
+        }
+      });
+      if (telEtaV) { telEtaV.dataset.i18nLock = ''; telEtaV.textContent = tr('telIdle'); }
+      if (telEtaBar) telEtaBar.style.width = '0%';
+      updateTelemetry();
+      if (!res.ok) {
+        if (res.why === 'aborted') return;
+        _loadedInfo = null;
+        statusEl.textContent = tr('msgLoadFail', { why: res.why });
+        runEl.disabled = true;
+        return;
+      }
+      messages = [];
+      chatLogEl.textContent = '';
+      _loadedInfo = { backend: res.backend, cached: false, restored: false, streaming: true, name: res.info.name || file.name, L: res.info.L, D: res.info.D, V: res.info.V };
+      renderStatusInfo();
+      runEl.disabled = false;
+      resetChatEl.disabled = false;
+      if (compactBtn) compactBtn.disabled = false;
+    }
+
+    const mmprojFileEl = document.getElementById('mmprojFile');
+    const pickMmprojEl = document.getElementById('pickMmproj');
+    const visionStatusEl = document.getElementById('visionStatus');
+    const attachFileEl = document.getElementById('attachFile');
+    const attachBtnEl = document.getElementById('attachBtn');
+    const attachListEl = document.getElementById('attachList');
+    const pendingAttachments = [];
+    const docRag = NanoJSLLM.createOfflineRAG({ chunkSize: 280 });
+
+    function renderAttachments() {
+      attachListEl.textContent = '';
+      pendingAttachments.forEach((att, idx) => {
+        const chip = document.createElement('span');
+        chip.style.cssText = 'display:inline-flex;align-items:center;gap:6px;padding:3px 8px;border:1px solid var(--line);border-radius:6px;background:var(--field);font-size:0.78rem;';
+        if (att.kind === 'image' && att.previewUrl) {
+          const im = document.createElement('img');
+          im.src = att.previewUrl;
+          im.style.cssText = 'width:24px;height:24px;object-fit:cover;border-radius:3px;';
+          chip.appendChild(im);
+        }
+        const lbl = document.createElement('span');
+        lbl.textContent = att.kind === 'image' ? tr('attImg', { name: att.name })
+          : att.kind === 'audio' ? tr('attAud', { name: att.name, sec: att.durationSec })
+          : tr('attDoc', { name: att.name, chars: att.chars });
+        chip.appendChild(lbl);
+        const rm = document.createElement('button');
+        rm.type = 'button'; rm.textContent = '×'; rm.className = 'sub';
+        rm.style.cssText = 'padding:0 5px;font-size:0.75rem;line-height:1.2;';
+        rm.addEventListener('click', () => {
+          if (att.previewUrl) URL.revokeObjectURL(att.previewUrl);
+          pendingAttachments.splice(idx, 1);
+          renderAttachments();
+        });
+        chip.appendChild(rm);
+        attachListEl.appendChild(chip);
+      });
+    }
+
+    async function loadMmprojFile(f) {
+      visionStatusEl.textContent = tr('visionLoading', { name: f.name });
+      const r = await engine.loadVision(await f.arrayBuffer());
+      if (!r.ok) { _visionInfo = null; visionStatusEl.textContent = tr('visionFail', { why: r.why }); return; }
+      _visionInfo = { name: f.name, size: r.vision.imageSize, patch: r.vision.patchSize, outDim: r.vision.outDim };
+      renderVisionInfo();
+    }
+
+    async function addAttachmentFile(f) {
+      const ext = (f.name.split('.').pop() || '').toLowerCase();
+      if (f.type.startsWith('image/') || /^(png|jpe?g|webp|gif|bmp)$/.test(ext)) {
+        const previewUrl = URL.createObjectURL(f);
+        let bmp = null;
+        if (typeof createImageBitmap === 'function') bmp = await createImageBitmap(f);
+        else {
+          bmp = await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = previewUrl; });
+        }
+        pendingAttachments.push({ kind: 'image', name: f.name, image: bmp, previewUrl: previewUrl });
+      } else if (f.type.startsWith('audio/') || ext === 'wav') {
+        const att = NanoJSLLM.prepareAttachment({ name: f.name, type: f.type, buffer: await f.arrayBuffer() });
+        if (att.ok) pendingAttachments.push(att);
+      } else {
+        const text = await f.text();
+        const att = NanoJSLLM.prepareAttachment({ name: f.name, type: f.type, text: text });
+        if (att.ok) {
+          pendingAttachments.push(att);
+          if (att.chars > 800) await docRag.addDocument({ id: f.name, title: f.name, text: att.text });
+        }
+      }
+      renderAttachments();
+    }
+
+    pickMmprojEl.addEventListener('click', () => mmprojFileEl.click());
+    mmprojFileEl.addEventListener('change', async () => {
+      const f = mmprojFileEl.files[0]; mmprojFileEl.value = '';
+      if (f) await loadMmprojFile(f);
+    });
+    attachBtnEl.addEventListener('click', () => attachFileEl.click());
+    attachFileEl.addEventListener('change', async () => {
+      const fs = Array.from(attachFileEl.files || []); attachFileEl.value = '';
+      for (const f of fs) await addAttachmentFile(f);
+    });
+
+    pickEl.addEventListener('click', () => fileEl.click());
+    fileEl.addEventListener('change', async () => {
+      const f = fileEl.files[0];
+      fileEl.value = '';
+      if (f) await loadFileStreaming(f);
+    });
+    const onDropFile = async (e) => {
+      e.preventDefault();
+      dropEl.classList.remove('over');
+      const files = Array.from((e.dataTransfer && e.dataTransfer.files) || []);
+      for (const f of files) {
+        const low = f.name.toLowerCase();
+        if (low.includes('mmproj') && low.endsWith('.gguf')) await loadMmprojFile(f);
+        else if (low.endsWith('.gguf') || low.endsWith('.safetensors') || low.endsWith('.ppuf')) await loadFileStreaming(f);
+        else await addAttachmentFile(f);
+      }
+    };
+    window.addEventListener('dragover', (e) => { e.preventDefault(); });
+    window.addEventListener('drop', onDropFile);
+    dropEl.addEventListener('dragover', (e) => { e.preventDefault(); dropEl.classList.add('over'); });
+    dropEl.addEventListener('dragleave', () => dropEl.classList.remove('over'));
+    dropEl.addEventListener('drop', (e) => { e.stopPropagation(); onDropFile(e); });
+
+    for (const btn of document.querySelectorAll('[data-preset]')) {
+      btn.addEventListener('click', async () => {
+        const url = btn.getAttribute('data-preset');
+        statusEl.textContent = tr('msgFetching', { url: url });
+        const f = await NanoJSLLM.fetchModel(url, {
+          onProgress: (p) => {
+            statusEl.textContent = p.cached ? tr('msgCacheLoading') : tr('msgDownloading', { prog: (p.pct !== null ? p.pct + '%' : (p.loaded / 1024).toFixed(0) + ' KB') });
+          }
+        });
+        if (!f.ok) { statusEl.textContent = tr('msgFetchFail', { why: f.why }); return; }
+        try { localStorage.setItem(LAST_URL_KEY, url); } catch (_) {}
+        await loadBuffer(f.buffer, url, f.cached, { sourceUrl: url });
+      });
+    }
+    document.getElementById('loadUrlBtn').addEventListener('click', async () => {
+      const url = document.getElementById('urlInput').value.trim();
+      if (!url) return;
+      statusEl.textContent = tr('msgFetching', { url: url });
+      const f = await NanoJSLLM.fetchModel(url, {
+        onProgress: (p) => {
+          statusEl.textContent = p.cached ? tr('msgCacheLoading') : tr('msgDownloading', { prog: (p.pct !== null ? p.pct + '%' : (p.loaded / (1024 * 1024)).toFixed(1) + ' MB') });
+        }
+      });
+      if (!f.ok) { statusEl.textContent = tr('msgFetchFail', { why: f.why }); return; }
+      try { localStorage.setItem(LAST_URL_KEY, url); } catch (_) {}
+      await loadBuffer(f.buffer, url, f.cached, { sourceUrl: url });
+    });
+    /* 保存済み設定の復元 + 前回モデル自動読み込み */
+    try {
+      const rawPrefs = localStorage.getItem(PREFS_KEY);
+      if (rawPrefs) applyPrefsToUi(JSON.parse(rawPrefs));
+      const lastUrl = localStorage.getItem(LAST_URL_KEY);
+      if (lastUrl && autoLoadModelSel && autoLoadModelSel.value === 'on') {
+        setTimeout(async () => {
+          if (engine.info()) return;
+          statusEl.textContent = tr('msgFetching', { url: lastUrl });
+          const f = await NanoJSLLM.fetchModel(lastUrl, {});
+          if (f && f.ok) await loadBuffer(f.buffer, lastUrl, f.cached, { sourceUrl: lastUrl });
+        }, 120);
+      }
+    } catch (_) {}
+    for (const sbtn of document.querySelectorAll('[data-sample]')) {
+      sbtn.addEventListener('click', () => { promptEl.value = sbtn.getAttribute('data-sample'); });
+    }
+
+    let reqAbort = null;
+    runEl.addEventListener('click', async () => {
+      if (!engine.info()) return;
+      const userText = promptEl.value;
+      if (!userText.trim() && !pendingAttachments.length) return;
+      const attachedImages = [];
+      const extraParts = [];
+      for (const att of pendingAttachments) {
+        if (att.kind === 'image') {
+          attachedImages.push(att.image);
+          extraParts.push('[添付画像: ' + att.name + ']');
+        } else if (att.kind === 'audio') {
+          extraParts.push('[添付音声: ' + att.name + ' (' + att.durationSec + 's, mel=' + (att.mel ? (att.mel.frames + 'x' + att.mel.nMels) : 'n/a') + ')]');
+        } else if (att.kind === 'document') {
+          if (att.chars <= 800) {
+            extraParts.push('--- 添付ファイル: ' + att.name + ' ---\n' + att.text);
+          } else {
+            const hits = await docRag.query(userText || att.name, { topK: 3 });
+            const ctx = hits.map((h, i) => '[' + (i + 1) + '] ' + h.text).join('\n');
+            extraParts.push('--- 添付ファイル検索結果 (' + att.name + ') ---\n' + ctx);
+          }
+        }
+      }
+      if (ragLoader.stats().chunks > 0) {
+        const ragCtx = await ragLoader.buildContext(userText, 4, 3200);
+        if (ragCtx) extraParts.push(ragCtx);
+      }
+      const combinedText = extraParts.length ? (extraParts.join('\n\n') + '\n\n' + userText) : userText;
+      const displayLabel = pendingAttachments.length ? (pendingAttachments.map((a) => '[' + a.name + ']').join(' ') + ' ' + userText) : userText;
+      for (const att of pendingAttachments) if (att.previewUrl) URL.revokeObjectURL(att.previewUrl);
+      pendingAttachments.length = 0;
+      renderAttachments();
+      messages.push({ role: 'user', content: combinedText });
+      appendMsg('user', displayLabel);
+      const replySpan = appendMsg('assistant', '');
+      saveSessionNow();
+
+      runEl.disabled = true;
+      stopEl.disabled = false;
+      metricsEl.textContent = tr('msgGenerating', { backend: engine.backend() });
+      const t0 = performance.now();
+      let tFirst = 0, reply = '', chunks = 0;
+      const maxTokVal = Number(maxEl.value) || 256;
+      const stopList = (stopSeqEl && stopSeqEl.value.trim()) ? stopSeqEl.value.split(',').map((s) => s.trim()).filter(Boolean) : undefined;
+      const sysTxt = sysPromptEl ? sysPromptEl.value.trim() : '';
+      let sendMsgs = sysTxt ? [{ role: 'system', content: sysTxt }].concat(messages) : messages;
+      const autoPct = autoCompactSel ? (Number(autoCompactSel.value) || 0) : 0;
+      if (autoPct > 0 && engine.contextStats && engine.compactContext) {
+        const csPre = engine.contextStats(sendMsgs);
+        if (csPre.maxCtx > 0 && csPre.pct >= autoPct) {
+          const cr = engine.compactContext({
+            messages: messages,
+            keepRecent: compactKeepEl ? (Number(compactKeepEl.value) || 4) : 4,
+            maxSummaryChars: compactMaxCharsEl ? (Number(compactMaxCharsEl.value) || 900) : 900
+          });
+          if (cr && cr.ok && Array.isArray(cr.messages) && cr.savedTokens > 0) {
+            messages = cr.messages;
+            sendMsgs = sysTxt ? [{ role: 'system', content: sysTxt }].concat(messages) : messages;
+            metricsEl.textContent = '自動圧縮: ' + cr.beforeTokens + ' -> ' + cr.afterTokens + ' tok (-' + cr.savingsPct + '%)';
+          }
+        }
+      }
+      reqAbort = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      _isGenerating = true;
+      if (window.NanoSession) NanoSession.holdWakeLock();
+      let _rafPending = false, _lastTelMs = 0;
+      const _flushUi = () => {
+        _rafPending = false;
+        replySpan.textContent = reply;
+        scrollChatIfAuto();
+        if (chunks > 0) {
+          const nowMs = performance.now();
+          const decSec = Math.max(0.001, (nowMs - tFirst) / 1000);
+          const tps = chunks > 1 ? ((chunks - 1) / decSec) : (1 / Math.max(0.001, (nowMs - t0) / 1000));
+          const eta = tps > 0 ? Math.max(0, (maxTokVal - chunks) / tps).toFixed(1) : '--';
+          const pct = Math.min(100, Math.round((chunks * 100) / maxTokVal));
+          metricsEl.textContent = tr('msgGenEta', { cur: chunks, max: maxTokVal, tps: tps.toFixed(1), eta: eta, backend: engine.backend() });
+          if (telEtaV) { telEtaV.dataset.i18nLock = '1'; telEtaV.textContent = chunks + '/' + maxTokVal + ' tok · ETA ' + eta + 's'; }
+          if (nowMs - _lastTelMs >= 500) { _lastTelMs = nowMs; updateTelemetry(); }
+          if (telEtaBar) telEtaBar.style.width = pct + '%';
+          if (telSpeedV) telSpeedV.textContent = tps.toFixed(1) + ' tok/s';
+        }
+      };
+      let _hadErr = false;
+      try {
+        const stream = engine.chat.completions.create({
+            messages: sendMsgs,
+            images: attachedImages.length ? attachedImages : undefined,
+            stream: true,
+            max_tokens: maxTokVal,
+            temperature: Number(tempEl.value) || 0,
+            top_k: Number(topkEl.value) || 40,
+            top_p: Number(toppEl.value) || 1,
+            repetition_penalty: Number(reppEl.value) || 1,
+            seed: Number(seedEl.value) || 1,
+            stop: stopList,
+            signal: reqAbort ? reqAbort.signal : undefined,
+            onPrefillProgress: (p) => {
+              metricsEl.textContent = tr('msgPrefillProg', { layer: p.layer, total: p.totalLayers, pct: p.pct, tokens: p.tokens });
+              if (telEtaV) { telEtaV.dataset.i18nLock = '1'; telEtaV.textContent = 'Prefill ' + p.pct + '%'; }
+              if (telEtaBar) telEtaBar.style.width = p.pct + '%';
+            }
+          });
+          for await (const ch of stream) {
+            const d = ch.choices[0].delta.content || '';
+            if (d) {
+              if (!tFirst) tFirst = performance.now();
+              reply += d; chunks++;
+              if (!_rafPending) {
+                _rafPending = true;
+                if (typeof requestAnimationFrame === 'function') requestAnimationFrame(_flushUi);
+                else _flushUi();
+              }
+            }
+          }
+          _flushUi();
+              } catch (err) {
+        _hadErr = true;
+        const emsg = (err && err.message) ? err.message : String(err || 'error');
+        metricsEl.textContent = 'エラー: ' + emsg;
+        if (!reply) replySpan.textContent = '[Error: ' + emsg + ']';
+      } finally {
+        _isGenerating = false;
+        stopEl.disabled = true;
+        runEl.disabled = !engine.info();
+        if (window.NanoSession) NanoSession.releaseWakeLock();
+      }
+      reqAbort = null;
+      if (_hadErr) {
+        if (telEtaV) { telEtaV.dataset.i18nLock = ''; telEtaV.textContent = tr('telIdle'); }
+        if (telEtaBar) telEtaBar.style.width = '0%';
+        updateTelemetry();
+        return;
+      }
+      messages.push({ role: 'assistant', content: reply });
+      saveSessionNow();
+      if (ttsToggleEl && ttsToggleEl.checked && reply && liveMedia) {
+        liveMedia.speak(reply, { lang: (document.getElementById('langSel') && document.getElementById('langSel').value) || 'ja' });
+      }
+      const ms = performance.now() - t0;
+      const ttftSec = tFirst ? ((tFirst - t0) / 1000).toFixed(2) : (ms / 1000).toFixed(2);
+      const finalTps = ms > 0 ? (chunks * 1000 / ms).toFixed(1) : '0.0';
+      stopEl.disabled = true;
+      runEl.disabled = false;
+      const doneLine = tr('msgDoneMetrics', { chunks: chunks, ms: ms.toFixed(1), tps: finalTps, ttft: ttftSec, backend: engine.backend() });
+      metricsEl.textContent = doneLine;
+      if (replySpan._metaEl) replySpan._metaEl.textContent = chunks + ' tok · ' + finalTps + ' tok/s · TTFT ' + ttftSec + 's';
+      if (telEtaV) { telEtaV.dataset.i18nLock = ''; telEtaV.textContent = tr('telIdle'); }
+      if (telEtaBar) telEtaBar.style.width = '0%';
+      updateTelemetry();
+    });
+
+    /* リアルタイム音声認識・マイク録音(WAV+VAD)・Webカメラ読取/送信 */
+    const liveMedia = NanoJSLLM.createLiveMedia({ lang: (document.getElementById('langSel') && document.getElementById('langSel').value) || 'ja' });
+    const voiceBtnEl = document.getElementById('voiceBtn');
+    const micRecBtnEl = document.getElementById('micRecBtn');
+    const camBtnEl = document.getElementById('camBtn');
+    const voiceAutoSendEl = document.getElementById('voiceAutoSend');
+    const ttsToggleEl = document.getElementById('ttsToggle');
+    const liveStatusEl = document.getElementById('liveStatus');
+    const camPanelEl = document.getElementById('camPanel');
+    const camVideoEl = document.getElementById('camVideo');
+    let micRecording = false, liveVisionOn = false;
+
+    voiceBtnEl.addEventListener('click', () => {
+      if (liveMedia.isVoiceActive()) {
+        liveMedia.stopVoice();
+        voiceBtnEl.textContent = tr('btnVoice');
+        liveStatusEl.textContent = '';
+        return;
+      }
+      const lang = (document.getElementById('langSel') && document.getElementById('langSel').value) || 'ja';
+      const r = liveMedia.startVoice({
+        lang: lang,
+        continuous: true,
+        interimResults: true,
+        onInterim: (txt) => { liveStatusEl.textContent = tr('msgVoiceInterim', { txt: txt }); },
+        onFinal: (txt) => {
+          promptEl.value = (promptEl.value ? promptEl.value + ' ' : '') + txt;
+          liveStatusEl.textContent = tr('msgVoiceFinal', { txt: txt });
+          saveSessionNow();
+          if (voiceAutoSendEl.checked && !runEl.disabled) runEl.click();
+        },
+        onError: (err) => { liveStatusEl.textContent = tr('msgVoiceErr', { err: err }); },
+        onState: (st) => { voiceBtnEl.textContent = st === 'listening' ? tr('btnVoiceStop') : tr('btnVoice'); }
+      });
+      if (!r.ok) liveStatusEl.textContent = tr('msgVoiceUnsup');
+    });
+
+    micRecBtnEl.addEventListener('click', async () => {
+      if (!micRecording) {
+        const r = await liveMedia.startMicRecord({
+          onVad: (v) => { liveStatusEl.textContent = tr(v.active ? 'msgVadSpeech' : 'msgVadSilence', { rms: v.rms }); }
+        });
+        if (!r.ok) { liveStatusEl.textContent = tr('msgMicFail', { why: r.why }); return; }
+        micRecording = true;
+        micRecBtnEl.textContent = tr('btnMicStop');
+      } else {
+        const res = await liveMedia.stopMicRecord();
+        micRecording = false;
+        micRecBtnEl.textContent = tr('btnMicRec');
+        if (res.ok && res.wav) {
+          pendingAttachments.push({ kind: 'audio', name: 'mic-' + Date.now() + '.wav', durationSec: res.durationSec, sampleRate: res.sampleRate, mel: res.mel, wav: res.wav });
+          renderAttachments();
+          liveStatusEl.textContent = tr('msgWavAttached', { sec: res.durationSec, rate: res.sampleRate });
+        } else {
+          liveStatusEl.textContent = tr('msgNoRecData');
+        }
+      }
+    });
+
+    const attachCamFrame = (autoSend) => {
+      const fr = liveMedia.captureFrame(camVideoEl, { maxSize: 384 });
+      if (!fr.ok) { liveStatusEl.textContent = tr('msgCamCaptureFail', { why: fr.why }); return; }
+      pendingAttachments.push({ kind: 'image', name: 'cam-' + Date.now() + '.jpg', image: fr.imageData, dataUrl: fr.dataUrl });
+      renderAttachments();
+      liveStatusEl.textContent = tr('msgCamAttached', { w: fr.width, h: fr.height });
+      if (autoSend && !runEl.disabled) runEl.click();
+    };
+    camBtnEl.addEventListener('click', async () => {
+      if (liveMedia.isCameraActive()) {
+        liveMedia.stopCamera(); camPanelEl.style.display = 'none'; liveVisionOn = false;
+        document.getElementById('camLiveBtn').textContent = tr('btnCamLive');
+        return;
+      }
+      const r = await liveMedia.startCamera(camVideoEl);
+      if (!r.ok) { liveStatusEl.textContent = tr('msgCamStartFail', { why: r.why }); return; }
+      camPanelEl.style.display = 'block';
+      liveStatusEl.textContent = tr('msgCamActive', { mode: r.facingMode });
+    });
+    document.getElementById('camSnapBtn').addEventListener('click', () => attachCamFrame(false));
+    document.getElementById('camSendBtn').addEventListener('click', () => attachCamFrame(true));
+    document.getElementById('camSwitchBtn').addEventListener('click', async () => {
+      const r = await liveMedia.switchCamera(camVideoEl);
+      if (r.ok) liveStatusEl.textContent = tr('msgCamSwitch', { mode: r.facingMode });
+    });
+    document.getElementById('camLiveBtn').addEventListener('click', () => {
+      const btn = document.getElementById('camLiveBtn');
+      if (liveVisionOn) {
+        liveMedia.stopLiveVision(); liveVisionOn = false; btn.textContent = tr('btnCamLive'); liveStatusEl.textContent = tr('msgCamLiveStop');
+      } else {
+        liveVisionOn = true; btn.textContent = tr('btnCamLiveStop');
+        liveMedia.startLiveVision(camVideoEl, {
+          intervalMs: 3000, maxSize: 384,
+          onFrame: (fr) => {
+            if (runEl.disabled) return;
+            pendingAttachments.push({ kind: 'image', name: 'live-' + Date.now() + '.jpg', image: fr.imageData, dataUrl: fr.dataUrl });
+            renderAttachments();
+            liveStatusEl.textContent = tr('msgCamLiveFrame', { w: fr.width, h: fr.height });
+          }
+        });
+      }
+    });
+    document.getElementById('camCloseBtn').addEventListener('click', () => {
+      liveMedia.stopCamera(); camPanelEl.style.display = 'none'; liveVisionOn = false;
+      document.getElementById('camLiveBtn').textContent = tr('btnCamLive');
+      liveStatusEl.textContent = '';
+    });
+    window.addEventListener('beforeunload', () => liveMedia.dispose());
+
+    stopEl.addEventListener('click', () => { if (reqAbort) reqAbort.abort(); engine.abort(); });
+    if (compactBtn) {
+      compactBtn.addEventListener('click', () => {
+        if (!engine.info() || !engine.compactContext) return;
+        const cr = engine.compactContext({
+          messages: messages,
+          keepRecent: compactKeepEl ? (Number(compactKeepEl.value) || 4) : 4,
+          maxSummaryChars: compactMaxCharsEl ? (Number(compactMaxCharsEl.value) || 900) : 900,
+          aggressive: true
+        });
+        if (cr && cr.ok) {
+          if (Array.isArray(cr.messages) && cr.savedTokens > 0) {
+            messages = cr.messages;
+            chatLogEl.textContent = '';
+            for (const m of messages) appendMsg(m.role === 'assistant' ? 'assistant' : 'user', m.content);
+            saveSessionNow();
+          }
+          metricsEl.textContent = cr.savedTokens > 0
+            ? ('圧縮完了 (' + cr.mode + '): ' + cr.beforeTokens + ' -> ' + cr.afterTokens + ' tok (-' + cr.savingsPct + '%)')
+            : ('圧縮不要 (現在 ' + cr.afterTokens + ' tok)');
+          updateTelemetry();
+        }
+      });
+    }
+    resetChatEl.addEventListener('click', () => {
+      messages = []; chatLogEl.textContent = ''; engine.reset();
+      if (window.NanoSession) { if (NanoSession.getMode() === 'off') NanoSession.clear('chat'); else saveSessionNow(); }
+      metricsEl.textContent = tr('msgCleared');
+      updateTelemetry();
+    });
+    promptEl.addEventListener('input', saveSessionNow);
+    for (const el of [maxEl, tempEl, topkEl, toppEl, reppEl, seedEl]) el.addEventListener('change', saveSessionNow);
+    promptEl.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !runEl.disabled) { e.preventDefault(); runEl.click(); }
+    });
+
+    /* 前回セッション自動復元（セッション保持が ON / タブ内のみの場合） */
+    (async function restoreSavedSession() {
+      if (!window.NanoSession || NanoSession.getMode() === 'off') return;
+      const saved = NanoSession.load('chat');
+      if (!saved || typeof saved !== 'object') return;
+      if (typeof saved.prompt === 'string') promptEl.value = saved.prompt;
+      if (saved.params) {
+        if (saved.params.max !== undefined) maxEl.value = saved.params.max;
+        if (saved.params.temp !== undefined) tempEl.value = saved.params.temp;
+        if (saved.params.topk !== undefined) topkEl.value = saved.params.topk;
+        if (saved.params.topp !== undefined) toppEl.value = saved.params.topp;
+        if (saved.params.repp !== undefined) reppEl.value = saved.params.repp;
+        if (saved.params.seed !== undefined) seedEl.value = saved.params.seed;
+      }
+      if (Array.isArray(saved.messages) && saved.messages.length) {
+        messages = saved.messages.filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string');
+        chatLogEl.textContent = '';
+        for (const m of messages) appendMsg(m.role, m.content);
+        resetChatEl.disabled = false;
+        metricsEl.textContent = tr('msgRestoredSess', { count: messages.length });
+      }
+      if (saved.modelUrl && typeof saved.modelUrl === 'string') {
+        statusEl.textContent = tr('msgRestoringModel', { url: saved.modelUrl });
+        const f = await NanoJSLLM.fetchModel(saved.modelUrl);
+        if (f.ok) await loadBuffer(f.buffer, saved.modelUrl, f.cached, { keepMessages: true, sourceUrl: saved.modelUrl, restored: true });
+      }
+    })();
+  </script>
+  <template data-nj-wm="1">NJWM1|b32:PMRGC5LUNBXXE4ZCHJNSE23LHEZDQN3MN4RCYISQNBXWK3TJPBPUCUCUEJOSYITCOVUWYZC7NFSCEORCGQ2GCOBXMNSTCZDEGFTDOYJVMU4DSNZZG5QWIZDFMUYDKNRWGZSCELBCMNXW45DFNZ2F643IMEZDKNRCHIRDKOJUGNRDIMZZHFRGCNRQGJSGMYLDME3WGOLFMNRDQOBQGJSGKZRRGZQTONJYMU2DOZRSMM2TKYZYGUZTQNZRMYZWKY3FGYZDSZBZMERCYITGNFWGKIR2EJUW4ZDFPAXGQ5DNNQRCYITGN5ZG2YLUEI5CE3TBNZXWU43MNRWS24DSN53GK3TBNZRWKLLWGERCYITQOVRGY2LDL5VWK6JCHIRDKYZVMFRDGOBYGU2WKNBQHA4GCNRQGVTDGOJVG4YDCNJZMI4WIYJZMRSGEZDCHAYWGOBRGY3GIYRSGNRWCOLBG44DQYRVME2GCZRRMERCYITTNFTW4YLUOVZGKIR2EJQTIMJVGRQWCOJTGVRDIYRVGVSDINJSMZSTMZDBMNRDOMBRGFSDAYTCMNRWMM3EHE3GENZYGRRGINDFGBQTCMTEGQ3TMZJQMQ2DKNRTGRQWCY3BMEZDAMLEHEZTCNZYMQYGENJTME3TEMBRMJTGCMJWGMZTIY3CGE4DGMLCGI4DQYZSHA4WIODBME3GKYLDGVSDAMZVGMZTAZBCPU|ENDNJWM1</template>
+</body>
+</html>

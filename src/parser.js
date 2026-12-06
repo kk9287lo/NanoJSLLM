@@ -422,6 +422,58 @@
       }
       return out;
     }
+    if (t.dtype === 'NVFP4') {
+      const nb64 = n >> 6;
+      for (let b = 0; b < nb64; b++) {
+        const o = t.off + b * 36, qBase = b << 6;
+        for (let s = 0; s < 4; s++) {
+          const d = UE4M3_HALF[u8[o + s]], qs = o + 4 + (s << 3), q = qBase + (s << 4);
+          for (let j = 0; j < 8; j++) { const v = u8[qs + j]; out[q + j] = KVALUES_MXFP4[v & 15] * d; out[q + j + 8] = KVALUES_MXFP4[v >> 4] * d; }
+        }
+      }
+      return out;
+    }
+    if (t.dtype === 'IQ1_S') {
+      const nbK = n / 256;
+      for (let b = 0; b < nbK; b++) {
+        const o = t.off + b * 50, d = T[u8[o] | (u8[o + 1] << 8)];
+        let yo = b * 256;
+        for (let ib = 0; ib < 8; ib++) {
+          const qh = u8[o + 34 + ib * 2] | (u8[o + 35 + ib * 2] << 8);
+          const dl = d * (2 * ((qh >> 12) & 7) + 1), delta = (qh & 0x8000) ? -0.125 : 0.125;
+          for (let l = 0; l < 4; l++) {
+            const gi = (u8[o + 2 + ib * 4 + l] | (((qh >> (3 * l)) & 7) << 8)) * 8;
+            for (let j = 0; j < 8; j++) out[yo++] = dl * (IQ1S_GRID[gi + j] + delta);
+          }
+        }
+      }
+      return out;
+    }
+    if (t.dtype === 'IQ1_M') {
+      const nbK = n / 256;
+      for (let b = 0; b < nbK; b++) {
+        const o = t.off + b * 56;
+        const sc0 = u8[o + 48] | (u8[o + 49] << 8), sc1 = u8[o + 50] | (u8[o + 51] << 8);
+        const sc2 = u8[o + 52] | (u8[o + 53] << 8), sc3 = u8[o + 54] | (u8[o + 55] << 8);
+        const d = T[(sc0 >> 12) | ((sc1 >> 8) & 0x00f0) | ((sc2 >> 4) & 0x0f00) | (sc3 & 0xf000)];
+        let yo = b * 256;
+        for (let ib = 0; ib < 8; ib++) {
+          const scv = u8[o + 48 + (ib >> 1) * 2] | (u8[o + 49 + (ib >> 1) * 2] << 8);
+          const sh = 6 * (ib & 1);
+          const dl1 = d * (2 * ((scv >> sh) & 7) + 1), dl2 = d * (2 * ((scv >> (sh + 3)) & 7) + 1);
+          const q0 = o + ib * 4, qh0 = u8[o + 32 + ib * 2], qh1 = u8[o + 33 + ib * 2];
+          const i0 = (u8[q0] | ((qh0 << 8) & 0x700)) * 8, i1 = (u8[q0 + 1] | ((qh0 << 4) & 0x700)) * 8;
+          const i2 = (u8[q0 + 2] | ((qh1 << 8) & 0x700)) * 8, i3 = (u8[q0 + 3] | ((qh1 << 4) & 0x700)) * 8;
+          const d0 = (qh0 & 8) ? -0.125 : 0.125, d1 = (qh0 & 0x80) ? -0.125 : 0.125;
+          const d2 = (qh1 & 8) ? -0.125 : 0.125, d3 = (qh1 & 0x80) ? -0.125 : 0.125;
+          for (let j = 0; j < 8; j++) out[yo++] = dl1 * (IQ1S_GRID[i0 + j] + d0);
+          for (let j = 0; j < 8; j++) out[yo++] = dl1 * (IQ1S_GRID[i1 + j] + d1);
+          for (let j = 0; j < 8; j++) out[yo++] = dl2 * (IQ1S_GRID[i2 + j] + d2);
+          for (let j = 0; j < 8; j++) out[yo++] = dl2 * (IQ1S_GRID[i3 + j] + d3);
+        }
+      }
+      return out;
+    }
     if (t.dtype === 'IQ4_NL') {
       for (let b = 0; b < nb; b++) {
         const o = t.off + b * 18, d = T[u8[o] | (u8[o + 1] << 8)], q = b * 32;
@@ -863,4 +915,4 @@
     };
   };
 
-/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiIwOGZjYjlkODU3ZTkyMGJjNDNiMDE4ZGZjYWYxMWRlZiIsImNvbnRlbnRfc2hhMjU2IjoiNDg4MjFlNTM2ZGE0ZGVlZTU0MTZhNjY0ZWE3MTkwYmM1ZGZkNDU1MDc1NTRmNmFkZGJhMTIwMDQ5ZDVjNDZmYyIsImZpbGUiOiJzcmMvcGFyc2VyLmpzIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiZjM2YWU5MzRkOGUwYzZiNTg1ZDlhZThlMzIyYzc2ZDZiMjIxNjMxZjQ0ZGJhMzI3MjcyZDMwODE3NDFmZmRlNiIsInNpZ25hdHVyZSI6ImYzYzdjYzQ1OTViYTljOWQ0ZmIyN2QyMzcwYjgxNjA1YTE0ZjUzMGI0MWQ1ZmY0ZDVlMzZkZjFmNGJmYzA2MGVkNjFjNzM2NDY1YTk4YmU5MjQwOTRhNGNlYTY3ZWMzNjQ5YWVkMDQ2YzU2NDc0ZjZiZGFmMWNlYzI5OTNlNTA0In0 */
+/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiI4OWE2ZDc5YTI0Y2FhNjQ5OGI3NmU3MDMzMjExMmIzYyIsImNvbnRlbnRfc2hhMjU2IjoiNGY0ZWYxY2U0ZjUyNTU5M2VmNzkzY2RmZTcwM2ZmMmRlOTk0OGUzYzIyMzhjYzMxMmY2ZjY1MjJiMTY4MTlmNyIsImZpbGUiOiJzcmMvcGFyc2VyLmpzIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiYTIwNmU2Y2YwMTkyMzg1YzcxYjIyMTc5MzZiN2E0NTE4ZTdmOTYxZTI0YTJjMzg3YzViZTMzODM5YjQ5NTk5YSIsInNpZ25hdHVyZSI6IjlhYmQ3NzkwYjY1ZGY2NmJiZTMxOTg3NzUwNGEzYjY2NTQ2YzU3N2Q5OTkxOTRlYzI1YTE2Nzc4MzQ1ZTk0ZDYzNWUzYTc0OWRiOGE3MGU2ZGNiY2YyYWUwM2JhZTkyZjdhMWFmMGEzZjc5YWFiMWVmMjU3OTdkYWU1YmE5YTBhIn0 */

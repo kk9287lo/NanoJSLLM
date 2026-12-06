@@ -49,12 +49,13 @@ async function parseFileStreaming(filePath) {
 
 async function loadModelStreaming(eng, filePath, opts) {
   const { parsed, close } = await parseFileStreaming(filePath);
-  try {
-    if (!parsed.ok) return parsed;
-    return await eng.load(parsed, opts);
-  } finally {
-    close();
-  }
+  if (!parsed.ok) { close(); return parsed; }
+  const res = await eng.load(parsed, opts);
+  if (!res || !res.ok) { close(); return res; }
+  /* 遅延読み込み層・埋め込みストリーミングのため fd は推論完了/終了時まで保持 */
+  res.close = close;
+  process.once('exit', close);
+  return res;
 }
 
 function usage() {
@@ -345,8 +346,8 @@ async function main() {
   *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.6 system-ui,-apple-system,sans-serif;display:flex;flex-direction:column;height:100vh}
   header{padding:12px 16px;border-bottom:1px solid var(--bd);display:flex;justify-content:space-between;align-items:center;background:var(--card)}
   header h1{margin:0;font-size:15px;font-weight:600}#st{font-size:12px;color:var(--muted)}
-  #log{flex:1;overflow:auto;padding:16px;display:flex;flex-direction:column;gap:10px}
-  .msg{max-width:760px;padding:10px 14px;border-radius:10px;white-space:pre-wrap;word-break:break-word}
+  #log{flex:1;overflow:auto;padding:20px 24px;display:flex;flex-direction:column;gap:12px}
+  .msg{max-width:1040px;padding:12px 16px;border-radius:10px;white-space:pre-wrap;word-break:break-word}
   .u{align-self:flex-end;background:#1e3a5f}.a{align-self:flex-start;background:var(--card);border:1px solid var(--bd)}
   form{display:flex;gap:8px;padding:12px 16px;border-top:1px solid var(--bd);background:var(--card)}
   input{flex:1;background:var(--bg);color:var(--fg);border:1px solid var(--bd);border-radius:8px;padding:10px 12px;font:inherit}
@@ -355,7 +356,7 @@ async function main() {
 </style>
 </head>
 <body>
-<header><h1>${escHtml(title)}</h1><span id="st">Loading bundled model...</span></header>
+<header><h1>${escHtml(title)}</h1><span style="display:flex;gap:8px;align-items:center;"><select id="wsel" style="background:var(--bg);color:var(--fg);border:1px solid var(--bd);border-radius:6px;padding:3px 6px;font-size:12px;"><option value="760px">幅: 760px</option><option value="1040px" selected>幅: 1040px</option><option value="100%">幅: 全幅</option></select><span id="st">Loading bundled model...</span></span></header>
 <div id="log"></div>
 <form id="f"><input id="q" placeholder="Type a message (100% offline)..." autocomplete="off" disabled><button id="go" disabled>Send</button></form>
 <script>${runtimeJs}</script>
@@ -363,8 +364,9 @@ async function main() {
 (async () => {
   const ENCRYPTED = ${encrypted ? 'true' : 'false'};
   const MODEL_B64 = "${b64}";
-  const st = document.getElementById('st'), log = document.getElementById('log'), q = document.getElementById('q'), go = document.getElementById('go');
-  const add = (cls, txt) => { const d = document.createElement('div'); d.className = 'msg ' + cls; d.textContent = txt; log.appendChild(d); log.scrollTop = log.scrollHeight; return d; };
+  const st = document.getElementById('st'), log = document.getElementById('log'), q = document.getElementById('q'), go = document.getElementById('go'), wsel = document.getElementById('wsel');
+  if (wsel) wsel.addEventListener('change', () => { document.querySelectorAll('.msg').forEach(el => { el.style.maxWidth = wsel.value; }); });
+  const add = (cls, txt) => { const d = document.createElement('div'); d.className = 'msg ' + cls; if (wsel) d.style.maxWidth = wsel.value; d.textContent = txt; log.appendChild(d); log.scrollTop = log.scrollHeight; return d; };
   const bin = atob(MODEL_B64); const u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
   const eng = NanoJSLLM.createEngine({ attentionSink: 4 });
   let lr;
@@ -408,4 +410,4 @@ async function main() {
 
 main().catch((err) => { console.error(err && err.message ? err.message : err); process.exit(1); });
 
-/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiIwOGZjYjlkODU3ZTkyMGJjNDNiMDE4ZGZjYWYxMWRlZiIsImNvbnRlbnRfc2hhMjU2IjoiNzE5MjM1ZmE1YWI1MTUzZmJlNmFmYzEzZWM1YzNmNzNmNWZkZTk5MGUwNTg4Mzc2YTU1NWU0Yzc5OGUzYjA5MSIsImZpbGUiOiJiaW4vbmFub2pzbGxtLm1qcyIsImZvcm1hdCI6Im5hbm9qc2xsbS1wcm92ZW5hbmNlLXYxIiwicHVibGljX2tleSI6ImYzNmFlOTM0ZDhlMGM2YjU4NWQ5YWU4ZTMyMmM3NmQ2YjIyMTYzMWY0NGRiYTMyNzI3MmQzMDgxNzQxZmZkZTYiLCJzaWduYXR1cmUiOiJjNzYxOWE1MWVjMzdkYjY5ZGI2NjQwOGI4NzcwNDRkY2U1NDU3NDM5YjEwMmI1ODdkZWIwNTBlZGIyMzE1ZGEzYmJkNDcwYTEzMmU5MTE3OTg5MWJiYzNhZjBmMzliZjQxZjFiNmJiZmJjODQ0YmZhZmZkZDZiNjUwYzEyYTUwYiJ9 */
+/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiI4OWE2ZDc5YTI0Y2FhNjQ5OGI3NmU3MDMzMjExMmIzYyIsImNvbnRlbnRfc2hhMjU2IjoiOWY0ZmZhMTNkNzM4MmU1M2VlYjllODg5YjUwN2JjMDkzYWQ3ZTMzZjJmOWFjYWE5NGRlM2VjZmM4ODQ5MTQwMSIsImZpbGUiOiJiaW4vbmFub2pzbGxtLm1qcyIsImZvcm1hdCI6Im5hbm9qc2xsbS1wcm92ZW5hbmNlLXYxIiwicHVibGljX2tleSI6ImEyMDZlNmNmMDE5MjM4NWM3MWIyMjE3OTM2YjdhNDUxOGU3Zjk2MWUyNGEyYzM4N2M1YmUzMzgzOWI0OTU5OWEiLCJzaWduYXR1cmUiOiI3MjJiNzE1OTI1YTY5OTA2OTljMTJlNGM2NTZiMjYzNmEzOWU5YTUzMWY4NGNjMWQxMWFjOTY2ZDM3NDQ4MTllZGJkNzNlYTc3NmFlY2U2ZjlkM2U0YzY2ZmY3NDhjMzliYTk0M2M2YzIwODVmOGEwNzQ5ZWEzMzUxMWU4NTAwNCJ9 */
