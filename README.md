@@ -1,4 +1,4 @@
-<p align="center"><img src="assets/logo.png" alt="NanoJSLLM" width="220"></p>
+<p align="center"><img src="assets/logo.png" alt="NanoJSLLM" width="440"></p>
 
 # NanoJSLLM
 
