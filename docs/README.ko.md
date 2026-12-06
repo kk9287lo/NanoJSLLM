@@ -127,8 +127,8 @@ npm run verify:watermark
 27개 소스/HTML 파일(47계층)과 3개 번들 모델(9계층) 모두 수동적 ASCII 기반 Ed25519 서명 다중 계층 워터마크(`PROVENANCE.json`)를 포함합니다.
 
 - 작성자: `kk9287lo` (a.k.a. `Phoenix_APT`)
-- Build ID: `fad827c79b1069c8283afb671bda45ee`
-- Ed25519 Public Key: `dd803164b4efba4fa8c77b5471fa945ea1b4d1f7e34d7b9c9aa31bb2dbf09bfe`
+- Build ID: `4a2c350a3fb19f0fa6a7e2fd3a900049`
+- Ed25519 Public Key: `d4f8e4b962889d22dcdbb6db6f6f64f0ce6917a516af482880a22356a97b68a8`
 
 ## 작성자
 

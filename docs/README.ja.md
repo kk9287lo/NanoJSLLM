@@ -119,8 +119,8 @@ npm run verify:watermark  # Ed25519 署名検証
 ソース／HTML 27 ファイル（47 層）と同梱モデル 3 ファイル（9 層）に、ASCII 形式の Ed25519 署名透かし（`PROVENANCE.json`）が入っています。
 
 - 作者: `kk9287lo`（別名: `Phoenix_APT`）
-- Build ID: `fad827c79b1069c8283afb671bda45ee`
-- Ed25519 公開鍵: `dd803164b4efba4fa8c77b5471fa945ea1b4d1f7e34d7b9c9aa31bb2dbf09bfe`
+- Build ID: `4a2c350a3fb19f0fa6a7e2fd3a900049`
+- Ed25519 公開鍵: `d4f8e4b962889d22dcdbb6db6f6f64f0ce6917a516af482880a22356a97b68a8`
 
 ## 開発を支援する
 

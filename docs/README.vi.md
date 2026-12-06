@@ -127,8 +127,8 @@ npm run verify:watermark
 Toàn bộ 27 tệp mã nguồn/HTML (47 lớp) và 3 mô hình đi kèm (9 lớp) đều có thủy vân ghi công đa lớp dạng ASCII thụ động, ký bằng Ed25519 (`PROVENANCE.json`).
 
 - Tác giả: `kk9287lo` (a.k.a. `Phoenix_APT`)
-- Build ID: `fad827c79b1069c8283afb671bda45ee`
-- Ed25519 Public Key: `dd803164b4efba4fa8c77b5471fa945ea1b4d1f7e34d7b9c9aa31bb2dbf09bfe`
+- Build ID: `4a2c350a3fb19f0fa6a7e2fd3a900049`
+- Ed25519 Public Key: `d4f8e4b962889d22dcdbb6db6f6f64f0ce6917a516af482880a22356a97b68a8`
 
 ## Tác giả
 

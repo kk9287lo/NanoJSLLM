@@ -127,8 +127,8 @@ npm run verify:watermark
 全部 27 個原始碼/HTML 檔案（47 層）與 3 個隨附模型（9 層）皆嵌入被動式、純 ASCII、採用 Ed25519 簽章的多層歸屬浮水印（`PROVENANCE.json`）。
 
 - 作者：`kk9287lo` (a.k.a. `Phoenix_APT`)
-- Build ID: `fad827c79b1069c8283afb671bda45ee`
-- Ed25519 Public Key: `dd803164b4efba4fa8c77b5471fa945ea1b4d1f7e34d7b9c9aa31bb2dbf09bfe`
+- Build ID: `4a2c350a3fb19f0fa6a7e2fd3a900049`
+- Ed25519 Public Key: `d4f8e4b962889d22dcdbb6db6f6f64f0ce6917a516af482880a22356a97b68a8`
 
 ## 作者
 
