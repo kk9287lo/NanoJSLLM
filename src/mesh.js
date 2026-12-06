@@ -2005,11 +2005,228 @@
     };
   };
 
+  /* ---- モデルサイズ適応型 多重起動・負荷分散・ゼロコピー重み共有・トークン単位ロジット平均化プール ---- */
+  const recommendReplicaTopology = (modelBytes, opt) => {
+    opt = opt || {};
+    const prof = edgeProfile();
+    const budget = typeof opt.budgetBytes === 'number' ? opt.budgetBytes : prof.budgetBytes;
+    const cores = Math.max(1, prof.cores || 2);
+    const maxCap = Math.max(1, opt.maxReplicas || 8);
+    const mb = Math.max(1, modelBytes || 0);
+    const largeLimit = Math.min(2.5 * 1024 * 1024 * 1024, budget * 0.4);
+    if (mb > largeLimit) {
+      return {
+        replicas: 1, shareWeights: true, mode: 'single-shared',
+        reason: 'large-model-bandwidth-bound',
+        estimatedTotalMB: Math.round(mb / (1024 * 1024)),
+        budgetMB: Math.round(budget / (1024 * 1024))
+      };
+    }
+    const perRepBytes = opt.shareWeights === false ? mb : Math.max(32 * 1024 * 1024, Math.floor(mb * 0.12));
+    const memFit = Math.max(1, Math.floor((budget * 0.65 - (opt.shareWeights === false ? 0 : mb)) / perRepBytes));
+    const coreCap = mb <= 512 * 1024 * 1024 ? Math.max(2, Math.min(maxCap, cores >> 1 || 2)) : Math.min(4, Math.max(1, cores >> 1));
+    const replicas = Math.max(1, Math.min(maxCap, memFit, coreCap));
+    return {
+      replicas: replicas, shareWeights: opt.shareWeights !== false,
+      mode: replicas > 1 ? 'balanced-pool' : 'single-shared',
+      reason: mb <= 512 * 1024 * 1024 ? 'small-model-parallel-sweetspot' : 'medium-model-adaptive',
+      estimatedTotalMB: Math.round((opt.shareWeights === false ? mb * replicas : mb + perRepBytes * replicas) / (1024 * 1024)),
+      budgetMB: Math.round(budget / (1024 * 1024))
+    };
+  };
+
+  const createAdaptiveReplicaPool = (opt) => {
+    opt = opt || {};
+    const replicas = [];
+    let avgLogits = null;
+    let tabChannel = null;
+    const peerTabs = new Map();
+    const tabId = 'tab-' + Date.now().toString(36) + '-' + ((Math.random() * 0xffff) | 0).toString(16);
+    if (opt.enableCrossTab && typeof BroadcastChannel === 'function') {
+      try {
+        tabChannel = new BroadcastChannel(opt.channelName || 'nanojsllm-replica-pool');
+        tabChannel.onmessage = (ev) => {
+          const d = ev && ev.data;
+          if (!d || d.tabId === tabId) return;
+          if (d.type === 'bye') peerTabs.delete(d.tabId);
+          else if (d.type === 'heartbeat') peerTabs.set(d.tabId, { bytes: d.bytes || 0, replicas: d.replicas || 1, ts: Date.now() });
+        };
+      } catch (e) { tabChannel = null; }
+    }
+    const broadcastState = (bytes) => {
+      if (!tabChannel) return;
+      try { tabChannel.postMessage({ type: 'heartbeat', tabId: tabId, bytes: bytes, replicas: replicas.length }); } catch (e) {}
+    };
+    const _now = () => (typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now();
+
+    const addReplica = (M, rOpt) => {
+      if (!M || !M.ok) return null;
+      rOpt = rOpt || {};
+      const entry = {
+        id: rOpt.id || ('r' + replicas.length),
+        M: M,
+        weight: typeof rOpt.weight === 'number' && rOpt.weight > 0 ? rOpt.weight : 1,
+        kvQuant: rOpt.kvQuant || opt.kvQuant || 'f32',
+        inflight: 0,
+        completed: 0,
+        ewmaMs: 0,
+        lastTokPerSec: 0,
+        _lock: Promise.resolve()
+      };
+      replicas.push(entry);
+      return entry;
+    };
+
+    /* 1つのロード済みモデル M をゼロコピー共有し、モデルサイズに応じた最適レプリカ数へ自動スケール */
+    const scaleForModel = (M, modelBytes, sOpt) => {
+      if (!M || !M.ok) return { ok: false, error: 'invalid-model' };
+      sOpt = sOpt || {};
+      const topo = recommendReplicaTopology(modelBytes, Object.assign({ shareWeights: true }, opt, sOpt));
+      const targetN = typeof sOpt.replicas === 'number' && sOpt.replicas >= 1 ? Math.min(16, sOpt.replicas | 0) : topo.replicas;
+      replicas.length = 0;
+      for (let i = 0; i < targetN; i++) addReplica(M, { id: 'r' + i, weight: 1, kvQuant: sOpt.kvQuant || opt.kvQuant });
+      broadcastState(modelBytes || 0);
+      return { ok: true, topology: topo, activeReplicas: replicas.length };
+    };
+
+    const pickReplica = () => {
+      if (!replicas.length) return null;
+      let best = replicas[0], bestScore = best.inflight * 10000 + best.ewmaMs;
+      for (let i = 1; i < replicas.length; i++) {
+        const r = replicas[i], sc = r.inflight * 10000 + r.ewmaMs;
+        if (sc < bestScore) { best = r; bestScore = sc; }
+      }
+      return best;
+    };
+
+    /* EWMA 最小負荷ルーティングによる単一リクエスト実行 */
+    const complete = async (req) => {
+      const r = pickReplica();
+      if (!r) throw new Error('NanoJSLLM: replica pool is empty');
+      req = req || {};
+      r.inflight++;
+      const runJob = async () => {
+        const t0 = _now();
+        try {
+          const M = r.M;
+          const msgs = Array.isArray(req.messages) ? req.messages : [{ role: 'user', content: String(req.prompt || '') }];
+          const ids = formatChat(M, msgs, req.formatPrompt);
+          const S = session(M, { kvQuant: r.kvQuant });
+          const maxTok = Math.max(1, req.max_tokens || req.max || 64);
+          const temp = req.temperature !== undefined ? req.temperature : 0.7;
+          const topk = req.top_k !== undefined ? req.top_k : 40;
+          const rng = rng32(req.seed !== undefined ? req.seed : (1 + r.completed));
+          const eos = (M.tok && M.tok.sp && M.tok.sp.EOS !== undefined) ? M.tok.sp.EOS : 2;
+          for (let i = 0; i < ids.length; i++) step(S, ids[i], i === ids.length - 1);
+          const outIds = [];
+          for (let k = 0; k < maxTok; k++) {
+            const tid = pick(S.logits, temp, topk, rng);
+            if (tid === eos) break;
+            outIds.push(tid);
+            if (k + 1 < maxTok && S.pos < M.ctx) step(S, tid, true);
+          }
+          const ms = _now() - t0;
+          r.completed++;
+          r.ewmaMs = r.ewmaMs > 0 ? (r.ewmaMs * 0.7 + ms * 0.3) : ms;
+          r.lastTokPerSec = ms > 0 ? +(outIds.length * 1000 / ms).toFixed(2) : 0;
+          return { replicaId: r.id, text: M.tok.decode(outIds), tokens: outIds.length, ms: +ms.toFixed(2), tokPerSec: r.lastTokPerSec };
+        } finally {
+          r.inflight--;
+        }
+      };
+      const next = r._lock.then(runJob, runJob);
+      r._lock = next.then(() => {}, () => {});
+      return next;
+    };
+
+    /* 複数リクエストを全レプリカへ自動分散並列投入 */
+    const completeBatch = (reqs) => Promise.all((reqs || []).map((q) => complete(q)));
+
+    /* トークン単位 重み付きロジット平均化アンサンブル (ゼロアロケ: avgLogits 再利用) */
+    const completeEnsemble = async (req) => {
+      if (!replicas.length) throw new Error('NanoJSLLM: replica pool is empty');
+      req = req || {};
+      const M0 = replicas[0].M, V = M0.V;
+      const active = [];
+      let wSum = 0;
+      for (let i = 0; i < replicas.length; i++) {
+        if (replicas[i].M.V === V) { active.push(replicas[i]); wSum += replicas[i].weight; }
+      }
+      if (!active.length) throw new Error('NanoJSLLM: no vocab-compatible replicas');
+      if (!avgLogits || avgLogits.length < V) avgLogits = new Float64Array(V);
+      const msgs = Array.isArray(req.messages) ? req.messages : [{ role: 'user', content: String(req.prompt || '') }];
+      const ids = formatChat(M0, msgs, req.formatPrompt);
+      const maxTok = Math.max(1, req.max_tokens || req.max || 64);
+      const temp = req.temperature !== undefined ? req.temperature : 0;
+      const topk = req.top_k !== undefined ? req.top_k : 40;
+      const rng = rng32(req.seed !== undefined ? req.seed : 1);
+      const eos = (M0.tok && M0.tok.sp && M0.tok.sp.EOS !== undefined) ? M0.tok.sp.EOS : 2;
+      const invW = 1 / wSum;
+      const t0 = _now();
+      const sessions = active.map((r) => session(r.M, { kvQuant: r.kvQuant }));
+      for (let rIdx = 0; rIdx < active.length; rIdx++) {
+        const S = sessions[rIdx];
+        for (let i = 0; i < ids.length; i++) step(S, ids[i], i === ids.length - 1);
+      }
+      const outIds = [];
+      for (let k = 0; k < maxTok; k++) {
+        avgLogits.fill(0);
+        for (let rIdx = 0; rIdx < active.length; rIdx++) {
+          const lg = sessions[rIdx].logits, w = active[rIdx].weight * invW;
+          for (let v = 0; v < V; v++) avgLogits[v] += lg[v] * w;
+        }
+        const tid = pick(avgLogits, temp, topk, rng);
+        if (tid === eos) break;
+        outIds.push(tid);
+        if (k + 1 < maxTok) {
+          for (let rIdx = 0; rIdx < active.length; rIdx++) {
+            if (sessions[rIdx].pos < active[rIdx].M.ctx) step(sessions[rIdx], tid, true);
+          }
+        }
+      }
+      const ms = _now() - t0;
+      return {
+        mode: 'logit-ensemble',
+        replicasUsed: active.length,
+        text: M0.tok.decode(outIds),
+        tokens: outIds.length,
+        ms: +ms.toFixed(2),
+        tokPerSec: ms > 0 ? +(outIds.length * 1000 / ms).toFixed(2) : 0
+      };
+    };
+
+    const status = () => ({
+      tabId: tabId,
+      peerTabs: peerTabs.size,
+      count: replicas.length,
+      replicas: replicas.map((r) => ({ id: r.id, weight: r.weight, inflight: r.inflight, completed: r.completed, ewmaMs: +r.ewmaMs.toFixed(2), lastTokPerSec: r.lastTokPerSec }))
+    });
+
+    const destroy = () => {
+      if (tabChannel) {
+        try { tabChannel.postMessage({ type: 'bye', tabId: tabId }); tabChannel.close(); } catch (e) {}
+        tabChannel = null;
+      }
+      replicas.length = 0;
+    };
+
+    return {
+      recommend: recommendReplicaTopology,
+      addReplica: addReplica,
+      scaleForModel: scaleForModel,
+      complete: complete,
+      completeBatch: completeBatch,
+      completeEnsemble: completeEnsemble,
+      status: status,
+      destroy: destroy
+    };
+  };
+
   const CN = { LIM: LIM, TY: TY, PP_TY: PP_TY, PP_NUM: PP_NUM, sniff: sniff, parse: parse, parseStream: parseStream, parseSharded: parseSharded, parseLlama2C: parseLlama2C, parseLlama2CTokenizer: parseLlama2CTokenizer, createOPFSStore: createOPFSStore, toF32: toF32, describe: describe, h2f: h2f, bf2f: bf2f, f2h: f2h, f2bf: f2bf, f16tab: f16tab, crc32: crc32,
     SPECIALS: SPECIALS, pretok: pretok, mkTok: mkTok, utf8Soft: utf8Soft, metaOf: metaOf, tokOf: tokOf, load: load, loadStream: loadStream, loadVision: loadVision, encodeImage: encodeImage, encodeBert: encodeBert, parseWav: parseWav, computeMelSpectrogram: computeMelSpectrogram, prepareAttachment: prepareAttachment, session: session, zeroizeSession: zeroizeSession, step: step, stepEmbed: stepEmbed, gen: gen, pick: pick, rng32: rng32, runner: runner, info: info, mv: mv,
-    isJsonPrefix: isJsonPrefix, validateJsonSchema: validateJsonSchema, parseToolCalls: parseToolCalls, logitLens: logitLens, extractSteeringVector: extractSteeringVector, encryptModel: encryptModel, decryptModel: decryptModel, createWorkerPool: createWorkerPool,
+    isJsonPrefix: isJsonPrefix, validateJsonSchema: validateJsonSchema, parseToolCalls: parseToolCalls, logitLens: logitLens, extractSteeringVector: extractSteeringVector, encryptModel: encryptModel, decryptModel: decryptModel, createWorkerPool: createWorkerPool, simdInfo: simdInfo,
     probeSync: probeSync, probe: probe, detectViewport: detectViewport, limits: limits, edgeProfile: edgeProfile, fetchModel: fetchModel, createGpuBackend: createGpuBackend, createEngine: createEngine, formatChat: formatChat, openEditor: openEditor, Value: Value, createMicroGPT: createMicroGPT,
-    createMultiLoader: createMultiLoader, createVirtualRuntime: createVirtualRuntime, createExternalProvider: createExternalProvider, createMesh: createMesh, createPrivacyFirewall: createPrivacyFirewall,
+    createMultiLoader: createMultiLoader, recommendReplicaTopology: recommendReplicaTopology, createAdaptiveReplicaPool: createAdaptiveReplicaPool, createVirtualRuntime: createVirtualRuntime, createExternalProvider: createExternalProvider, createMesh: createMesh, createPrivacyFirewall: createPrivacyFirewall,
     createSpeculativeEngine: createSpeculativeEngine, createOfflineRAG: createOfflineRAG, createInjectionBarrier: createInjectionBarrier, createSemanticCache: createSemanticCache,
     encodeWav: encodeWav, detectVoiceActivity: detectVoiceActivity, createLiveMedia: createLiveMedia, verifyCouncilConsensus: verifyCouncilConsensus, createModelCouncil: createModelCouncil,
     env: env, cos_sim: cos_sim, softmax: softmax, resolveHFUrl: resolveHFUrl, TextStreamer: TextStreamer, AutoTokenizer: AutoTokenizer, AutoModelForCausalLM: AutoModelForCausalLM, pipeline: pipeline };
@@ -2018,4 +2235,4 @@
   if (typeof module !== 'undefined' && module.exports) module.exports = CN;
 })(typeof self !== 'undefined' ? self : typeof window !== 'undefined' ? window : typeof globalThis !== 'undefined' ? globalThis : this);
 
-/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiIzYmVlOGUzMWFlNmVlODU3ZmM1OTFjOTliMDY5NjI2NSIsImNvbnRlbnRfc2hhMjU2IjoiMDZhOWJjMWVjNzA4NDIzYTc5ODcyZDZhMTMzNTMwMzIzZjgyZjYxMGEwMzg0NTNjNDdkZTIzNjY0MWJmZWIwOCIsImZpbGUiOiJzcmMvbWVzaC5qcyIsImZvcm1hdCI6Im5hbm9qc2xsbS1wcm92ZW5hbmNlLXYxIiwicHVibGljX2tleSI6ImNhMGYwYzQ5OWMyNmM4YjlhNmU1MjUwZjA5OTU4NTUwY2Q5NWQ2MzVhNTU3OGQ4YjViMWVjNTY4ZWZhNWMxMDUiLCJzaWduYXR1cmUiOiIyMjVmZDJkZDI5MTUwMjQ2NTEwZWU0ZGI3YjVkOTA1ZTFmNTY3YzhkZTBjMjk5MGM4OTIyNWFhMTY3MDU3ZmUxMjZjMGJhYTczMTAwOWM2MzI3NDFiNGRlNDYzMWNkNGFmM2Y0ZGFhZGU2YTFiZmU3ZTNiZGNhOGFlMTJlZmIwOCJ9 */
+/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiIwOGZjYjlkODU3ZTkyMGJjNDNiMDE4ZGZjYWYxMWRlZiIsImNvbnRlbnRfc2hhMjU2IjoiYmVmYTA5ODI3ZDgzOWE5OWUxZTVhOTc4NDJmMjc4Yjc5MmMyYmI0M2RjNjhiZWE0YzUwNjc0NjA1NmQyMmQ4NiIsImZpbGUiOiJzcmMvbWVzaC5qcyIsImZvcm1hdCI6Im5hbm9qc2xsbS1wcm92ZW5hbmNlLXYxIiwicHVibGljX2tleSI6ImYzNmFlOTM0ZDhlMGM2YjU4NWQ5YWU4ZTMyMmM3NmQ2YjIyMTYzMWY0NGRiYTMyNzI3MmQzMDgxNzQxZmZkZTYiLCJzaWduYXR1cmUiOiIxODJjOTE4Njc1ZTVkNDNhNDg3M2E4NGQ4YjU1ZWMxOTI5OTZkZGIzMGRjMDNiYjg2NWNmMDc2YjIxNTQ0ZmUyYWM1N2U4NDhiZTE1YjcwMjY0M2QwM2FjZmM4ZWNmOWUxM2FmZTk4MmJlN2Y4ZmU1MGU0YmE0OWQ4ZTkxZjQwOSJ9 */

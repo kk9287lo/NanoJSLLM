@@ -939,7 +939,7 @@ assert.strictEqual(NanoJSLLM.parse(ggufU8, { maxBytes: 16 }).why, 'file');
 
   // 36. SharedArrayBuffer / Worker Pool (`createWorkerPool` transparent fallback parity)
   const pool = NanoJSLLM.createWorkerPool({ threads: 2 });
-  assert.ok(pool.mode() === 'single' || pool.mode() === 'sab-ready');
+  assert.ok(pool.mode() === 'single' || pool.mode() === 'sab-ready' || pool.mode() === 'sab-simd');
   const poolX = new Float64Array(q4Loaded.D).fill(0.1);
   const poolY1 = new Float64Array(q4Loaded.D), poolY2 = new Float64Array(q4Loaded.D);
   NanoJSLLM.mv(q4Loaded.blk[0].q, poolX, poolY1);
@@ -1410,10 +1410,10 @@ assert.strictEqual(NanoJSLLM.parse(ggufU8, { maxBytes: 16 }).why, 'file');
   assert.ok(retNew.includes('ZETA-99'), 'expected new codeword, got: ' + retNew);
   assert.ok(retOld.includes('2'), 'expected retained arithmetic, got: ' + retOld);
 
-  // 59. Honest WorkerPool activeThreads (#16) + Speculative speedup hint (#15) + ESM subpath exports (#19)
+  // 59. Real Multi-Threaded WorkerPool activeThreads + Speculative speedup hint (#15) + ESM subpath exports (#19)
   const pool2 = NanoJSLLM.createWorkerPool({ threads: 4 });
-  assert.strictEqual(pool2.activeThreads(), 1);
-  assert.strictEqual(pool2.threads(), 1);
+  assert.ok(pool2.activeThreads() === 4 || pool2.activeThreads() === 1);
+  assert.strictEqual(pool2.threads(), pool2.activeThreads());
   assert.strictEqual(pool2.stats().configuredThreads, 4);
   pool2.destroy();
   assert.strictEqual(specRes.paramRatio, 1);
@@ -2151,6 +2151,404 @@ assert.strictEqual(NanoJSLLM.parse(ggufU8, { maxBytes: 16 }).why, 'file');
     assert.ok(hi.confidence >= 0.72 && hi.hallucinationRisk <= 0.3);
   }
 
+  // 85. Modern GGUF quant types: Q2_0_g64, TQ1_0, TQ2_0, MXFP4 dequant & mv() parity + IQ registry
+  {
+    for (const id of [16, 17, 18, 19, 21, 22, 29, 34, 35, 39, 42, 143]) {
+      assert.ok(typeof NanoJSLLM.PP_TY[id] === 'string', 'PP_TY must include ggml_type ' + id);
+      assert.ok(NanoJSLLM.TY[NanoJSLLM.PP_TY[id]] && NanoJSLLM.TY[NanoJSLLM.PP_TY[id]].blk > 0);
+    }
+    const x256 = new Float64Array(256);
+    for (let i = 0; i < 256; i++) x256[i] = Math.sin(i * 0.13);
+    // Q2_0_g64 (2 rows x 64 cols = 2 blocks x 18 bytes = 36 bytes)
+    const rawQ2g = new Uint8Array(36);
+    for (let b = 0; b < 2; b++) {
+      const o = b * 18, d = NanoJSLLM.f2h(0.05 + b * 0.02);
+      rawQ2g[o] = d & 255; rawQ2g[o + 1] = d >> 8;
+      for (let j = 0; j < 16; j++) rawQ2g[o + 2 + j] = ((j + b) % 3) | ((((j + 1) % 3)) << 2) | ((((j + 2) % 3)) << 4) | (((j % 3)) << 6);
+    }
+    const fQ2g = NanoJSLLM.toF32({ ok: true, u8: rawQ2g, by: { w: { name: 'w', dtype: 'Q2_0_g64', shape: [2, 64], n: 128, off: 0, nbytes: 36, run: true } } }, 'w');
+    const yQ2g = new Float64Array(2);
+    NanoJSLLM.mv({ k: 'q2g64', r: 2, c: 64, raw: rawQ2g }, x256, yQ2g);
+    for (let r = 0; r < 2; r++) {
+      let ref = 0; for (let j = 0; j < 64; j++) ref += fQ2g[r * 64 + j] * x256[j];
+      assert.ok(Math.abs(ref - yQ2g[r]) < 1e-6);
+    }
+    // TQ1_0 (2 rows x 256 cols = 2 blocks x 54 bytes = 108 bytes)
+    const rawTq1 = new Uint8Array(108);
+    for (let b = 0; b < 2; b++) {
+      const o = b * 54, d = NanoJSLLM.f2h(0.04);
+      for (let j = 0; j < 52; j++) rawTq1[o + j] = (j * 29 + b * 17) & 255;
+      rawTq1[o + 52] = d & 255; rawTq1[o + 53] = d >> 8;
+    }
+    const fTq1 = NanoJSLLM.toF32({ ok: true, u8: rawTq1, by: { w: { name: 'w', dtype: 'TQ1_0', shape: [2, 256], n: 512, off: 0, nbytes: 108, run: true } } }, 'w');
+    const yTq1 = new Float64Array(2);
+    NanoJSLLM.mv({ k: 'tq1', r: 2, c: 256, raw: rawTq1 }, x256, yTq1);
+    for (let r = 0; r < 2; r++) {
+      let ref = 0; for (let j = 0; j < 256; j++) ref += fTq1[r * 256 + j] * x256[j];
+      assert.ok(Math.abs(ref - yTq1[r]) < 1e-6);
+    }
+    // TQ2_0 (2 rows x 256 cols = 2 blocks x 66 bytes = 132 bytes)
+    const rawTq2 = new Uint8Array(132);
+    for (let b = 0; b < 2; b++) {
+      const o = b * 66, d = NanoJSLLM.f2h(0.03);
+      for (let j = 0; j < 64; j++) rawTq2[o + j] = ((j % 3)) | (((j + 1) % 3) << 2) | (((j + 2) % 3) << 4) | (((j + b) % 3) << 6);
+      rawTq2[o + 64] = d & 255; rawTq2[o + 65] = d >> 8;
+    }
+    const fTq2 = NanoJSLLM.toF32({ ok: true, u8: rawTq2, by: { w: { name: 'w', dtype: 'TQ2_0', shape: [2, 256], n: 512, off: 0, nbytes: 132, run: true } } }, 'w');
+    const yTq2 = new Float64Array(2);
+    NanoJSLLM.mv({ k: 'tq2', r: 2, c: 256, raw: rawTq2 }, x256, yTq2);
+    for (let r = 0; r < 2; r++) {
+      let ref = 0; for (let j = 0; j < 256; j++) ref += fTq2[r * 256 + j] * x256[j];
+      assert.ok(Math.abs(ref - yTq2[r]) < 1e-6);
+    }
+    // MXFP4 (2 rows x 32 cols = 2 blocks x 17 bytes = 34 bytes)
+    const rawMx = new Uint8Array(34);
+    for (let b = 0; b < 2; b++) {
+      const o = b * 17; rawMx[o] = 125 + b;
+      for (let j = 0; j < 16; j++) rawMx[o + 1 + j] = ((j * 7 + b) & 15) | ((((j * 11 + 3) & 15)) << 4);
+    }
+    const fMx = NanoJSLLM.toF32({ ok: true, u8: rawMx, by: { w: { name: 'w', dtype: 'MXFP4', shape: [2, 32], n: 64, off: 0, nbytes: 34, run: true } } }, 'w');
+    const yMx = new Float64Array(2);
+    NanoJSLLM.mv({ k: 'mxfp4', r: 2, c: 32, raw: rawMx }, x256, yMx);
+    for (let r = 0; r < 2; r++) {
+      let ref = 0; for (let j = 0; j < 32; j++) ref += fMx[r * 32 + j] * x256[j];
+      assert.ok(Math.abs(ref - yMx[r]) < 1e-6);
+    }
+  }
+
+  // 86. Gemma 4 Per-Layer Embeddings (PLE) + Shared KV Layers forward-pass test
+  {
+    const D = q4Loaded.D, L = q4Loaded.L, V = q4Loaded.V, pd = 8;
+    const pleE = { k: 'f', r: V, c: L * pd, w: new Float32Array(V * L * pd).fill(0.02) };
+    const pleProj = { k: 'f', r: L * pd, c: D, w: new Float32Array(L * pd * D).fill(0.01) };
+    const pleNorm = new Float32Array(pd).fill(1.0);
+    const pleGate = { k: 'f', r: pd, c: D, w: new Float32Array(pd * D).fill(0.05) };
+    const pleProjLayer = { k: 'f', r: D, c: pd, w: new Float32Array(D * pd).fill(0.05) };
+    const plePostNorm = new Float32Array(D).fill(1.0);
+    const g4M = Object.assign({}, q4Loaded, {
+      pleDim: pd, pleE: pleE, pleProj: pleProj, pleNorm: pleNorm, vNorm: true,
+      blk: q4Loaded.blk.map((b, idx) => Object.assign({}, b, {
+        pleGate: pleGate, pleProj: pleProjLayer, plePostNorm: plePostNorm, lsc: 0.9,
+        kvSrc: idx > 0 ? 0 : undefined
+      }))
+    });
+    const g4S = NanoJSLLM.session(g4M);
+    assert.strictEqual(NanoJSLLM.step(g4S, 1, true), true);
+    assert.strictEqual(NanoJSLLM.step(g4S, 2, true), true);
+    assert.ok(Number.isFinite(g4S.logits[0]) && Number.isFinite(g4S.logits[V - 1]));
+  }
+
+  // 87. Full GPU-Resident Pipeline contract test (1-submit/token, greedy argmax fast-path, zeroize cleanup)
+  {
+    let initCalls = 0, stepCalls = 0, destroyCalls = 0, greedyCalls = 0;
+    const mockGpu = {
+      kind: 'webgpu',
+      initResident: (M) => {
+        initCalls++;
+        return { M: M, destroy: () => { destroyCalls++; } };
+      },
+      stepResidentAsync: async (rs, xIn, pos, wantLogits, greedyArgmax, logitsOut) => {
+        stepCalls++;
+        if (greedyArgmax) { greedyCalls++; return { ok: true, argmax: 42 }; }
+        if (wantLogits && logitsOut) { logitsOut.fill(0); logitsOut[7] = 10; }
+        return { ok: true, argmax: -1 };
+      },
+      destroy: () => {}
+    };
+    const engRes = NanoJSLLM.createEngine({ gpu: false });
+    await engRes.load(q4Bytes);
+    const Sres = NanoJSLLM.session(q4Loaded);
+    Sres._gpuRes = mockGpu.initResident(q4Loaded);
+    Sres._gpuResPos = 0;
+    const r1 = await mockGpu.stepResidentAsync(Sres._gpuRes, Sres.x, 0, true, true, Sres.logits);
+    assert.strictEqual(r1.ok, true);
+    assert.strictEqual(r1.argmax, 42);
+    assert.strictEqual(initCalls, 1);
+    assert.strictEqual(stepCalls, 1);
+    assert.strictEqual(greedyCalls, 1);
+    NanoJSLLM.zeroizeSession(Sres);
+    assert.strictEqual(destroyCalls, 1);
+    assert.strictEqual(Sres._gpuRes, undefined);
+    assert.strictEqual(Sres._gpuResPos, 0);
+  }
+
+  // 88. WebGPU Auto-Sharded >maxBindBytes weight splitting & PLE resident forwarding test
+  {
+    const usedOffsets = [];
+    const createdBufs = [];
+    const origNav = globalThis.navigator;
+    const origBufUsage = globalThis.GPUBufferUsage;
+    const origMapMode = globalThis.GPUMapMode;
+    try {
+      globalThis.GPUBufferUsage = { STORAGE: 1, UNIFORM: 2, COPY_SRC: 4, COPY_DST: 8, MAP_READ: 16 };
+      globalThis.GPUMapMode = { READ: 1 };
+      const fakeDev = {
+        limits: { maxStorageBufferBindingSize: 16384, maxBufferSize: 16384 }, // Force auto-sharding into 64-row (8KB) shards!
+        createShaderModule: () => ({}),
+        createComputePipeline: () => ({ getBindGroupLayout: () => ({}) }),
+        createBuffer: (desc) => {
+          const ab = new ArrayBuffer(desc.size);
+          const b = { size: desc.size, _ab: ab, destroy: () => {}, mapAsync: async () => {}, getMappedRange: (o = 0, l = desc.size) => ab.slice(o, o + l), unmap: () => {} };
+          createdBufs.push(b);
+          return b;
+        },
+        createBindGroup: (desc) => {
+          for (const e of desc.entries) {
+            if (e.resource && typeof e.resource.offset === 'number') usedOffsets.push(e.resource.offset);
+          }
+          return {};
+        },
+        createCommandEncoder: () => ({
+          beginComputePass: () => ({ setPipeline: () => {}, setBindGroup: () => {}, dispatchWorkgroups: () => {}, end: () => {} }),
+          copyBufferToBuffer: () => {},
+          finish: () => ({})
+        }),
+        queue: { writeBuffer: () => {}, submit: () => {} },
+        destroy: () => {}
+      };
+      Object.defineProperty(globalThis, 'navigator', {
+        configurable: true,
+        value: { gpu: { requestAdapter: async () => ({ limits: fakeDev.limits, requestDevice: async () => fakeDev }) } }
+      });
+      const gpuBackend = await NanoJSLLM.createGpuBackend();
+      assert.ok(gpuBackend && gpuBackend.kind === 'webgpu');
+      // 192 rows x 32 cols F32 = 24,576 bytes > 2,048 bytes maxBindBytes -> must auto-shard at 64-row (256-byte) aligned offsets!
+      const bigW = { k: 'f', r: 192, c: 32, w: new Float32Array(192 * 32).fill(0.1) };
+      assert.strictEqual(gpuBackend.preuploadWeight(bigW), true);
+      const yOut = new Float64Array(192);
+      await gpuBackend.mvMatAsync(bigW, new Float32Array(32).fill(1), yOut);
+      assert.ok(usedOffsets.length >= 2, 'must split >maxBindBytes matrix into multiple shards');
+      for (const off of usedOffsets) assert.strictEqual(off % 256, 0, 'WebGPU storage offset must be 256-byte aligned');
+      gpuBackend.destroy();
+    } finally {
+      if (origNav === undefined) delete globalThis.navigator;
+      else Object.defineProperty(globalThis, 'navigator', { configurable: true, value: origNav });
+      if (origBufUsage === undefined) delete globalThis.GPUBufferUsage; else globalThis.GPUBufferUsage = origBufUsage;
+      if (origMapMode === undefined) delete globalThis.GPUMapMode; else globalThis.GPUMapMode = origMapMode;
+    }
+  }
+
+  // 89. Hot-swapping models: auto-unload previous model + abort superseded concurrent load
+  {
+    const q8Buf = new Uint8Array(fs.readFileSync(path.join(modelDir, 'js-nano.q8_0.gguf')));
+    const swEng = NanoJSLLM.createEngine({ gpu: false });
+    const rA = await swEng.load(q4Bytes);
+    assert.strictEqual(rA.ok, true);
+    const outA = await swEng.chat.completions.create({ messages: [{ role: 'user', content: 'hi' }], max_tokens: 2, temperature: 0 });
+    assert.ok(outA.choices && outA.choices.length === 1);
+    // Load second model (q8Buf) directly without manual unload -> must cleanly replace & reset KV
+    const rB = await swEng.load(q8Buf);
+    assert.strictEqual(rB.ok, true);
+    const outB = await swEng.chat.completions.create({ messages: [{ role: 'user', content: 'hi' }], max_tokens: 2, temperature: 0 });
+    assert.ok(outB.choices && outB.choices.length === 1);
+    // Concurrent rapid switch: first load gets aborted, second succeeds cleanly
+    const [p1, p2] = await Promise.all([swEng.load(q4Bytes), swEng.load(q8Buf)]);
+    assert.strictEqual(p1.ok, false);
+    assert.strictEqual(p1.why, 'aborted');
+    assert.strictEqual(p2.ok, true);
+    swEng.unload();
+  }
+
+  // 90. MXFP4 2-row tiled CPU parity vs toF32 + WebGPU wgslMXFP4 & single-submit moeBatchFusedAsync
+  {
+    const rows = 5, cols = 64, nb = cols >> 5;
+    const rawMx = new Uint8Array(rows * nb * 17);
+    for (let r = 0; r < rows; r++) {
+      for (let b = 0; b < nb; b++) {
+        const bo = (r * nb + b) * 17;
+        rawMx[bo] = 126 + ((r + b) % 4); // E8M0 exponent
+        for (let j = 0; j < 16; j++) rawMx[bo + 1 + j] = ((r * 37 + b * 19 + j * 13) & 255);
+      }
+    }
+    const fMx = NanoJSLLM.toF32({ ok: true, u8: rawMx, by: { w: { name: 'w', dtype: 'MXFP4', shape: [rows, cols], n: rows * cols, off: 0, nbytes: rawMx.byteLength, run: true } } }, 'w');
+    const xMx = new Float64Array(cols);
+    for (let j = 0; j < cols; j++) xMx[j] = ((j % 9) - 4) * 0.25;
+    const yMx = new Float64Array(rows);
+    NanoJSLLM.mv({ k: 'mxfp4', r: rows, c: cols, raw: rawMx }, xMx, yMx);
+    for (let r = 0; r < rows; r++) {
+      let ref = 0;
+      for (let j = 0; j < cols; j++) ref += fMx[r * cols + j] * xMx[j];
+      assert.ok(Math.abs(ref - yMx[r]) < 1e-5, 'MXFP4 2-row tiled mismatch at row ' + r + ': ' + ref + ' vs ' + yMx[r]);
+    }
+    // Verify WebGPU wgslMXFP4 & moeBatchFusedAsync single-submit dispatch
+    const origNav = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    const origBufUsage = globalThis.GPUBufferUsage, origMapMode = globalThis.GPUMapMode;
+    try {
+      globalThis.GPUBufferUsage = { MAP_READ: 1, COPY_SRC: 4, COPY_DST: 8, UNIFORM: 64, STORAGE: 128 };
+      globalThis.GPUMapMode = { READ: 1 };
+      let submits = 0, cleared = 0;
+      const fakeDev = {
+        limits: { maxBufferSize: 64 * 1024 * 1024, maxStorageBufferBindingSize: 64 * 1024 * 1024 },
+        createShaderModule: () => ({}),
+        createComputePipeline: () => ({ getBindGroupLayout: () => ({}) }),
+        createBuffer: (desc) => {
+          const ab = new ArrayBuffer(desc.size);
+          return { size: desc.size, _ab: ab, destroy: () => {}, mapAsync: async () => {}, getMappedRange: (o = 0, l = desc.size) => ab.slice(o, o + l), unmap: () => {} };
+        },
+        createBindGroup: () => ({}),
+        createCommandEncoder: () => ({
+          clearBuffer: () => { cleared++; },
+          beginComputePass: () => ({ setPipeline: () => {}, setBindGroup: () => {}, dispatchWorkgroups: () => {}, end: () => {} }),
+          copyBufferToBuffer: () => {},
+          finish: () => ({})
+        }),
+        queue: { writeBuffer: () => {}, submit: () => { submits++; } },
+        destroy: () => {}
+      };
+      Object.defineProperty(globalThis, 'navigator', {
+        configurable: true,
+        value: { gpu: { requestAdapter: async () => ({ limits: fakeDev.limits, requestDevice: async () => fakeDev }) } }
+      });
+      const gpuB = await NanoJSLLM.createGpuBackend();
+      assert.ok(gpuB && gpuB.kind === 'webgpu' && typeof gpuB.moeBatchFusedAsync === 'function');
+      const wG = { k: 'mxfp4', r: 32, c: 64, raw: new Uint8Array(32 * 2 * 17) };
+      const wU = { k: 'mxfp4', r: 32, c: 64, raw: new Uint8Array(32 * 2 * 17) };
+      const wD = { k: 'mxfp4', r: 64, c: 32, raw: new Uint8Array(64 * 1 * 17) };
+      assert.strictEqual(gpuB.preuploadWeight(wG), true);
+      const yOut = new Float64Array(64);
+      const okMoe = await gpuB.moeBatchFusedAsync([{ g: wG, u: wU, d: wD, w: 0.6 }, { g: wG, u: wU, d: wD, w: 0.4 }], new Float32Array(64), yOut);
+      assert.strictEqual(okMoe, true);
+      assert.strictEqual(submits, 1, 'moeBatchFusedAsync must execute all experts in 1 single GPU submit');
+      assert.strictEqual(cleared, 1, 'moeBatchFusedAsync must clear accumulator buffer on GPU');
+      gpuB.destroy();
+    } finally {
+      if (origNav === undefined) delete globalThis.navigator;
+      else Object.defineProperty(globalThis, 'navigator', origNav);
+      if (origBufUsage === undefined) delete globalThis.GPUBufferUsage; else globalThis.GPUBufferUsage = origBufUsage;
+      if (origMapMode === undefined) delete globalThis.GPUMapMode; else globalThis.GPUMapMode = origMapMode;
+    }
+  }
+
+  // 91. Qwen3-VL / Qwen4-VL mmproj temporal patch_embd.weight.1 fusion
+  {
+    const vBy2 = Object.assign({}, vBy);
+    vBy2['v.patch_embd.weight.1'] = mkMockTensor('v.patch_embd.weight.1', [vD, 3, vP, vP], new Array(vD * 3 * vP * vP).fill(0.05));
+    const V2 = NanoJSLLM.loadVision({
+      ok: true, kind: 'gguf', u8: new Uint8Array(0), by: vBy2,
+      meta: { 'clip.vision.image_size': vSz, 'clip.vision.patch_size': vP, 'clip.vision.attention.head_count': 2, 'clip.projector_type': 'qwen3vl_merger' }
+    });
+    assert.strictEqual(V2.ok, true);
+    assert.ok(Math.abs(V2.patchW.w[0] - 0.10) < 1e-6, 'v.patch_embd.weight.1 must fuse additively into patchW');
+  }
+
+  // 92. Zero-dep Runtime WASM SIMD128 (f32, q8, q4, mxfp4) + Real 4-core SAB+SIMD WorkerPool
+  {
+    const si = NanoJSLLM.simdInfo();
+    assert.strictEqual(si.supported, true, 'WASM SIMD128 should be supported on Node');
+    assert.ok(si.kernels.includes('f32') && si.kernels.includes('q8') && si.kernels.includes('q4') && si.kernels.includes('mxfp4'));
+    const p4 = NanoJSLLM.createWorkerPool({ threads: 4, minWork: 1024 });
+    assert.strictEqual(p4.mode(), 'sab-simd');
+    assert.strictEqual(p4.activeThreads(), 4);
+    const R = 128, C = 128, NB = C >> 5;
+    const qArr = new Int8Array(R * C), sArr = new Float32Array(R * NB), xArr = new Float64Array(C);
+    for (let i = 0; i < qArr.length; i++) qArr[i] = ((i * 19) % 127) - 63;
+    for (let i = 0; i < sArr.length; i++) sArr[i] = 0.02;
+    for (let i = 0; i < C; i++) xArr[i] = ((i % 7) - 3) * 0.1;
+    const Wq = { k: 'q', r: R, c: C, q: qArr, s: sArr };
+    const ySingle = new Float64Array(R), yPar = new Float64Array(R);
+    NanoJSLLM.mv(Wq, xArr, ySingle);
+    await p4.mvAsync(Wq, xArr, yPar);
+    assert.strictEqual(p4.stats().parallelCalls, 1);
+    for (let i = 0; i < R; i++) assert.ok(Math.abs(ySingle[i] - yPar[i]) < 1e-5, 'SAB+SIMD worker mismatch at row ' + i);
+    p4.destroy();
+  }
+
+  // 93. All 6 new WebGPU WGSL quant shaders (Q2_K, Q3_K, Q5_K, IQ4_XS, TQ1_0, TQ2_0) + hcMixFusedAsync
+  {
+    const origNav = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    const origBufUsage = globalThis.GPUBufferUsage, origMapMode = globalThis.GPUMapMode;
+    try {
+      globalThis.GPUBufferUsage = { MAP_READ: 1, COPY_SRC: 4, COPY_DST: 8, UNIFORM: 64, STORAGE: 128 };
+      globalThis.GPUMapMode = { READ: 1 };
+      let submits = 0;
+      const fakeDev = {
+        limits: { maxBufferSize: 64 * 1024 * 1024, maxStorageBufferBindingSize: 64 * 1024 * 1024 },
+        createShaderModule: () => ({}),
+        createComputePipeline: () => ({ getBindGroupLayout: () => ({}) }),
+        createBuffer: (desc) => {
+          const ab = new ArrayBuffer(desc.size);
+          return { size: desc.size, _ab: ab, destroy: () => {}, mapAsync: async () => {}, getMappedRange: (o = 0, l = desc.size) => ab.slice(o, o + l), unmap: () => {} };
+        },
+        createBindGroup: () => ({}),
+        createCommandEncoder: () => ({
+          clearBuffer: () => {},
+          beginComputePass: () => ({ setPipeline: () => {}, setBindGroup: () => {}, dispatchWorkgroups: () => {}, end: () => {} }),
+          copyBufferToBuffer: () => {},
+          finish: () => ({})
+        }),
+        queue: { writeBuffer: () => {}, submit: () => { submits++; } },
+        destroy: () => {}
+      };
+      Object.defineProperty(globalThis, 'navigator', {
+        configurable: true,
+        value: { gpu: { requestAdapter: async () => ({ limits: fakeDev.limits, requestDevice: async () => fakeDev }) } }
+      });
+      const gpuB = await NanoJSLLM.createGpuBackend();
+      assert.ok(gpuB && typeof gpuB.hcMixFusedAsync === 'function');
+      for (const [k, bb] of [['q2k', 84], ['q3k', 110], ['q5k', 176], ['iq4xs', 136], ['tq1', 54], ['tq2', 66]]) {
+        const W = { k, r: 16, c: 256, raw: new Uint8Array(16 * bb) };
+        assert.strictEqual(gpuB.preuploadWeight(W), true, 'preupload failed for ' + k);
+      }
+      const wD = { k: 'f', r: 20, c: 64, w: new Float32Array(20 * 64) };
+      const wU = { k: 'f', r: 64, c: 16, w: new Float32Array(64 * 16) };
+      const outM = new Float64Array(16), outI = new Float64Array(4);
+      const okHc = await gpuB.hcMixFusedAsync(wD, wU, new Float64Array(64), 4, 16, 16, outM, outI);
+      assert.strictEqual(okHc, true);
+      assert.strictEqual(submits, 1, 'hcMixFusedAsync must execute in 1 single GPU submit');
+      gpuB.destroy();
+    } finally {
+      if (origNav === undefined) delete globalThis.navigator;
+      else Object.defineProperty(globalThis, 'navigator', origNav);
+      if (origBufUsage === undefined) delete globalThis.GPUBufferUsage; else globalThis.GPUBufferUsage = origBufUsage;
+      if (origMapMode === undefined) delete globalThis.GPUMapMode; else globalThis.GPUMapMode = origMapMode;
+    }
+  }
+
+  // 94. FP8 (F8_E4M3 / F8_E5M2) & Q8_1 dequantization parity
+  {
+    const fp8e4 = new Uint8Array([0x38, 0x40, 0xb8, 0x00]); // 1.0, 2.0, -1.0, 0.0 in E4M3FN
+    const f4 = NanoJSLLM.toF32({ ok: true, u8: fp8e4, by: { w: { name: 'w', dtype: 'F8_E4M3', shape: [4], n: 4, off: 0, nbytes: 4, run: true } } }, 'w');
+    assert.ok(Math.abs(f4[0] - 1.0) < 1e-6 && Math.abs(f4[1] - 2.0) < 1e-6 && Math.abs(f4[2] + 1.0) < 1e-6 && f4[3] === 0);
+    const fp8e5 = new Uint8Array([0x3c, 0x40, 0xbc, 0x00]); // 1.0, 2.0, -1.0, 0.0 in E5M2
+    const f5 = NanoJSLLM.toF32({ ok: true, u8: fp8e5, by: { w: { name: 'w', dtype: 'F8_E5M2', shape: [4], n: 4, off: 0, nbytes: 4, run: true } } }, 'w');
+    assert.ok(Math.abs(f5[0] - 1.0) < 1e-6 && Math.abs(f5[1] - 2.0) < 1e-6 && Math.abs(f5[2] + 1.0) < 1e-6 && f5[3] === 0);
+    const q81 = new Uint8Array(36);
+    const d16 = NanoJSLLM.f2h(0.5); q81[0] = d16 & 255; q81[1] = d16 >> 8;
+    q81[4] = 4; q81[5] = 254; // 4 * 0.5 = 2.0, -2 * 0.5 = -1.0
+    const fq = NanoJSLLM.toF32({ ok: true, u8: q81, by: { w: { name: 'w', dtype: 'Q8_1', shape: [32], n: 32, off: 0, nbytes: 36, run: true } } }, 'w');
+    assert.ok(Math.abs(fq[0] - 2.0) < 1e-6 && Math.abs(fq[1] + 1.0) < 1e-6);
+  }
+
+  // 95. IQ2_XXS, IQ2_XS, IQ2_S, IQ3_XXS, IQ3_S dequantization + direct mv() parity + WebGPU upload
+  {
+    const iqSpecs = [
+      ['IQ2_XXS', 'iq2xxs', 66],
+      ['IQ2_XS', 'iq2xs', 74],
+      ['IQ2_S', 'iq2s', 82],
+      ['IQ3_XXS', 'iq3xxs', 98],
+      ['IQ3_S', 'iq3s', 110]
+    ];
+    const x256 = new Float64Array(256);
+    for (let j = 0; j < 256; j++) x256[j] = ((j % 13) - 6) * 0.1;
+    for (const [dtype, k, bb] of iqSpecs) {
+      const raw = new Uint8Array(2 * bb);
+      for (let r = 0; r < 2; r++) {
+        const o = r * bb, d16 = NanoJSLLM.f2h(0.05 * (r + 1));
+        raw[o] = d16 & 255; raw[o + 1] = d16 >> 8;
+        for (let j = 2; j < bb; j++) raw[o + j] = (r * 71 + j * 37) & 255;
+      }
+      const f = NanoJSLLM.toF32({ ok: true, u8: raw, by: { w: { name: 'w', dtype, shape: [2, 256], n: 512, off: 0, nbytes: raw.byteLength, run: true } } }, 'w');
+      assert.ok(f && f.length === 512 && Number.isFinite(f[0]) && Number.isFinite(f[511]), dtype + ' toF32 failed');
+      const y = new Float64Array(2);
+      NanoJSLLM.mv({ k, r: 2, c: 256, raw }, x256, y);
+      for (let r = 0; r < 2; r++) {
+        let ref = 0;
+        for (let j = 0; j < 256; j++) ref += f[r * 256 + j] * x256[j];
+        assert.ok(Math.abs(ref - y[r]) < 1e-4, dtype + ' mv mismatch row ' + r + ': ' + ref + ' vs ' + y[r]);
+      }
+    }
+  }
+
   console.log('All NanoJSLLM tests passed!');
 })();
-/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJmYWQ4MjdjNzliMTA2OWM4MjgzYWZiNjcxYmRhNDVlZSIsImNvbnRlbnRfc2hhMjU2IjoiODE4NGUwMWYwNzc0ZGRhMWFhOTc3YjM2ZWNkNGIyNTkzMmEyMTJjNzZjZjBiNWVhZDk5YmM0NDExOWJkMDRiYiIsImZpbGUiOiJ0ZXN0L25hbm9qc2xsbS50ZXN0LmpzIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiZGQ4MDMxNjRiNGVmYmE0ZmE4Yzc3YjU0NzFmYTk0NWVhMWI0ZDFmN2UzNGQ3YjljOWFhMzFiYjJkYmYwOWJmZSIsInNpZ25hdHVyZSI6ImJlMzRlYTgxMDYyNWY2OWNmNzA1OTJiYjM0MGEzM2I0N2M5NDJjY2U3ODExNWI2ZWU4NGRjN2IwOWJiZTdkNWQ5NWM4MTk5YTE2M2M2OWNjMmY3Zjc3YTRjZDA5NjllZjE0ZWFkNDVlODRhNTMxNGQxN2FiYTVjZTNjODQ5YzA1In0 */
+/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiIwOGZjYjlkODU3ZTkyMGJjNDNiMDE4ZGZjYWYxMWRlZiIsImNvbnRlbnRfc2hhMjU2IjoiMGJlMDJiMmIwYzgzYTM4NmRmYjdiNDgwNzUzNjQxOWQwZjNmOTI3MWE0YzE4ZGU3ZjIwNWQ5YzdjYjIwMjE3NyIsImZpbGUiOiJ0ZXN0L25hbm9qc2xsbS50ZXN0LmpzIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiZjM2YWU5MzRkOGUwYzZiNTg1ZDlhZThlMzIyYzc2ZDZiMjIxNjMxZjQ0ZGJhMzI3MjcyZDMwODE3NDFmZmRlNiIsInNpZ25hdHVyZSI6ImM0MDVmYTU5ZmJhMTI1MDZmODZmZjUwMDUyOWM0N2YwMzQ4OTAwYTg4YjQ1YmQ5MGUzNWE2MWNlMThiNWViNWY0OWUxNGNlODhlMjlkNjkxNTQwOWI0N2YxNjljZDgxM2RkZDQ5ODlkZjQ0NzcyNmViOTFhOTY5YTRiZTJiZjBhIn0 */

@@ -202,6 +202,28 @@
       return out;
     }
     const out = new Float32Array(n);
+    if (t.dtype === 'F8_E4M3' || t.dtype === 'F8_E5M2') {
+      const isE5 = t.dtype === 'F8_E5M2';
+      for (let i = 0; i < n; i++) {
+        const b = u8[t.off + i], sgn = (b & 0x80) ? -1 : 1;
+        if (isE5) {
+          const e = (b >> 2) & 31, m = b & 3;
+          out[i] = e === 31 ? (m ? NaN : sgn * Infinity) : (e === 0 ? sgn * m * Math.pow(2, -16) : sgn * (1 + m * 0.25) * Math.pow(2, e - 15));
+        } else {
+          const e = (b >> 3) & 15, m = b & 7;
+          out[i] = (e === 15 && m === 7) ? NaN : (e === 0 ? sgn * m * Math.pow(2, -9) : sgn * (1 + m * 0.125) * Math.pow(2, e - 7));
+        }
+      }
+      return out;
+    }
+    if (t.dtype === 'Q8_1') {
+      const nb = n >> 5, T = f16tab();
+      for (let b = 0; b < nb; b++) {
+        const o = t.off + b * 36, d = T[u8[o] | (u8[o + 1] << 8)], oo = b << 5;
+        for (let j = 0; j < 32; j++) { const v = u8[o + 4 + j]; out[oo + j] = (v > 127 ? v - 256 : v) * d; }
+      }
+      return out;
+    }
     if (t.dtype === 'F16' || t.dtype === 'BF16') {
       const dv = new DataView(u8.buffer, abs, n * 2), T = t.dtype === 'F16' ? f16tab() : null;
       for (let i = 0; i < n; i++) { const h = dv.getUint16(i * 2, true); out[i] = T ? T[h] : bf2f(h); }
@@ -270,6 +292,90 @@
         for (let tr = 0; tr < 5; tr++) for (let m = 0; m < 8; m++) out[yo++] = lut[u8[o + 16 + m] * 5 + tr] * d;
         const h0 = u8[o + 24] * 5, h1 = u8[o + 25] * 5;
         for (let tr = 0; tr < 4; tr++) { out[yo++] = lut[h0 + tr] * d; out[yo++] = lut[h1 + tr] * d; }
+      }
+      return out;
+    }
+    if (t.dtype === 'IQ2_XXS') {
+      const nbK = n / 256, gr = IQ2XXS_GRID, ks = KSIGNS_IQ2XS;
+      for (let b = 0, yo = 0; b < nbK; b++) {
+        const o = t.off + b * 66, d = T[u8[o] | (u8[o + 1] << 8)];
+        for (let ib = 0; ib < 8; ib++) {
+          const qo = o + 2 + ib * 8;
+          const aux1 = (u8[qo + 4] | (u8[qo + 5] << 8) | (u8[qo + 6] << 16) | (u8[qo + 7] << 24)) >>> 0;
+          const db = d * (0.5 + (aux1 >>> 28)) * 0.25;
+          for (let l = 0; l < 4; l++) {
+            const go = u8[qo + l] * 8, sg = ks[(aux1 >>> (7 * l)) & 127];
+            for (let j = 0; j < 8; j++) out[yo++] = db * gr[go + j] * ((sg & (1 << j)) ? -1 : 1);
+          }
+        }
+      }
+      return out;
+    }
+    if (t.dtype === 'IQ2_XS') {
+      const nbK = n / 256, gr = IQ2XS_GRID, ks = KSIGNS_IQ2XS;
+      for (let b = 0, yo = 0; b < nbK; b++) {
+        const o = t.off + b * 74, d = T[u8[o] | (u8[o + 1] << 8)], so = o + 66;
+        for (let ib = 0; ib < 8; ib++) {
+          const sc = u8[so + ib], db0 = d * (0.5 + (sc & 15)) * 0.25, db1 = d * (0.5 + (sc >> 4)) * 0.25;
+          const qo = o + 2 + ib * 8;
+          for (let l = 0; l < 4; l++) {
+            const qv = u8[qo + l * 2] | (u8[qo + l * 2 + 1] << 8);
+            const go = (qv & 511) * 8, sg = ks[qv >> 9], dl = l < 2 ? db0 : db1;
+            for (let j = 0; j < 8; j++) out[yo++] = dl * gr[go + j] * ((sg & (1 << j)) ? -1 : 1);
+          }
+        }
+      }
+      return out;
+    }
+    if (t.dtype === 'IQ2_S') {
+      const nbK = n / 256, gr = IQ2S_GRID;
+      for (let b = 0, yo = 0; b < nbK; b++) {
+        const o = t.off + b * 82, d = T[u8[o] | (u8[o + 1] << 8)], qhO = o + 66, so = o + 74;
+        for (let ib = 0; ib < 8; ib++) {
+          const sc = u8[so + ib], db0 = d * (0.5 + (sc & 15)) * 0.25, db1 = d * (0.5 + (sc >> 4)) * 0.25;
+          const qh = u8[qhO + ib], qo = o + 2 + ib * 4, sgO = o + 34 + ib * 4;
+          for (let l = 0; l < 4; l++) {
+            const go = (u8[qo + l] | ((qh << (8 - 2 * l)) & 0x300)) * 8, sg = u8[sgO + l], dl = l < 2 ? db0 : db1;
+            for (let j = 0; j < 8; j++) out[yo++] = dl * gr[go + j] * ((sg & (1 << j)) ? -1 : 1);
+          }
+        }
+      }
+      return out;
+    }
+    if (t.dtype === 'IQ3_XXS') {
+      const nbK = n / 256, gr = IQ3XXS_GRID, ks = KSIGNS_IQ2XS;
+      for (let b = 0, yo = 0; b < nbK; b++) {
+        const o = t.off + b * 98, d = T[u8[o] | (u8[o + 1] << 8)], sso = o + 66;
+        for (let ib = 0; ib < 8; ib++) {
+          const ao = sso + ib * 4;
+          const aux = (u8[ao] | (u8[ao + 1] << 8) | (u8[ao + 2] << 16) | (u8[ao + 3] << 24)) >>> 0;
+          const db = d * (0.5 + (aux >>> 28)) * 0.5, qo = o + 2 + ib * 8;
+          for (let l = 0; l < 4; l++) {
+            const sg = ks[(aux >>> (7 * l)) & 127], g1 = u8[qo + l * 2] * 4, g2 = u8[qo + l * 2 + 1] * 4;
+            for (let j = 0; j < 4; j++) out[yo++] = db * gr[g1 + j] * ((sg & (1 << j)) ? -1 : 1);
+            for (let j = 0; j < 4; j++) out[yo++] = db * gr[g2 + j] * ((sg & (1 << (j + 4))) ? -1 : 1);
+          }
+        }
+      }
+      return out;
+    }
+    if (t.dtype === 'IQ3_S') {
+      const nbK = n / 256, gr = IQ3S_GRID;
+      for (let b = 0, yo = 0; b < nbK; b++) {
+        const o = t.off + b * 110, d = T[u8[o] | (u8[o + 1] << 8)], qhO = o + 66, sgBase = o + 74, scO = o + 106;
+        for (let ib = 0; ib < 8; ib += 2) {
+          const sc = u8[scO + (ib >> 1)], db1 = d * (1 + 2 * (sc & 15)), db2 = d * (1 + 2 * (sc >> 4));
+          for (let half = 0; half < 2; half++) {
+            const dl = half === 0 ? db1 : db2, qh = u8[qhO + ib + half], qo = o + 2 + (ib + half) * 8, sgO = sgBase + (ib + half) * 4;
+            for (let l = 0; l < 4; l++) {
+              const g1 = (u8[qo + l * 2] | ((qh << (8 - 2 * l)) & 256)) * 4;
+              const g2 = (u8[qo + l * 2 + 1] | ((qh << (7 - 2 * l)) & 256)) * 4;
+              const sg = u8[sgO + l];
+              for (let j = 0; j < 4; j++) out[yo++] = dl * gr[g1 + j] * ((sg & (1 << j)) ? -1 : 1);
+              for (let j = 0; j < 4; j++) out[yo++] = dl * gr[g2 + j] * ((sg & (1 << (j + 4))) ? -1 : 1);
+            }
+          }
+        }
       }
       return out;
     }
@@ -757,4 +863,4 @@
     };
   };
 
-/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiIzYmVlOGUzMWFlNmVlODU3ZmM1OTFjOTliMDY5NjI2NSIsImNvbnRlbnRfc2hhMjU2IjoiMzVhNmE2NDI4ZmUwYjY4MDAzN2RiMDcwODczODQxZTk0YmJmNWIzOGFmZmJjZjE1YzYzNjBkODUyOWUwZWU2ZiIsImZpbGUiOiJzcmMvcGFyc2VyLmpzIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiY2EwZjBjNDk5YzI2YzhiOWE2ZTUyNTBmMDk5NTg1NTBjZDk1ZDYzNWE1NTc4ZDhiNWIxZWM1NjhlZmE1YzEwNSIsInNpZ25hdHVyZSI6IjVkYTZiNGUxZDI0YzhhNGZhYWMwMmJhMTg5ZjQwYmU1MmNkMjhjNTk2NTUxZTM3MDljYjYyOWY1ZGQ5YzBlZDBkY2NhNDE1MTFmN2UzOGM2Mzc0ZGI5YWUxMjY1NWNhNDQ3NjA4MGQyYmZkMjZiMGM1OGYxZWE3MTNjN2Q1ODAzIn0 */
+/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiIwOGZjYjlkODU3ZTkyMGJjNDNiMDE4ZGZjYWYxMWRlZiIsImNvbnRlbnRfc2hhMjU2IjoiNDg4MjFlNTM2ZGE0ZGVlZTU0MTZhNjY0ZWE3MTkwYmM1ZGZkNDU1MDc1NTRmNmFkZGJhMTIwMDQ5ZDVjNDZmYyIsImZpbGUiOiJzcmMvcGFyc2VyLmpzIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiZjM2YWU5MzRkOGUwYzZiNTg1ZDlhZThlMzIyYzc2ZDZiMjIxNjMxZjQ0ZGJhMzI3MjcyZDMwODE3NDFmZmRlNiIsInNpZ25hdHVyZSI6ImYzYzdjYzQ1OTViYTljOWQ0ZmIyN2QyMzcwYjgxNjA1YTE0ZjUzMGI0MWQ1ZmY0ZDVlMzZkZjFmNGJmYzA2MGVkNjFjNzM2NDY1YTk4YmU5MjQwOTRhNGNlYTY3ZWMzNjQ5YWVkMDQ2YzU2NDc0ZjZiZGFmMWNlYzI5OTNlNTA0In0 */

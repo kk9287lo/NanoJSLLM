@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ja" data-nj-wm="NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiIzYmVlOGUzMWFlNmVlODU3ZmM1OTFjOTliMDY5NjI2NSIsImNvbnRlbnRfc2hhMjU2IjoiY2E5Yjk3MzNiNzA1YWY2OTdiYzEzZDg2NmY5MWIzNzg3YWZlNTBiYzdmYTEzMDEzYTMxMzM5YjhjZDQxZjdkZSIsImZpbGUiOiJpbmRleC5odG1sIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiY2EwZjBjNDk5YzI2YzhiOWE2ZTUyNTBmMDk5NTg1NTBjZDk1ZDYzNWE1NTc4ZDhiNWIxZWM1NjhlZmE1YzEwNSIsInNpZ25hdHVyZSI6IjA2MjVkOGZhNzBhNTZiMDdjNjNlODNlZGI5ZDhiNDEyMjRmMjEwNTQ1YjhhNjY4YmQ1NTRmMjg0NWZjMWNlODkzZmQ5MTZkNGU2YTY4ZTY5ZjVhYjg0NWY3NTI4YjJkNWVmMTNlZTk4YzczNzdlNWFmNjUwNDMxNDBmNzlmNDA1In0|ENDNJWM1">
+<html lang="ja" data-nj-wm="NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiIwOGZjYjlkODU3ZTkyMGJjNDNiMDE4ZGZjYWYxMWRlZiIsImNvbnRlbnRfc2hhMjU2IjoiNDdjODViNDg2ZWYzNDYyMTI4NzY4ZTI4MGJlYTQ2ZTliYjQ5OGJhY2Q0YTI0NzAyZWNhYzc3ZTI3M2NkNTYwMCIsImZpbGUiOiJpbmRleC5odG1sIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiZjM2YWU5MzRkOGUwYzZiNTg1ZDlhZThlMzIyYzc2ZDZiMjIxNjMxZjQ0ZGJhMzI3MjcyZDMwODE3NDFmZmRlNiIsInNpZ25hdHVyZSI6ImY5ZWIwNDY2YWVjZDc4YjQxZWY1NDlhZDYzY2FkYTk3ZGQ3NTE2MzQwZTY0NDFhMTA5YTRlMTA2YTIwNWU1MGU4NzVhNDNiNWE2NjEwNDYwZjRhNjNiNTU3NjQwYmNmNmNlOTkyYjE2MWQxODlhZmExMmViMmU2NDI5NDRjZTBmIn0|ENDNJWM1">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -24,10 +24,53 @@
       --gold: #b08d57;
       --ok: #1d6b42;
       --danger: #b8332a;
-      --radius: 12px;
-      --radius-sm: 8px;
-      --shadow: 0 1px 2px rgba(28, 43, 69, 0.05), 0 4px 12px rgba(28, 43, 69, 0.03);
+      --radius: 10px;
+      --radius-sm: 7px;
+      --shadow: 0 1px 2px rgba(20, 24, 31, 0.04);
+      --code-bg: #faf9f6;
+      --bar-bg: #e8e4da;
     }
+    body.dark {
+      --bg: #111317;
+      --paper: #171a21;
+      --subtle: #1d212a;
+      --field: #12151b;
+      --ink: #e6e9ef;
+      --muted: #8b93a3;
+      --line: #262b36;
+      --line-strong: #343b4a;
+      --accent: #e6e9ef;
+      --accent-hover: #ffffff;
+      --gold: #c8a464;
+      --ok: #34d399;
+      --danger: #e05248;
+      --shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+      --code-bg: #12151b;
+      --bar-bg: #252a35;
+    }
+    body.dark button:not(.sub):not(.danger) { color: #111317; }
+    body.dark .drop.over { background: #232833; }
+    .tel-bar {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 8px;
+      margin: 0 0 16px;
+    }
+    @media (max-width: 780px) { .tel-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .tel-card {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-sm);
+      padding: 8px 10px;
+      min-width: 0;
+    }
+    .tel-k { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tel-v { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 0.8rem; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tel-meter { height: 3px; background: var(--bar-bg); border-radius: 99px; margin-top: 5px; overflow: hidden; }
+    .tel-meter > i { display: block; height: 100%; width: 0%; background: var(--ok); transition: width 0.15s ease; }
+    .msg-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 3px; }
+    .msg-meta { font-family: ui-monospace, Consolas, monospace; font-size: 0.72rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .msg-copy { padding: 1px 7px; font-size: 0.72rem; border-radius: 5px; }
     * { box-sizing: border-box; }
     body {
       max-width: 900px;
@@ -141,12 +184,12 @@
     .ok { color: var(--ok); font-weight: 600; }
     code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 0.84em; background: var(--subtle); padding: 1px 5px; border-radius: 4px; }
     #chatLog {
-      background: #faf9f6;
+      background: var(--code-bg);
       border: 1px solid var(--line);
       border-radius: var(--radius-sm);
-      padding: 12px;
-      min-height: 120px;
-      max-height: 320px;
+      padding: 14px;
+      min-height: 150px;
+      max-height: 420px;
       overflow: auto;
       margin-bottom: 12px;
       font-size: 0.9rem;
@@ -156,7 +199,7 @@
     .role-u { font-weight: 600; font-size: 0.8rem; color: var(--accent); margin-right: 6px; }
     .role-a { font-weight: 600; font-size: 0.8rem; color: var(--ok); margin-right: 6px; }
     pre {
-      background: #faf9f6;
+      background: var(--code-bg);
       border: 1px solid var(--line);
       border-radius: var(--radius-sm);
       padding: 12px;
@@ -184,8 +227,8 @@
       gap: 8px;
     }
   </style>
-  <meta name="x-nanojsllm-provenance" content="NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiIzYmVlOGUzMWFlNmVlODU3ZmM1OTFjOTliMDY5NjI2NSIsImNvbnRlbnRfc2hhMjU2IjoiY2E5Yjk3MzNiNzA1YWY2OTdiYzEzZDg2NmY5MWIzNzg3YWZlNTBiYzdmYTEzMDEzYTMxMzM5YjhjZDQxZjdkZSIsImZpbGUiOiJpbmRleC5odG1sIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiY2EwZjBjNDk5YzI2YzhiOWE2ZTUyNTBmMDk5NTg1NTBjZDk1ZDYzNWE1NTc4ZDhiNWIxZWM1NjhlZmE1YzEwNSIsInNpZ25hdHVyZSI6IjA2MjVkOGZhNzBhNTZiMDdjNjNlODNlZGI5ZDhiNDEyMjRmMjEwNTQ1YjhhNjY4YmQ1NTRmMjg0NWZjMWNlODkzZmQ5MTZkNGU2YTY4ZTY5ZjVhYjg0NWY3NTI4YjJkNWVmMTNlZTk4YzczNzdlNWFmNjUwNDMxNDBmNzlmNDA1In0|ENDNJWM1">
-  <!-- NJWM1|hex:7b22617574686f7273223a5b226b6b393238376c6f222c2250686f656e69785f415054225d2c226275696c645f6964223a223362656538653331616536656538353766633539316339396230363936323635222c22636f6e74656e745f736861323536223a2263613962393733336237303561663639376263313364383636663931623337383761666535306263376661313330313361333133333962386364343166376465222c2266696c65223a22696e6465782e68746d6c222c22666f726d6174223a226e616e6f6a736c6c6d2d70726f76656e616e63652d7631222c227075626c69635f6b6579223a2263613066306334393963323663386239613665353235306630393935383535306364393564363335613535373864386235623165633536386566613563313035222c227369676e6174757265223a223036323564386661373061353662303763363365383365646239643862343132323466323130353435623861363638626435353466323834356663316365383933666439313664346536613638653639663561623834356637353238623264356566313365653938633733373765356166363530343331343066373966343035227d|ENDNJWM1 -->
+  <meta name="x-nanojsllm-provenance" content="NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiIwOGZjYjlkODU3ZTkyMGJjNDNiMDE4ZGZjYWYxMWRlZiIsImNvbnRlbnRfc2hhMjU2IjoiNDdjODViNDg2ZWYzNDYyMTI4NzY4ZTI4MGJlYTQ2ZTliYjQ5OGJhY2Q0YTI0NzAyZWNhYzc3ZTI3M2NkNTYwMCIsImZpbGUiOiJpbmRleC5odG1sIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiZjM2YWU5MzRkOGUwYzZiNTg1ZDlhZThlMzIyYzc2ZDZiMjIxNjMxZjQ0ZGJhMzI3MjcyZDMwODE3NDFmZmRlNiIsInNpZ25hdHVyZSI6ImY5ZWIwNDY2YWVjZDc4YjQxZWY1NDlhZDYzY2FkYTk3ZGQ3NTE2MzQwZTY0NDFhMTA5YTRlMTA2YTIwNWU1MGU4NzVhNDNiNWE2NjEwNDYwZjRhNjNiNTU3NjQwYmNmNmNlOTkyYjE2MWQxODlhZmExMmViMmU2NDI5NDRjZTBmIn0|ENDNJWM1">
+  <!-- NJWM1|hex:7b22617574686f7273223a5b226b6b393238376c6f222c2250686f656e69785f415054225d2c226275696c645f6964223a223038666362396438353765393230626334336230313864666361663131646566222c22636f6e74656e745f736861323536223a2234376338356234383665663334363231323837363865323830626561343665396262343938626163643461323437303265636163373765323733636435363030222c2266696c65223a22696e6465782e68746d6c222c22666f726d6174223a226e616e6f6a736c6c6d2d70726f76656e616e63652d7631222c227075626c69635f6b6579223a2266333661653933346438653063366235383564396165386533323263373664366232323136333166343464626133323732373264333038313734316666646536222c227369676e6174757265223a226639656230343636616563643738623431656635343961643633636164613937646437353136333430653634343161313039613465313036613230356535306538373561343362356136363130343630663461363362353537363430626366366365393932623136316431383961666131326562326536343239343463653066227d|ENDNJWM1 -->
 </head>
 <body>
   <header>
@@ -197,9 +240,18 @@
       <a href="./editor.html" data-i18n="navEditor">モデル編集</a>
       <a href="./multi.html" data-i18n="navMulti">マルチ・連携</a>
       <a href="./embed.html" data-i18n="navEmbed">埋込版</a>
+      <button id="themeToggle" type="button" class="sub" style="padding:3px 9px;font-size:0.78rem;" data-i18n="btnThemeDark">ダーク</button>
       <select id="langSel" aria-label="Language" style="padding:3px 6px;border:1px solid var(--line);background:var(--field);color:var(--ink);font-size:0.8rem;"></select>
     </nav>
   </header>
+
+  <section class="tel-bar" aria-label="Live Telemetry">
+    <div class="tel-card"><div class="tel-k" data-i18n="telRuntime">実行バックエンド</div><div id="telRuntimeV" class="tel-v">CPU / Idle</div></div>
+    <div class="tel-card"><div class="tel-k" data-i18n="telMemory">メモリ (Heap / RAM)</div><div id="telMemV" class="tel-v">--</div><div class="tel-meter"><i id="telMemBar"></i></div></div>
+    <div class="tel-card"><div class="tel-k" data-i18n="telGpu">GPU / KV キャッシュ</div><div id="telGpuV" class="tel-v">--</div></div>
+    <div class="tel-card"><div class="tel-k" data-i18n="telSpeed">スループット</div><div id="telSpeedV" class="tel-v">--</div></div>
+    <div class="tel-card"><div class="tel-k" data-i18n="telEta">進捗 / 推定残り時間</div><div id="telEtaV" class="tel-v" data-i18n="telIdle">待機中</div><div class="tel-meter"><i id="telEtaBar"></i></div></div>
+  </section>
 
   <fieldset>
     <legend data-i18n="secModel">モデル読み込み</legend>
@@ -260,14 +312,44 @@
     </div>
     <details style="margin-top:8px;">
       <summary style="font-size:0.8rem;color:var(--muted);" data-i18n="lblAdvanced">詳細設定 (トークン数 / 温度 / Top-K / Top-P / 反復抑制 / シード)</summary>
+      <div style="margin-top:8px;">
+        <label for="sysPrompt" data-i18n="lblSysPrompt">システムプロンプト</label>
+        <textarea id="sysPrompt" rows="2" data-i18n-ph="phSysPrompt" placeholder="モデルの役割や出力形式の指示（任意）"></textarea>
+      </div>
       <div class="params">
-        <div><label for="max" data-i18n="lblMax">最大トークン</label><input id="max" type="number" value="128" min="1" max="512"></div>
+        <div><label for="max" data-i18n="lblMax">最大トークン</label><input id="max" type="number" value="256" min="1" max="4096"></div>
         <div><label for="temp" data-i18n="lblTemp">温度</label><input id="temp" type="number" value="0" min="0" max="2" step="0.1"></div>
         <div><label for="topk" data-i18n="lblTopk">Top-K</label><input id="topk" type="number" value="40" min="1" max="256"></div>
         <div><label for="topp">Top-P</label><input id="topp" type="number" value="0.95" min="0.05" max="1" step="0.05"></div>
         <div><label for="repp">Rep Penalty</label><input id="repp" type="number" value="1.0" min="1" max="2" step="0.05"></div>
         <div><label for="seed" data-i18n="lblSeed">シード</label><input id="seed" type="number" value="1" min="0"></div>
+        <div><label for="stopSeq" data-i18n="lblStopSeq">停止文字列 (カンマ区切り)</label><input id="stopSeq" type="text" placeholder="<|im_end|>"></div>
+        <div>
+          <label for="lowMemSel" data-i18n="lblLowMem">低メモリ / 低VRAM モード</label>
+          <select id="lowMemSel" style="width:100%;">
+            <option value="auto" data-i18n="optAuto">自動 (Auto)</option>
+            <option value="on" data-i18n="optLowMemOn">ON (Ping-Pong + Q8 KV)</option>
+            <option value="off" data-i18n="optLowMemOff">OFF (最高速・全常駐優先)</option>
+          </select>
+        </div>
+        <div><label for="vramBudgetEl" data-i18n="lblVramBudget">VRAM 予算 (MB / 0=自動)</label><input id="vramBudgetEl" type="number" value="0" min="0" max="32768" step="256"></div>
+        <div>
+          <label for="kvQuantSel" data-i18n="lblKvQuant">KV キャッシュ量子化</label>
+          <select id="kvQuantSel" style="width:100%;">
+            <option value="auto" data-i18n="optAuto">自動 (Auto)</option>
+            <option value="q8" data-i18n="optKvQ8">Q8 (INT8 / VRAM半減)</option>
+            <option value="f16" data-i18n="optKvF16">F16 (標準)</option>
+            <option value="f32">F32</option>
+          </select>
+        </div>
       </div>
+      <div class="row" style="margin-top:8px;">
+        <button id="applyEngineBtn" type="button" class="sub" style="padding:4px 10px;font-size:0.78rem;" data-i18n="btnApplyEngine">エンジン設定を適用</button>
+      </div>
+    </details>
+    <details style="margin-top:8px;">
+      <summary style="font-size:0.8rem;color:var(--muted);" data-i18n="lblTrace">処理詳細・ボトルネック計測 (Profiler)</summary>
+      <pre id="traceOut">(-)</pre>
     </details>
     <div class="row" style="margin-top:10px;">
       <button id="run" disabled data-i18n="btnSend">送信</button>
@@ -326,6 +408,7 @@
   <script src="./i18n.js"></script>
   <script src="./nanojsllm.js"></script>
   <script>
+    const tr = (k, v) => (window.NanoI18n ? NanoI18n.t(k, v) : k);
     if (window.NanoI18n) NanoI18n.mountSelect(document.getElementById('langSel'));
     const hwEl = document.getElementById('hw');
     const statusEl = document.getElementById('status');
@@ -350,7 +433,100 @@
     const embedCodeEl = document.getElementById('embedCode');
     const copyEmbedEl = document.getElementById('copyEmbed');
 
-    const engine = NanoJSLLM.createEngine();
+    const sysPromptEl = document.getElementById('sysPrompt');
+    const stopSeqEl = document.getElementById('stopSeq');
+    const lowMemSel = document.getElementById('lowMemSel');
+    const vramBudgetEl = document.getElementById('vramBudgetEl');
+    const kvQuantSel = document.getElementById('kvQuantSel');
+    const applyEngineBtn = document.getElementById('applyEngineBtn');
+    const traceOutEl = document.getElementById('traceOut');
+    const telRuntimeV = document.getElementById('telRuntimeV');
+    const telMemV = document.getElementById('telMemV');
+    const telMemBar = document.getElementById('telMemBar');
+    const telGpuV = document.getElementById('telGpuV');
+    const telSpeedV = document.getElementById('telSpeedV');
+    const telEtaV = document.getElementById('telEtaV');
+    const telEtaBar = document.getElementById('telEtaBar');
+    const themeToggleEl = document.getElementById('themeToggle');
+
+    const applyTheme = (dark) => {
+      document.body.classList.toggle('dark', !!dark);
+      if (themeToggleEl) {
+        themeToggleEl.setAttribute('data-i18n', dark ? 'btnThemeLight' : 'btnThemeDark');
+        themeToggleEl.textContent = tr(dark ? 'btnThemeLight' : 'btnThemeDark');
+      }
+      try { localStorage.setItem('nanojsllm_theme', dark ? 'dark' : 'light'); } catch (e) {}
+    };
+    try {
+      const savedTh = localStorage.getItem('nanojsllm_theme');
+      if (savedTh === 'dark') applyTheme(true);
+    } catch (e) {}
+    if (themeToggleEl) themeToggleEl.addEventListener('click', () => applyTheme(!document.body.classList.contains('dark')));
+
+    const buildEngineOpts = () => {
+      const lm = lowMemSel ? lowMemSel.value : 'auto';
+      const vb = vramBudgetEl ? (Number(vramBudgetEl.value) || 0) : 0;
+      const kv = kvQuantSel ? kvQuantSel.value : 'auto';
+      return {
+        lowMem: lm === 'on' ? true : (lm === 'off' ? false : 'auto'),
+        vramBudgetMB: vb > 0 ? vb : undefined,
+        kvQuant: kv === 'auto' ? undefined : kv
+      };
+    };
+    let engine = NanoJSLLM.createEngine(buildEngineOpts());
+    if (applyEngineBtn) {
+      applyEngineBtn.addEventListener('click', () => {
+        if (reqAbort) { reqAbort.abort(); reqAbort = null; }
+        engine.unload();
+        engine = NanoJSLLM.createEngine(buildEngineOpts());
+        _loadedInfo = null;
+        runEl.disabled = true;
+        metricsEl.textContent = tr('msgEngineApplied');
+        updateTelemetry();
+      });
+    }
+    const updateTelemetry = () => {
+      const prof = engine.profile ? engine.profile() : null;
+      const mp = engine.memoryProfile ? engine.memoryProfile() : null;
+      const simd = NanoJSLLM.simdInfo ? NanoJSLLM.simdInfo() : null;
+      if (telRuntimeV) {
+        let rt = (prof && prof.backend) ? prof.backend : engine.backend();
+        if (mp && mp.totalLayers > 0 && mp.residentLayers > 0) {
+          rt += mp.streamingLayers ? (' Ping-Pong ' + mp.residentLayers + '/' + mp.totalLayers + 'L') : (' ' + mp.residentLayers + '/' + mp.totalLayers + 'L');
+        } else if (rt === 'cpu' && simd && simd.supported) {
+          rt = 'CPU WASM-SIMD128';
+        }
+        telRuntimeV.textContent = rt;
+      }
+      if (telMemV) {
+        const pm = (typeof performance !== 'undefined' && performance.memory) ? performance.memory : null;
+        const ramGB = (_hwProbe && _hwProbe.hw && _hwProbe.hw.ramTotal) ? Math.round(_hwProbe.hw.ramTotal / (1024 * 1024 * 1024)) : 0;
+        if (pm && pm.usedJSHeapSize) {
+          const usedMB = Math.round(pm.usedJSHeapSize / (1024 * 1024));
+          const limMB = Math.round(pm.jsHeapSizeLimit / (1024 * 1024));
+          telMemV.textContent = usedMB + ' MB' + (ramGB ? (' / ' + ramGB + ' GB RAM') : (' / ' + limMB + ' MB'));
+          if (telMemBar) telMemBar.style.width = Math.min(100, Math.round((usedMB * 100) / Math.max(1, limMB))) + '%';
+        } else if (ramGB) {
+          telMemV.textContent = ramGB + ' GB RAM';
+        }
+      }
+      if (telGpuV) {
+        const gName = (_hwProbe && _hwProbe.hw && _hwProbe.hw.gpuName) ? _hwProbe.hw.gpuName : tr('hwNone');
+        const kvTag = mp && mp.kvQuant ? (' · ' + mp.kvQuant.toUpperCase() + ' KV') : '';
+        const b4Tag = prof && prof.hasBatch4 ? ' · B4' : '';
+        const bufs = (prof && prof.gpu) ? (' · ' + prof.gpu.liveBuffers + ' bufs') : '';
+        telGpuV.textContent = gName + kvTag + b4Tag + bufs;
+      }
+      if (telSpeedV && prof) {
+        const pTps = prof.prefill && prof.prefill.tokPerSec ? ('P ' + prof.prefill.tokPerSec) : '';
+        const dTps = prof.decode && prof.decode.tokPerSec ? ('D ' + prof.decode.tokPerSec) : '';
+        if (pTps || dTps) telSpeedV.textContent = [pTps, dTps].filter(Boolean).join(' · ') + ' tok/s';
+      }
+      if (traceOutEl && prof) {
+        traceOutEl.textContent = JSON.stringify({ profile: prof, memory: mp, simd: simd ? { supported: simd.supported, kernels: simd.kernels } : null }, null, 2);
+      }
+    };
+    setInterval(updateTelemetry, 1500);
     let messages = [];
     let activeModelUrl = null;
     const sessionModeSel = document.getElementById('sessionModeSel');
@@ -365,17 +541,43 @@
       sessionModeSel.value = NanoSession.getMode();
       sessionModeSel.addEventListener('change', () => {
         const m = NanoSession.setMode(sessionModeSel.value, 'chat', getSessionSnapshot());
-        metricsEl.textContent = m === 'persist' ? 'セッション保持 ON（スマホを閉じても復元）' : m === 'tab' ? 'セッション保持: タブ内のみ' : 'セッション保持 OFF（保存データを消去しました）';
+        metricsEl.textContent = m === 'persist' ? tr('sessMsgPersist') : m === 'tab' ? tr('sessMsgTab') : tr('sessMsgOff');
       });
       NanoSession.bindLifecycle(getSessionSnapshot, 'chat');
     }
 
-    const fmtMB = (b) => b ? Math.round(b / (1024 * 1024)) + ' MB' : '不明';
-    NanoJSLLM.probe().then(({ hw, limits }) => {
-      const gpu = hw.gpuName || 'なし';
-      const vram = limits.vramBudget ? ' / VRAM目安 ' + fmtMB(limits.vramBudget) : '';
-      hwEl.textContent = '一括目安: ' + fmtMB(limits.file) + '・ローカルは2GB超ストリーミング対応（RAM ' + fmtMB(hw.ramTotal) + vram + ' / GPU: ' + gpu + ' / ctx ' + limits.ctx + '）';
-    }).catch(() => { hwEl.textContent = '環境計測スキップ'; });
+    const fmtMB = (b) => b ? Math.round(b / (1024 * 1024)) + ' MB' : tr('hwUnknown');
+    let _hwProbe = null, _loadedInfo = null, _visionInfo = null;
+    const renderHwInfo = () => {
+      if (!_hwProbe) return;
+      const { hw, limits } = _hwProbe;
+      const gpu = hw.gpuName || tr('hwNone');
+      const vram = limits.vramBudget ? tr('hwVram', { vram: fmtMB(limits.vramBudget) }) : '';
+      hwEl.dataset.i18nLock = '1';
+      hwEl.textContent = tr('hwSummary', { file: fmtMB(limits.file), ram: fmtMB(hw.ramTotal), vram: vram, gpu: gpu, ctx: limits.ctx });
+    };
+    const renderStatusInfo = () => {
+      if (!_loadedInfo) return;
+      const s = _loadedInfo;
+      const parts = [s.backend];
+      if (s.cached) parts.push(tr('flagCached'));
+      if (s.restored) parts.push(tr('flagRestored'));
+      if (s.streaming) parts.push(tr('flagStreaming'));
+      statusEl.dataset.i18nLock = '1';
+      statusEl.className = 'note ok';
+      statusEl.textContent = tr('msgReady', { flags: parts.join(' / '), name: s.name, L: s.L, D: s.D, V: s.V });
+    };
+    const renderVisionInfo = () => {
+      if (!_visionInfo) return;
+      const v = _visionInfo;
+      visionStatusEl.className = 'note ok';
+      visionStatusEl.textContent = tr('visionReady', { name: v.name, size: v.size, patch: v.patch, outDim: v.outDim });
+      const ah = document.getElementById('attachHint');
+      if (ah) { ah.dataset.i18nLock = '1'; ah.textContent = tr('hintAttachReady'); }
+    };
+    const langSelEl = document.getElementById('langSel');
+    if (langSelEl) langSelEl.addEventListener('change', () => { renderHwInfo(); renderStatusInfo(); renderVisionInfo(); });
+    NanoJSLLM.probe().then((res) => { _hwProbe = res; renderHwInfo(); }).catch(() => { hwEl.dataset.i18nLock = '1'; hwEl.textContent = tr('hwSkip'); });
 
     const embModeEl = document.getElementById('embMode');
     const embThemeEl = document.getElementById('embTheme');
@@ -412,7 +614,7 @@
       const metaPreview = {};
       for (const k of Object.keys(parsed.meta || {})) {
         const v = parsed.meta[k];
-        metaPreview[k] = (Array.isArray(v) || ArrayBuffer.isView(v)) ? ('[' + v.length + '件]') : v;
+        metaPreview[k] = (Array.isArray(v) || ArrayBuffer.isView(v)) ? tr('lblItems', { n: v.length }) : v;
       }
       metaEl.textContent = JSON.stringify(metaPreview, null, 2);
       tbodyEl.textContent = '';
@@ -432,17 +634,43 @@
     function appendMsg(role, text) {
       const div = document.createElement('div');
       div.className = 'msg';
+      const head = document.createElement('div');
+      head.className = 'msg-head';
       const b = document.createElement('span');
-      b.textContent = (role === 'user' ? '自分: ' : 'AI: ');
+      const bk = document.createElement('span');
+      bk.setAttribute('data-i18n', role === 'user' ? 'lblUser' : 'lblAssistant');
+      bk.textContent = role === 'user' ? tr('lblUser') : tr('lblAssistant');
+      b.appendChild(bk);
       b.className = role === 'user' ? 'role-u' : 'role-a';
-      const span = document.createElement('span');
+      head.appendChild(b);
+      const right = document.createElement('span');
+      right.style.cssText = 'display:inline-flex;align-items:center;gap:6px;';
+      const metaSpan = document.createElement('span');
+      metaSpan.className = 'msg-meta';
+      right.appendChild(metaSpan);
+      if (role === 'assistant') {
+        const cp = document.createElement('button');
+        cp.type = 'button';
+        cp.className = 'sub msg-copy';
+        cp.setAttribute('data-i18n', 'btnCopy');
+        cp.textContent = tr('btnCopy');
+        cp.addEventListener('click', () => {
+          if (navigator.clipboard) navigator.clipboard.writeText(span.textContent || '');
+          cp.textContent = 'OK';
+          setTimeout(() => { cp.textContent = tr('btnCopy'); }, 900);
+        });
+        right.appendChild(cp);
+      }
+      head.appendChild(right);
+      const span = document.createElement('div');
       span.style.whiteSpace = 'pre-wrap';
       span.textContent = text;
-      div.appendChild(b);
+      div.appendChild(head);
       div.appendChild(span);
       chatLogEl.appendChild(div);
       while (chatLogEl.children.length > 200) chatLogEl.removeChild(chatLogEl.firstChild);
       chatLogEl.scrollTop = chatLogEl.scrollHeight;
+      span._metaEl = metaSpan;
       return span;
     }
 
@@ -450,11 +678,13 @@
       opt = opt || {};
       if (reqAbort) { reqAbort.abort(); reqAbort = null; }
       engine.abort();
-      statusEl.textContent = label + ' を解析中 (' + (buf.byteLength / (1024 * 1024)).toFixed(2) + ' MB)...';
+      statusEl.dataset.i18nLock = '1';
+      statusEl.textContent = tr('msgParsing', { name: label, mb: (buf.byteLength / (1024 * 1024)).toFixed(2) });
       statusEl.className = 'note';
       const parsed = NanoJSLLM.parse(new Uint8Array(buf));
       if (!parsed.ok) {
-        statusEl.textContent = '解析失敗: ' + parsed.why;
+        _loadedInfo = null;
+        statusEl.textContent = tr('msgParseFail', { why: parsed.why });
         runEl.disabled = true;
         return;
       }
@@ -462,7 +692,8 @@
       const res = await engine.load(parsed);
       if (!res.ok) {
         if (res.why === 'aborted') return;
-        statusEl.textContent = '読込失敗: ' + res.why;
+        _loadedInfo = null;
+        statusEl.textContent = tr('msgLoadFail', { why: res.why });
         runEl.disabled = true;
         return;
       }
@@ -471,8 +702,8 @@
         chatLogEl.textContent = '';
       }
       activeModelUrl = opt.sourceUrl || null;
-      statusEl.className = 'note ok';
-      statusEl.textContent = '準備完了 [' + res.backend + (cached ? ' / キャッシュ済' : '') + (opt.restored ? ' / セッション復元' : '') + '] ' + (res.info.name || label) + ' (L=' + res.info.L + ', D=' + res.info.D + ', V=' + res.info.V + ')';
+      _loadedInfo = { backend: res.backend, cached: !!cached, restored: !!opt.restored, streaming: false, name: res.info.name || label, L: res.info.L, D: res.info.D, V: res.info.V };
+      renderStatusInfo();
       runEl.disabled = false;
       resetChatEl.disabled = false;
       saveSessionNow();
@@ -481,30 +712,43 @@
     async function loadFileStreaming(file) {
       if (reqAbort) { reqAbort.abort(); reqAbort = null; }
       engine.abort();
-      statusEl.textContent = file.name + ' をストリーミング解析中 (' + (file.size / (1024 * 1024)).toFixed(2) + ' MB)...';
+      statusEl.dataset.i18nLock = '1';
+      statusEl.textContent = tr('msgStreamParsing', { name: file.name, mb: (file.size / (1024 * 1024)).toFixed(2) });
       statusEl.className = 'note';
       await new Promise((r) => setTimeout(r, 0));
       const parsed = await NanoJSLLM.parseStream(file, { maxBytes: file.size + 1024 });
       if (!parsed.ok) {
-        statusEl.textContent = '解析失敗: ' + parsed.why;
+        _loadedInfo = null;
+        statusEl.textContent = tr('msgParseFail', { why: parsed.why });
         runEl.disabled = true;
         return;
       }
       renderInspector(parsed);
       await new Promise((r) => setTimeout(r, 0));
+      const loadT0 = performance.now();
       const res = await engine.load(parsed, {
-        onProgress: (p) => { statusEl.textContent = file.name + ' をロード中 ' + p.pct + '% (' + p.layer + '/' + p.totalLayers + ' 層)...'; }
+        onProgress: (p) => {
+          const elap = (performance.now() - loadT0) / 1000;
+          const eta = p.layer > 0 ? ((elap / p.layer) * Math.max(0, p.totalLayers - p.layer)).toFixed(1) : '--';
+          statusEl.textContent = tr('msgLoadEta', { name: file.name, pct: p.pct, layer: p.layer, total: p.totalLayers, eta: eta });
+          if (telEtaV) { telEtaV.dataset.i18nLock = '1'; telEtaV.textContent = p.pct + '% · ETA ' + eta + 's'; }
+          if (telEtaBar) telEtaBar.style.width = p.pct + '%';
+        }
       });
+      if (telEtaV) { telEtaV.dataset.i18nLock = ''; telEtaV.textContent = tr('telIdle'); }
+      if (telEtaBar) telEtaBar.style.width = '0%';
+      updateTelemetry();
       if (!res.ok) {
         if (res.why === 'aborted') return;
-        statusEl.textContent = '読込失敗: ' + res.why;
+        _loadedInfo = null;
+        statusEl.textContent = tr('msgLoadFail', { why: res.why });
         runEl.disabled = true;
         return;
       }
       messages = [];
       chatLogEl.textContent = '';
-      statusEl.className = 'note ok';
-      statusEl.textContent = '準備完了 [' + res.backend + ' / ストリーミング] ' + (res.info.name || file.name) + ' (L=' + res.info.L + ', D=' + res.info.D + ', V=' + res.info.V + ')';
+      _loadedInfo = { backend: res.backend, cached: false, restored: false, streaming: true, name: res.info.name || file.name, L: res.info.L, D: res.info.D, V: res.info.V };
+      renderStatusInfo();
       runEl.disabled = false;
       resetChatEl.disabled = false;
     }
@@ -530,9 +774,9 @@
           chip.appendChild(im);
         }
         const lbl = document.createElement('span');
-        lbl.textContent = att.kind === 'image' ? ('[画像] ' + att.name)
-          : att.kind === 'audio' ? ('[音声] ' + att.name + ' (' + att.durationSec + 's)')
-          : ('[文書] ' + att.name + ' (' + att.chars + '文字)');
+        lbl.textContent = att.kind === 'image' ? tr('attImg', { name: att.name })
+          : att.kind === 'audio' ? tr('attAud', { name: att.name, sec: att.durationSec })
+          : tr('attDoc', { name: att.name, chars: att.chars });
         chip.appendChild(lbl);
         const rm = document.createElement('button');
         rm.type = 'button'; rm.textContent = '×'; rm.className = 'sub';
@@ -548,13 +792,11 @@
     }
 
     async function loadMmprojFile(f) {
-      visionStatusEl.textContent = 'Vision mmproj を読込中: ' + f.name + '...';
+      visionStatusEl.textContent = tr('visionLoading', { name: f.name });
       const r = await engine.loadVision(await f.arrayBuffer());
-      if (!r.ok) { visionStatusEl.textContent = 'Vision 読込失敗: ' + r.why; return; }
-      visionStatusEl.className = 'note ok';
-      visionStatusEl.textContent = 'Vision 準備完了: ' + f.name + ' (' + r.vision.imageSize + 'px, patch=' + r.vision.patchSize + ', outDim=' + r.vision.outDim + ')';
-      const ah = document.getElementById('attachHint');
-      if (ah) ah.textContent = '読める添付: 文書(.txt/.md/.json/.csv等) | 画像: Vision 有効 | WAV: 長さ・Mel形状のみ';
+      if (!r.ok) { _visionInfo = null; visionStatusEl.textContent = tr('visionFail', { why: r.why }); return; }
+      _visionInfo = { name: f.name, size: r.vision.imageSize, patch: r.vision.patchSize, outDim: r.vision.outDim };
+      renderVisionInfo();
     }
 
     async function addAttachmentFile(f) {
@@ -618,26 +860,26 @@
     for (const btn of document.querySelectorAll('[data-preset]')) {
       btn.addEventListener('click', async () => {
         const url = btn.getAttribute('data-preset');
-        statusEl.textContent = '取得中: ' + url;
+        statusEl.textContent = tr('msgFetching', { url: url });
         const f = await NanoJSLLM.fetchModel(url, {
           onProgress: (p) => {
-            statusEl.textContent = p.cached ? 'キャッシュから読込中...' : ('ダウンロード中 ' + (p.pct !== null ? p.pct + '%' : (p.loaded / 1024).toFixed(0) + ' KB'));
+            statusEl.textContent = p.cached ? tr('msgCacheLoading') : tr('msgDownloading', { prog: (p.pct !== null ? p.pct + '%' : (p.loaded / 1024).toFixed(0) + ' KB') });
           }
         });
-        if (!f.ok) { statusEl.textContent = '取得失敗: ' + f.why; return; }
+        if (!f.ok) { statusEl.textContent = tr('msgFetchFail', { why: f.why }); return; }
         await loadBuffer(f.buffer, url, f.cached, { sourceUrl: url });
       });
     }
     document.getElementById('loadUrlBtn').addEventListener('click', async () => {
       const url = document.getElementById('urlInput').value.trim();
       if (!url) return;
-      statusEl.textContent = '取得中: ' + url;
+      statusEl.textContent = tr('msgFetching', { url: url });
       const f = await NanoJSLLM.fetchModel(url, {
         onProgress: (p) => {
-          statusEl.textContent = p.cached ? 'キャッシュから読込中...' : ('ダウンロード中 ' + (p.pct !== null ? p.pct + '%' : (p.loaded / (1024 * 1024)).toFixed(1) + ' MB'));
+          statusEl.textContent = p.cached ? tr('msgCacheLoading') : tr('msgDownloading', { prog: (p.pct !== null ? p.pct + '%' : (p.loaded / (1024 * 1024)).toFixed(1) + ' MB') });
         }
       });
-      if (!f.ok) { statusEl.textContent = '取得失敗: ' + f.why; return; }
+      if (!f.ok) { statusEl.textContent = tr('msgFetchFail', { why: f.why }); return; }
       await loadBuffer(f.buffer, url, f.cached, { sourceUrl: url });
     });
     for (const sbtn of document.querySelectorAll('[data-sample]')) {
@@ -679,30 +921,50 @@
 
       runEl.disabled = true;
       stopEl.disabled = false;
-      metricsEl.textContent = '生成中 (' + engine.backend() + ')...';
+      metricsEl.textContent = tr('msgGenerating', { backend: engine.backend() });
       const t0 = performance.now();
-      let reply = '', chunks = 0;
+      let tFirst = 0, reply = '', chunks = 0;
+      const maxTokVal = Number(maxEl.value) || 256;
+      const stopList = (stopSeqEl && stopSeqEl.value.trim()) ? stopSeqEl.value.split(',').map((s) => s.trim()).filter(Boolean) : undefined;
+      const sysTxt = sysPromptEl ? sysPromptEl.value.trim() : '';
+      const sendMsgs = sysTxt ? [{ role: 'system', content: sysTxt }].concat(messages) : messages;
       reqAbort = typeof AbortController !== 'undefined' ? new AbortController() : null;
       if (window.NanoSession) NanoSession.holdWakeLock();
       try {
         const stream = engine.chat.completions.create({
-          messages: messages,
+          messages: sendMsgs,
           images: attachedImages.length ? attachedImages : undefined,
           stream: true,
-          max_tokens: Number(maxEl.value) || 128,
+          max_tokens: maxTokVal,
           temperature: Number(tempEl.value) || 0,
           top_k: Number(topkEl.value) || 40,
           top_p: Number(toppEl.value) || 1,
           repetition_penalty: Number(reppEl.value) || 1,
           seed: Number(seedEl.value) || 1,
+          stop: stopList,
           signal: reqAbort ? reqAbort.signal : undefined,
           onPrefillProgress: (p) => {
-            metricsEl.textContent = 'プロンプト処理中: 層 ' + p.layer + '/' + p.totalLayers + ' (' + p.pct + '% / ' + p.tokens + ' tok)...';
+            metricsEl.textContent = tr('msgPrefillProg', { layer: p.layer, total: p.totalLayers, pct: p.pct, tokens: p.tokens });
+            if (telEtaV) { telEtaV.dataset.i18nLock = '1'; telEtaV.textContent = 'Prefill ' + p.pct + '%'; }
+            if (telEtaBar) telEtaBar.style.width = p.pct + '%';
           }
         });
         for await (const ch of stream) {
           const d = ch.choices[0].delta.content || '';
-          if (d) { reply += d; chunks++; replySpan.textContent = reply; chatLogEl.scrollTop = chatLogEl.scrollHeight; }
+          if (d) {
+            if (!tFirst) tFirst = performance.now();
+            reply += d; chunks++;
+            replySpan.textContent = reply;
+            chatLogEl.scrollTop = chatLogEl.scrollHeight;
+            const decSec = Math.max(0.001, (performance.now() - tFirst) / 1000);
+            const tps = chunks > 1 ? ((chunks - 1) / decSec) : (1 / Math.max(0.001, (performance.now() - t0) / 1000));
+            const eta = tps > 0 ? Math.max(0, (maxTokVal - chunks) / tps).toFixed(1) : '--';
+            const pct = Math.min(100, Math.round((chunks * 100) / maxTokVal));
+            metricsEl.textContent = tr('msgGenEta', { cur: chunks, max: maxTokVal, tps: tps.toFixed(1), eta: eta, backend: engine.backend() });
+            if (telEtaV) { telEtaV.dataset.i18nLock = '1'; telEtaV.textContent = chunks + '/' + maxTokVal + ' tok · ETA ' + eta + 's'; }
+            if (telEtaBar) telEtaBar.style.width = pct + '%';
+            if (telSpeedV) telSpeedV.textContent = tps.toFixed(1) + ' tok/s';
+          }
         }
       } finally {
         if (window.NanoSession) NanoSession.releaseWakeLock();
@@ -714,9 +976,16 @@
         liveMedia.speak(reply, { lang: (document.getElementById('langSel') && document.getElementById('langSel').value) || 'ja' });
       }
       const ms = performance.now() - t0;
+      const ttftSec = tFirst ? ((tFirst - t0) / 1000).toFixed(2) : (ms / 1000).toFixed(2);
+      const finalTps = ms > 0 ? (chunks * 1000 / ms).toFixed(1) : '0.0';
       stopEl.disabled = true;
       runEl.disabled = false;
-      metricsEl.textContent = chunks + ' 回 / ' + ms.toFixed(1) + ' ms (' + engine.backend() + ')';
+      const doneLine = tr('msgDoneMetrics', { chunks: chunks, ms: ms.toFixed(1), tps: finalTps, ttft: ttftSec, backend: engine.backend() });
+      metricsEl.textContent = doneLine;
+      if (replySpan._metaEl) replySpan._metaEl.textContent = chunks + ' tok · ' + finalTps + ' tok/s · TTFT ' + ttftSec + 's';
+      if (telEtaV) { telEtaV.dataset.i18nLock = ''; telEtaV.textContent = tr('telIdle'); }
+      if (telEtaBar) telEtaBar.style.width = '0%';
+      updateTelemetry();
     });
 
     /* リアルタイム音声認識・マイク録音(WAV+VAD)・Webカメラ読取/送信 */
@@ -734,7 +1003,7 @@
     voiceBtnEl.addEventListener('click', () => {
       if (liveMedia.isVoiceActive()) {
         liveMedia.stopVoice();
-        voiceBtnEl.textContent = '音声入力';
+        voiceBtnEl.textContent = tr('btnVoice');
         liveStatusEl.textContent = '';
         return;
       }
@@ -743,86 +1012,86 @@
         lang: lang,
         continuous: true,
         interimResults: true,
-        onInterim: (txt) => { liveStatusEl.textContent = '認識中: ' + txt; },
+        onInterim: (txt) => { liveStatusEl.textContent = tr('msgVoiceInterim', { txt: txt }); },
         onFinal: (txt) => {
           promptEl.value = (promptEl.value ? promptEl.value + ' ' : '') + txt;
-          liveStatusEl.textContent = '確定: ' + txt;
+          liveStatusEl.textContent = tr('msgVoiceFinal', { txt: txt });
           saveSessionNow();
           if (voiceAutoSendEl.checked && !runEl.disabled) runEl.click();
         },
-        onError: (err) => { liveStatusEl.textContent = '音声認識エラー: ' + err; },
-        onState: (st) => { voiceBtnEl.textContent = st === 'listening' ? '音声停止' : '音声入力'; }
+        onError: (err) => { liveStatusEl.textContent = tr('msgVoiceErr', { err: err }); },
+        onState: (st) => { voiceBtnEl.textContent = st === 'listening' ? tr('btnVoiceStop') : tr('btnVoice'); }
       });
-      if (!r.ok) liveStatusEl.textContent = 'このブラウザでは Web Speech API が利用できません（マイク録音 WAV をご利用ください）';
+      if (!r.ok) liveStatusEl.textContent = tr('msgVoiceUnsup');
     });
 
     micRecBtnEl.addEventListener('click', async () => {
       if (!micRecording) {
         const r = await liveMedia.startMicRecord({
-          onVad: (v) => { liveStatusEl.textContent = (v.active ? '発話検出' : '無音') + ' (RMS ' + v.rms + ')'; }
+          onVad: (v) => { liveStatusEl.textContent = tr(v.active ? 'msgVadSpeech' : 'msgVadSilence', { rms: v.rms }); }
         });
-        if (!r.ok) { liveStatusEl.textContent = 'マイク取得失敗: ' + r.why; return; }
+        if (!r.ok) { liveStatusEl.textContent = tr('msgMicFail', { why: r.why }); return; }
         micRecording = true;
-        micRecBtnEl.textContent = '録音終了';
+        micRecBtnEl.textContent = tr('btnMicStop');
       } else {
         const res = await liveMedia.stopMicRecord();
         micRecording = false;
-        micRecBtnEl.textContent = 'マイク録音(WAV)';
+        micRecBtnEl.textContent = tr('btnMicRec');
         if (res.ok && res.wav) {
           pendingAttachments.push({ kind: 'audio', name: 'mic-' + Date.now() + '.wav', durationSec: res.durationSec, sampleRate: res.sampleRate, mel: res.mel, wav: res.wav });
           renderAttachments();
-          liveStatusEl.textContent = '録音WAVを添付しました (' + res.durationSec + 's, ' + res.sampleRate + 'Hz)';
+          liveStatusEl.textContent = tr('msgWavAttached', { sec: res.durationSec, rate: res.sampleRate });
         } else {
-          liveStatusEl.textContent = '録音データなし';
+          liveStatusEl.textContent = tr('msgNoRecData');
         }
       }
     });
 
     const attachCamFrame = (autoSend) => {
       const fr = liveMedia.captureFrame(camVideoEl, { maxSize: 384 });
-      if (!fr.ok) { liveStatusEl.textContent = 'カメラ映像を取得できません: ' + fr.why; return; }
+      if (!fr.ok) { liveStatusEl.textContent = tr('msgCamCaptureFail', { why: fr.why }); return; }
       pendingAttachments.push({ kind: 'image', name: 'cam-' + Date.now() + '.jpg', image: fr.imageData, dataUrl: fr.dataUrl });
       renderAttachments();
-      liveStatusEl.textContent = 'カメラ映像を添付しました (' + fr.width + 'x' + fr.height + ')';
+      liveStatusEl.textContent = tr('msgCamAttached', { w: fr.width, h: fr.height });
       if (autoSend && !runEl.disabled) runEl.click();
     };
     camBtnEl.addEventListener('click', async () => {
       if (liveMedia.isCameraActive()) {
         liveMedia.stopCamera(); camPanelEl.style.display = 'none'; liveVisionOn = false;
-        document.getElementById('camLiveBtn').textContent = 'リアルタイム読取';
+        document.getElementById('camLiveBtn').textContent = tr('btnCamLive');
         return;
       }
       const r = await liveMedia.startCamera(camVideoEl);
-      if (!r.ok) { liveStatusEl.textContent = 'カメラ起動失敗: ' + r.why; return; }
+      if (!r.ok) { liveStatusEl.textContent = tr('msgCamStartFail', { why: r.why }); return; }
       camPanelEl.style.display = 'block';
-      liveStatusEl.textContent = 'カメラ起動中 (' + r.facingMode + ')';
+      liveStatusEl.textContent = tr('msgCamActive', { mode: r.facingMode });
     });
     document.getElementById('camSnapBtn').addEventListener('click', () => attachCamFrame(false));
     document.getElementById('camSendBtn').addEventListener('click', () => attachCamFrame(true));
     document.getElementById('camSwitchBtn').addEventListener('click', async () => {
       const r = await liveMedia.switchCamera(camVideoEl);
-      if (r.ok) liveStatusEl.textContent = 'カメラ切替: ' + r.facingMode;
+      if (r.ok) liveStatusEl.textContent = tr('msgCamSwitch', { mode: r.facingMode });
     });
     document.getElementById('camLiveBtn').addEventListener('click', () => {
       const btn = document.getElementById('camLiveBtn');
       if (liveVisionOn) {
-        liveMedia.stopLiveVision(); liveVisionOn = false; btn.textContent = 'リアルタイム読取'; liveStatusEl.textContent = 'リアルタイム読取を停止しました';
+        liveMedia.stopLiveVision(); liveVisionOn = false; btn.textContent = tr('btnCamLive'); liveStatusEl.textContent = tr('msgCamLiveStop');
       } else {
-        liveVisionOn = true; btn.textContent = 'リアルタイム停止';
+        liveVisionOn = true; btn.textContent = tr('btnCamLiveStop');
         liveMedia.startLiveVision(camVideoEl, {
           intervalMs: 3000, maxSize: 384,
           onFrame: (fr) => {
             if (runEl.disabled) return;
             pendingAttachments.push({ kind: 'image', name: 'live-' + Date.now() + '.jpg', image: fr.imageData, dataUrl: fr.dataUrl });
             renderAttachments();
-            liveStatusEl.textContent = 'リアルタイム映像更新 (' + fr.width + 'x' + fr.height + ')';
+            liveStatusEl.textContent = tr('msgCamLiveFrame', { w: fr.width, h: fr.height });
           }
         });
       }
     });
     document.getElementById('camCloseBtn').addEventListener('click', () => {
       liveMedia.stopCamera(); camPanelEl.style.display = 'none'; liveVisionOn = false;
-      document.getElementById('camLiveBtn').textContent = 'リアルタイム読取';
+      document.getElementById('camLiveBtn').textContent = tr('btnCamLive');
       liveStatusEl.textContent = '';
     });
     window.addEventListener('beforeunload', () => liveMedia.dispose());
@@ -831,7 +1100,7 @@
     resetChatEl.addEventListener('click', () => {
       messages = []; chatLogEl.textContent = ''; engine.reset();
       if (window.NanoSession) { if (NanoSession.getMode() === 'off') NanoSession.clear('chat'); else saveSessionNow(); }
-      metricsEl.textContent = '履歴を消去しました';
+      metricsEl.textContent = tr('msgCleared');
     });
     promptEl.addEventListener('input', saveSessionNow);
     for (const el of [maxEl, tempEl, topkEl, toppEl, reppEl, seedEl]) el.addEventListener('change', saveSessionNow);
@@ -858,16 +1127,16 @@
         chatLogEl.textContent = '';
         for (const m of messages) appendMsg(m.role, m.content);
         resetChatEl.disabled = false;
-        metricsEl.textContent = '前回セッション (' + messages.length + '件) を復元しました';
+        metricsEl.textContent = tr('msgRestoredSess', { count: messages.length });
       }
       if (saved.modelUrl && typeof saved.modelUrl === 'string') {
-        statusEl.textContent = '前回モデルをキャッシュから復元中: ' + saved.modelUrl;
+        statusEl.textContent = tr('msgRestoringModel', { url: saved.modelUrl });
         const f = await NanoJSLLM.fetchModel(saved.modelUrl);
         if (f.ok) await loadBuffer(f.buffer, saved.modelUrl, f.cached, { keepMessages: true, sourceUrl: saved.modelUrl, restored: true });
       }
     })();
   </script>
-  <template data-nj-wm="1">NJWM1|b32:PMRGC5LUNBXXE4ZCHJNSE23LHEZDQN3MN4RCYISQNBXWK3TJPBPUCUCUEJOSYITCOVUWYZC7NFSCEORCGNRGKZJYMUZTCYLFGZSWKOBVG5TGGNJZGFRTSOLCGA3DSNRSGY2SELBCMNXW45DFNZ2F643IMEZDKNRCHIRGGYJZMI4TOMZTMI3TANLBMY3DSN3CMMYTGZBYGY3GMOJRMIZTOOBXMFTGKNJQMJRTOZTBGEZTAMJTMEZTCMZTHFRDQY3EGQYWMN3EMURCYITGNFWGKIR2EJUW4ZDFPAXGQ5DNNQRCYITGN5ZG2YLUEI5CE3TBNZXWU43MNRWS24DSN53GK3TBNZRWKLLWGERCYITQOVRGY2LDL5VWK6JCHIRGGYJQMYYGGNBZHFRTENTDHBRDSYJWMU2TENJQMYYDSOJVHA2TKMDDMQ4TKZBWGM2WCNJVG44GIODCGVRDCZLDGU3DQZLGME2WGMJQGURCYITTNFTW4YLUOVZGKIR2EIYDMMRVMQ4GMYJXGBQTKNTCGA3WGNRTMU4DGZLEMI4WIODCGQYTEMRUMYZDCMBVGQ2WEODBGY3DQYTEGU2TIZRSHA2DKZTDGFRWKOBZGNTGIOJRGZSDIZJWME3DQZJWHFTDKYLCHA2DKZRXGUZDQYRSMQ2WKZRRGNSWKOJYMM3TGNZXMU2WCZRWGUYDIMZRGQYGMNZZMY2DANJCPU|ENDNJWM1</template>
-  <!-- NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiIzYmVlOGUzMWFlNmVlODU3ZmM1OTFjOTliMDY5NjI2NSIsImNvbnRlbnRfc2hhMjU2IjoiY2E5Yjk3MzNiNzA1YWY2OTdiYzEzZDg2NmY5MWIzNzg3YWZlNTBiYzdmYTEzMDEzYTMxMzM5YjhjZDQxZjdkZSIsImZpbGUiOiJpbmRleC5odG1sIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiY2EwZjBjNDk5YzI2YzhiOWE2ZTUyNTBmMDk5NTg1NTBjZDk1ZDYzNWE1NTc4ZDhiNWIxZWM1NjhlZmE1YzEwNSIsInNpZ25hdHVyZSI6IjA2MjVkOGZhNzBhNTZiMDdjNjNlODNlZGI5ZDhiNDEyMjRmMjEwNTQ1YjhhNjY4YmQ1NTRmMjg0NWZjMWNlODkzZmQ5MTZkNGU2YTY4ZTY5ZjVhYjg0NWY3NTI4YjJkNWVmMTNlZTk4YzczNzdlNWFmNjUwNDMxNDBmNzlmNDA1In0|ENDNJWM1 -->
+  <template data-nj-wm="1">NJWM1|b32:PMRGC5LUNBXXE4ZCHJNSE23LHEZDQN3MN4RCYISQNBXWK3TJPBPUCUCUEJOSYITCOVUWYZC7NFSCEORCGA4GMY3CHFSDQNJXMU4TEMDCMM2DGYRQGE4GIZTDMFTDCMLEMVTCELBCMNXW45DFNZ2F643IMEZDKNRCHIRDIN3DHA2WENBYGZSWMMZUGYZDCMRYG43DQZJSHAYGEZLBGQ3GKOLCMI2DSODCMFRWINDBGI2DOMBSMVRWCYZXG5STENZTMNSDKNRQGARCYITGNFWGKIR2EJUW4ZDFPAXGQ5DNNQRCYITGN5ZG2YLUEI5CE3TBNZXWU43MNRWS24DSN53GK3TBNZRWKLLWGERCYITQOVRGY2LDL5VWK6JCHIRGMMZWMFSTSMZUMQ4GKMDDGZRDKOBVMQ4WCZJYMUZTEMTDG43GINTCGIZDCNRTGFTDINDEMJQTGMRXGI3TEZBTGA4DCNZUGFTGMZDFGYRCYITTNFTW4YLUOVZGKIR2EJTDSZLCGA2DMNTBMVRWINZYMI2DCZLGGU2DSYLEGYZWGYLEME4TOZDEG42TCNRTGQYGKNRUGQYWCMJQHFQTIZJRGA3GCMRQGVSTKMDFHA3TKYJUGNRDKYJWGYYTANBWGBTDIYJWGNRDKNJXGY2DAYTDMY3GGZJZHEZGEMJWGFSDCOBZMFTGCMJSMVRDEZJWGQZDSNBUMNSTAZRCPU|ENDNJWM1</template>
+  <!-- NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiIwOGZjYjlkODU3ZTkyMGJjNDNiMDE4ZGZjYWYxMWRlZiIsImNvbnRlbnRfc2hhMjU2IjoiNDdjODViNDg2ZWYzNDYyMTI4NzY4ZTI4MGJlYTQ2ZTliYjQ5OGJhY2Q0YTI0NzAyZWNhYzc3ZTI3M2NkNTYwMCIsImZpbGUiOiJpbmRleC5odG1sIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiZjM2YWU5MzRkOGUwYzZiNTg1ZDlhZThlMzIyYzc2ZDZiMjIxNjMxZjQ0ZGJhMzI3MjcyZDMwODE3NDFmZmRlNiIsInNpZ25hdHVyZSI6ImY5ZWIwNDY2YWVjZDc4YjQxZWY1NDlhZDYzY2FkYTk3ZGQ3NTE2MzQwZTY0NDFhMTA5YTRlMTA2YTIwNWU1MGU4NzVhNDNiNWE2NjEwNDYwZjRhNjNiNTU3NjQwYmNmNmNlOTkyYjE2MWQxODlhZmExMmViMmU2NDI5NDRjZTBmIn0|ENDNJWM1 -->
 </body>
 </html>

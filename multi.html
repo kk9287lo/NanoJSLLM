@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ja" data-nj-wm="NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiIzYmVlOGUzMWFlNmVlODU3ZmM1OTFjOTliMDY5NjI2NSIsImNvbnRlbnRfc2hhMjU2IjoiZjUyZjRjYTIwZTQ5MWE5MDAxOWY1MjRlZTI5ZDNmNGE4Yzk2NzliNDQzYjhjZDIxYWQwOTkyNjM4ZGMyZjk3ZSIsImZpbGUiOiJtdWx0aS5odG1sIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiY2EwZjBjNDk5YzI2YzhiOWE2ZTUyNTBmMDk5NTg1NTBjZDk1ZDYzNWE1NTc4ZDhiNWIxZWM1NjhlZmE1YzEwNSIsInNpZ25hdHVyZSI6Ijg2OTczNGZmYTM1MGQ3ZmYzZTI0ZTYzMmIyOWFlMjA3ODI3ZWZlZDc5ZjQzZWY2NjliNjEyZWMyZjM4ZmZmM2EzMWRhYzZkY2ZlOGZjMTkzMmE3N2Q0OTY3YmZlYjdhYjFmZTYyMTdmZWQ1NzEzY2E5ZjU2YWE4YTc0NzQ4NTA0In0|ENDNJWM1">
+<html lang="ja" data-nj-wm="NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiIwOGZjYjlkODU3ZTkyMGJjNDNiMDE4ZGZjYWYxMWRlZiIsImNvbnRlbnRfc2hhMjU2IjoiZmZlOWNlNjYwZjM1MTNlOTZmMDZlNzhkM2E0NDkwMzFkOTQ0OTUwY2M3MzhiNDIyNDlhOTZmYjJkMzgyYmFmZCIsImZpbGUiOiJtdWx0aS5odG1sIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiZjM2YWU5MzRkOGUwYzZiNTg1ZDlhZThlMzIyYzc2ZDZiMjIxNjMxZjQ0ZGJhMzI3MjcyZDMwODE3NDFmZmRlNiIsInNpZ25hdHVyZSI6IjZhZDU5ZDI0ZDU2ODc4NzYzYTg0YTAxNTkwYjBjNjYwNDk3NzM0YTIyOGRhODJmZTFmZjE5NzlhMzJiODFkMGI4ZmM5YzJhZGYyNmIyNmI3NTU2Y2QwN2U2YTI3OWI2ZmIzYzQ4NDNlZTllZDM0N2MzODdhN2YxNzJjM2ZlMjBkIn0|ENDNJWM1">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -15,9 +15,18 @@
       --ink: #1a2230; --muted: #5d6574; --line: #e2dcd0; --line-strong: #c9c0b0;
       --accent: #1c2b45; --accent-hover: #293e63; --gold: #b08d57;
       --ok: #1d6b42; --warn: #9a5b13; --danger: #b8332a;
-      --radius: 12px; --radius-sm: 8px;
-      --shadow: 0 1px 2px rgba(28, 43, 69, 0.05), 0 4px 12px rgba(28, 43, 69, 0.03);
+      --radius: 10px; --radius-sm: 7px;
+      --shadow: 0 1px 2px rgba(20, 24, 31, 0.04);
     }
+    body.dark {
+      --bg: #111317; --paper: #171a21; --subtle: #1d212a; --field: #12151b;
+      --ink: #e6e9ef; --muted: #8b93a3; --line: #262b36; --line-strong: #343b4a;
+      --accent: #e6e9ef; --accent-hover: #ffffff; --gold: #c8a464;
+      --ok: #34d399; --warn: #eab308; --danger: #e05248;
+      --shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+    }
+    body.dark button:not(.sec):not(.danger) { color: #111317; }
+    body.dark .res-box { background: #12151b; }
     * { box-sizing: border-box; }
     body {
       margin: 0 auto; max-width: 1020px; padding: 24px 18px 48px;
@@ -63,8 +72,8 @@
     .note { font-size: 0.8rem; color: var(--muted); }
     footer { margin-top: 24px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 0.78rem; color: var(--muted); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
   </style>
-  <meta name="x-nanojsllm-provenance" content="NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiIzYmVlOGUzMWFlNmVlODU3ZmM1OTFjOTliMDY5NjI2NSIsImNvbnRlbnRfc2hhMjU2IjoiZjUyZjRjYTIwZTQ5MWE5MDAxOWY1MjRlZTI5ZDNmNGE4Yzk2NzliNDQzYjhjZDIxYWQwOTkyNjM4ZGMyZjk3ZSIsImZpbGUiOiJtdWx0aS5odG1sIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiY2EwZjBjNDk5YzI2YzhiOWE2ZTUyNTBmMDk5NTg1NTBjZDk1ZDYzNWE1NTc4ZDhiNWIxZWM1NjhlZmE1YzEwNSIsInNpZ25hdHVyZSI6Ijg2OTczNGZmYTM1MGQ3ZmYzZTI0ZTYzMmIyOWFlMjA3ODI3ZWZlZDc5ZjQzZWY2NjliNjEyZWMyZjM4ZmZmM2EzMWRhYzZkY2ZlOGZjMTkzMmE3N2Q0OTY3YmZlYjdhYjFmZTYyMTdmZWQ1NzEzY2E5ZjU2YWE4YTc0NzQ4NTA0In0|ENDNJWM1">
-  <!-- NJWM1|hex:7b22617574686f7273223a5b226b6b393238376c6f222c2250686f656e69785f415054225d2c226275696c645f6964223a223362656538653331616536656538353766633539316339396230363936323635222c22636f6e74656e745f736861323536223a2266353266346361323065343931613930303139663532346565323964336634613863393637396234343362386364323161643039393236333864633266393765222c2266696c65223a226d756c74692e68746d6c222c22666f726d6174223a226e616e6f6a736c6c6d2d70726f76656e616e63652d7631222c227075626c69635f6b6579223a2263613066306334393963323663386239613665353235306630393935383535306364393564363335613535373864386235623165633536386566613563313035222c227369676e6174757265223a223836393733346666613335306437666633653234653633326232396165323037383237656665643739663433656636363962363132656332663338666666336133316461633664636665386663313933326137376434393637626665623761623166653632313766656435373133636139663536616138613734373438353034227d|ENDNJWM1 -->
+  <meta name="x-nanojsllm-provenance" content="NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiIwOGZjYjlkODU3ZTkyMGJjNDNiMDE4ZGZjYWYxMWRlZiIsImNvbnRlbnRfc2hhMjU2IjoiZmZlOWNlNjYwZjM1MTNlOTZmMDZlNzhkM2E0NDkwMzFkOTQ0OTUwY2M3MzhiNDIyNDlhOTZmYjJkMzgyYmFmZCIsImZpbGUiOiJtdWx0aS5odG1sIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiZjM2YWU5MzRkOGUwYzZiNTg1ZDlhZThlMzIyYzc2ZDZiMjIxNjMxZjQ0ZGJhMzI3MjcyZDMwODE3NDFmZmRlNiIsInNpZ25hdHVyZSI6IjZhZDU5ZDI0ZDU2ODc4NzYzYTg0YTAxNTkwYjBjNjYwNDk3NzM0YTIyOGRhODJmZTFmZjE5NzlhMzJiODFkMGI4ZmM5YzJhZGYyNmIyNmI3NTU2Y2QwN2U2YTI3OWI2ZmIzYzQ4NDNlZTllZDM0N2MzODdhN2YxNzJjM2ZlMjBkIn0|ENDNJWM1">
+  <!-- NJWM1|hex:7b22617574686f7273223a5b226b6b393238376c6f222c2250686f656e69785f415054225d2c226275696c645f6964223a223038666362396438353765393230626334336230313864666361663131646566222c22636f6e74656e745f736861323536223a2266666539636536363066333531336539366630366537386433613434393033316439343439353063633733386234323234396139366662326433383262616664222c2266696c65223a226d756c74692e68746d6c222c22666f726d6174223a226e616e6f6a736c6c6d2d70726f76656e616e63652d7631222c227075626c69635f6b6579223a2266333661653933346438653063366235383564396165386533323263373664366232323136333166343464626133323732373264333038313734316666646536222c227369676e6174757265223a223661643539643234643536383738373633613834613031353930623063363630343937373334613232386461383266653166663139373961333262383164306238666339633261646632366232366237353536636430376536613237396236666233633438343365653965643334376333383761376631373263336665323064227d|ENDNJWM1 -->
 </head>
 <body>
   <header>
@@ -76,6 +85,7 @@
       <a href="./index.html" data-i18n="navChat">チャットへ戻る</a>
       <a href="./editor.html" data-i18n="navEditor">モデル編集</a>
       <a href="./embed.html" data-i18n="navEmbed">埋込版</a>
+      <button id="themeToggle" type="button" class="sec" style="padding:3px 9px;font-size:0.78rem;" data-i18n="btnThemeDark">ダーク</button>
       <select id="langSel" aria-label="Language" style="padding:3px 6px;"></select>
     </nav>
   </header>
@@ -146,8 +156,10 @@
       <button id="runAllBtn" type="button" disabled data-i18n="btnRunAll">一斉比較</button>
       <button id="runPipeBtn" class="sec" type="button" disabled data-i18n="btnPipe">リレー実行</button>
       <button id="runDebateBtn" class="sec" type="button" disabled data-i18n="btnDebate">AI討論</button>
+      <button id="runEnsembleBtn" class="sec" type="button" data-i18n="btnEnsemble">ロジット平均化アンサンブル実行</button>
       <span id="runInfo" class="note"></span>
     </div>
+    <div id="topoNote" class="note" style="margin-top:6px;font-family:ui-monospace,Consolas,monospace;font-variant-numeric:tabular-nums;"></div>
     <div id="results" class="grid"></div>
   </fieldset>
 
@@ -191,6 +203,55 @@
   <script src="./nanojsllm.js"></script>
   <script>
     if (window.NanoI18n) NanoI18n.mountSelect(document.getElementById('langSel'));
+    (function initMultiExtras() {
+      const btn = document.getElementById('themeToggle');
+      const tr = (k) => (window.NanoI18n ? NanoI18n.t(k) : k);
+      const setTh = (dark) => {
+        document.body.classList.toggle('dark', !!dark);
+        if (btn) { btn.setAttribute('data-i18n', dark ? 'btnThemeLight' : 'btnThemeDark'); btn.textContent = tr(dark ? 'btnThemeLight' : 'btnThemeDark'); }
+        try { localStorage.setItem('nanojsllm_theme', dark ? 'dark' : 'light'); } catch (e) {}
+      };
+      try { if (localStorage.getItem('nanojsllm_theme') === 'dark') setTh(true); } catch (e) {}
+      if (btn) btn.addEventListener('click', () => setTh(!document.body.classList.contains('dark')));
+      const topoEl = document.getElementById('topoNote');
+      if (topoEl && window.NanoJSLLM && typeof NanoJSLLM.recommendReplicaTopology === 'function') {
+        const s = NanoJSLLM.recommendReplicaTopology(256 * 1024 * 1024);
+        const l = NanoJSLLM.recommendReplicaTopology(6 * 1024 * 1024 * 1024);
+        topoEl.textContent = 'Adaptive Replica Policy · <=512MB: ' + s.replicas + 'x (' + s.mode + ') · >=2.5GB: ' + l.replicas + 'x (' + l.mode + ', budget ' + l.budgetMB + ' MB)';
+      }
+      const ensBtn = document.getElementById('runEnsembleBtn');
+      if (ensBtn) {
+        ensBtn.addEventListener('click', async () => {
+          const ri = document.getElementById('runInfo');
+          const resEl = document.getElementById('results');
+          const promptTxt = (document.getElementById('prompt') && document.getElementById('prompt').value) || '';
+          const maxT = Number((document.getElementById('maxTok') && document.getElementById('maxTok').value) || 64);
+          if (!promptTxt.trim()) return;
+          ensBtn.disabled = true;
+          if (ri) ri.textContent = 'Running Logit-Averaged Ensemble (Q4_0 + Q8_0)...';
+          try {
+            const [f4, f8] = await Promise.all([NanoJSLLM.fetchModel('./model/js-nano.q4_0.gguf'), NanoJSLLM.fetchModel('./model/js-nano.q8_0.gguf')]);
+            if (!f4.ok || !f8.ok) throw new Error('Failed to fetch preset models for ensemble');
+            const M4 = NanoJSLLM.load(NanoJSLLM.parse(new Uint8Array(f4.buffer)));
+            const M8 = NanoJSLLM.load(NanoJSLLM.parse(new Uint8Array(f8.buffer)));
+            const pool = NanoJSLLM.createAdaptiveReplicaPool();
+            pool.addReplica(M4, { id: 'q4_0', weight: 0.4 });
+            pool.addReplica(M8, { id: 'q8_0', weight: 0.6 });
+            const out = await pool.completeEnsemble({ prompt: promptTxt, max_tokens: maxT, temperature: 0 });
+            pool.destroy();
+            if (ri) ri.textContent = 'Ensemble: ' + out.replicasUsed + ' models · ' + out.tokens + ' tok · ' + out.tokPerSec + ' tok/s (' + out.ms + ' ms)';
+            if (resEl) {
+              const box = document.createElement('div');
+              box.className = 'res-box';
+              box.innerHTML = '<div class="res-head">Logit-Averaged Ensemble (' + out.replicasUsed + 'x · ' + out.tokPerSec + ' tok/s)</div><div class="res-body"></div>';
+              box.querySelector('.res-body').textContent = out.text;
+              resEl.prepend(box);
+            }
+          } catch (e) { if (ri) ri.textContent = 'Error: ' + e.message; }
+          finally { ensBtn.disabled = false; }
+        });
+      }
+    })();
 
     const vrt = NanoJSLLM.createVirtualRuntime({ autoEvict: true });
     const mesh = NanoJSLLM.createMesh();
@@ -465,7 +526,7 @@
     });
     renderCouncilSeats();
   </script>
-  <template data-nj-wm="1">NJWM1|b32:PMRGC5LUNBXXE4ZCHJNSE23LHEZDQN3MN4RCYISQNBXWK3TJPBPUCUCUEJOSYITCOVUWYZC7NFSCEORCGNRGKZJYMUZTCYLFGZSWKOBVG5TGGNJZGFRTSOLCGA3DSNRSGY2SELBCMNXW45DFNZ2F643IMEZDKNRCHIRGMNJSMY2GGYJSGBSTIOJRME4TAMBRHFTDKMRUMVSTEOLEGNTDIYJYMM4TMNZZMI2DIM3CHBRWIMRRMFSDAOJZGI3DGODEMMZGMOJXMURCYITGNFWGKIR2EJWXK3DUNEXGQ5DNNQRCYITGN5ZG2YLUEI5CE3TBNZXWU43MNRWS24DSN53GK3TBNZRWKLLWGERCYITQOVRGY2LDL5VWK6JCHIRGGYJQMYYGGNBZHFRTENTDHBRDSYJWMU2TENJQMYYDSOJVHA2TKMDDMQ4TKZBWGM2WCNJVG44GIODCGVRDCZLDGU3DQZLGME2WGMJQGURCYITTNFTW4YLUOVZGKIR2EI4DMOJXGM2GMZTBGM2TAZBXMZTDGZJSGRSTMMZSMIZDSYLFGIYDOOBSG5SWMZLEG44WMNBTMVTDMNRZMI3DCMTFMMZGMMZYMZTGMM3BGMYWIYLDGZSGGZTFHBTGGMJZGMZGCNZXMQ2DSNRXMJTGKYRXMFRDCZTFGYZDCN3GMVSDKNZRGNRWCOLGGU3GCYJYME3TINZUHA2TANBCPU|ENDNJWM1</template>
-  <!-- NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiIzYmVlOGUzMWFlNmVlODU3ZmM1OTFjOTliMDY5NjI2NSIsImNvbnRlbnRfc2hhMjU2IjoiZjUyZjRjYTIwZTQ5MWE5MDAxOWY1MjRlZTI5ZDNmNGE4Yzk2NzliNDQzYjhjZDIxYWQwOTkyNjM4ZGMyZjk3ZSIsImZpbGUiOiJtdWx0aS5odG1sIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiY2EwZjBjNDk5YzI2YzhiOWE2ZTUyNTBmMDk5NTg1NTBjZDk1ZDYzNWE1NTc4ZDhiNWIxZWM1NjhlZmE1YzEwNSIsInNpZ25hdHVyZSI6Ijg2OTczNGZmYTM1MGQ3ZmYzZTI0ZTYzMmIyOWFlMjA3ODI3ZWZlZDc5ZjQzZWY2NjliNjEyZWMyZjM4ZmZmM2EzMWRhYzZkY2ZlOGZjMTkzMmE3N2Q0OTY3YmZlYjdhYjFmZTYyMTdmZWQ1NzEzY2E5ZjU2YWE4YTc0NzQ4NTA0In0|ENDNJWM1 -->
+  <template data-nj-wm="1">NJWM1|b32:PMRGC5LUNBXXE4ZCHJNSE23LHEZDQN3MN4RCYISQNBXWK3TJPBPUCUCUEJOSYITCOVUWYZC7NFSCEORCGA4GMY3CHFSDQNJXMU4TEMDCMM2DGYRQGE4GIZTDMFTDCMLEMVTCELBCMNXW45DFNZ2F643IMEZDKNRCHIRGMZTFHFRWKNRWGBTDGNJRGNSTSNTGGA3GKNZYMQZWCNBUHEYDGMLEHE2DIOJVGBRWGNZTHBRDIMRSGQ4WCOJWMZRDEZBTHAZGEYLGMQRCYITGNFWGKIR2EJWXK3DUNEXGQ5DNNQRCYITGN5ZG2YLUEI5CE3TBNZXWU43MNRWS24DSN53GK3TBNZRWKLLWGERCYITQOVRGY2LDL5VWK6JCHIRGMMZWMFSTSMZUMQ4GKMDDGZRDKOBVMQ4WCZJYMUZTEMTDG43GINTCGIZDCNRTGFTDINDEMJQTGMRXGI3TEZBTGA4DCNZUGFTGMZDFGYRCYITTNFTW4YLUOVZGKIR2EI3GCZBVHFSDENDEGU3DQNZYG43DGYJYGRQTAMJVHEYGEMDDGY3DANBZG43TGNDBGIZDQZDBHAZGMZJRMZTDCOJXHFQTGMTCHAYWIMDCHBTGGOLDGJQWIZRSGZRDENTCG42TKNTDMQYDOZJWMEZDOOLCGZTGEM3DGQ4DIM3FMU4WKZBTGQ3WGMZYG5QTOZRRG4ZGGM3GMUZDAZBCPU|ENDNJWM1</template>
+  <!-- NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiIwOGZjYjlkODU3ZTkyMGJjNDNiMDE4ZGZjYWYxMWRlZiIsImNvbnRlbnRfc2hhMjU2IjoiZmZlOWNlNjYwZjM1MTNlOTZmMDZlNzhkM2E0NDkwMzFkOTQ0OTUwY2M3MzhiNDIyNDlhOTZmYjJkMzgyYmFmZCIsImZpbGUiOiJtdWx0aS5odG1sIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiZjM2YWU5MzRkOGUwYzZiNTg1ZDlhZThlMzIyYzc2ZDZiMjIxNjMxZjQ0ZGJhMzI3MjcyZDMwODE3NDFmZmRlNiIsInNpZ25hdHVyZSI6IjZhZDU5ZDI0ZDU2ODc4NzYzYTg0YTAxNTkwYjBjNjYwNDk3NzM0YTIyOGRhODJmZTFmZjE5NzlhMzJiODFkMGI4ZmM5YzJhZGYyNmIyNmI3NTU2Y2QwN2U2YTI3OWI2ZmIzYzQ4NDNlZTllZDM0N2MzODdhN2YxNzJjM2ZlMjBkIn0|ENDNJWM1 -->
 </body>
 </html>

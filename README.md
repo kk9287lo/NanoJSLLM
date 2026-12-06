@@ -1,6 +1,6 @@
-# NanoJSLLM
+<p align="center"><img src="assets/logo.png" alt="NanoJSLLM" width="220"></p>
 
-<img width="512" height="512" alt="logo" src="https://github.com/user-attachments/assets/c2ea9dde-924c-4ddd-82b6-99f1ff21d991" />
+# NanoJSLLM
 
 Languages: English | [日本語](docs/README.ja.md) | [简体中文](docs/README.zh-CN.md) | [繁體中文](docs/README.zh-TW.md) | [한국어](docs/README.ko.md) | [Español](docs/README.es.md) | [Français](docs/README.fr.md) | [Deutsch](docs/README.de.md) | [Italiano](docs/README.it.md) | [Português](docs/README.pt.md) | [Русский](docs/README.ru.md) | [العربية](docs/README.ar.md) | [हिन्दी](docs/README.hi.md) | [Bahasa Indonesia](docs/README.id.md) | [Tiếng Việt](docs/README.vi.md) | [ไทย](docs/README.th.md) | [Türkçe](docs/README.tr.md) | [Nederlands](docs/README.nl.md) | [Polski](docs/README.pl.md) | [Українська](docs/README.uk.md) | [Svenska](docs/README.sv.md) | [Dansk](docs/README.da.md) | [Suomi](docs/README.fi.md) | [Norsk](docs/README.nb.md) | [Čeština](docs/README.cs.md) | [Ελληνικά](docs/README.el.md) | [עברית](docs/README.he.md) | [فارسی](docs/README.fa.md) | [Română](docs/README.ro.md) | [Magyar](docs/README.hu.md)
 
@@ -119,8 +119,8 @@ Reference CPU throughput on bundled models (`npm run bench`, `goldenMaxErr = 0`)
 All 27 source/HTML files (47 layers) and 3 bundled models (9 layers) carry passive ASCII Ed25519 watermarks (`PROVENANCE.json`):
 
 - Author: `kk9287lo` (a.k.a. `Phoenix_APT`)
-- Build ID: `fad827c79b1069c8283afb671bda45ee`
-- Ed25519 Public Key: `dd803164b4efba4fa8c77b5471fa945ea1b4d1f7e34d7b9c9aa31bb2dbf09bfe`
+- Build ID: `4a2c350a3fb19f0fa6a7e2fd3a900049`
+- Ed25519 Public Key: `d4f8e4b962889d22dcdbb6db6f6f64f0ce6917a516af482880a22356a97b68a8`
 
 ## Support
 

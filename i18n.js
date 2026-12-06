@@ -520,18 +520,189 @@
     }
   } catch (e) {}
 
+  const EXTRA = {
+    // index.html static keys
+    hwMeasuring: { ja: '環境を計測中...', en: 'Measuring device hardware...' },
+    btnTryPreset: { ja: 'まずは試す: js-nano Q4_0', en: 'Try: js-nano Q4_0' },
+    btnVoice: { ja: '音声入力', en: 'Voice Input' },
+    btnVoiceStop: { ja: '音声停止', en: 'Stop Voice' },
+    btnMicRec: { ja: 'マイク録音(WAV)', en: 'Mic Record (WAV)' },
+    btnMicStop: { ja: '録音終了', en: 'Stop Recording' },
+    btnCam: { ja: 'カメラ', en: 'Camera' },
+    lblAutoSend: { ja: '発話後に自動送信', en: 'Auto-send after speech' },
+    lblTts: { ja: '音声読み上げ', en: 'Read aloud (TTS)' },
+    btnCamSnap: { ja: '撮影して添付', en: 'Snap & Attach' },
+    btnCamSend: { ja: '撮影して即送信', en: 'Snap & Send' },
+    btnCamSwitch: { ja: 'カメラ切替', en: 'Switch Camera' },
+    btnCamLive: { ja: 'リアルタイム読取', en: 'Live Vision' },
+    btnCamLiveStop: { ja: 'リアルタイム停止', en: 'Stop Live Vision' },
+    btnCamClose: { ja: '閉じる', en: 'Close' },
+    defaultPrompt: { ja: 'Windowsで開いているポートを確認したい', en: 'Check which ports are open on Windows' },
+    hintCtrlEnter: { ja: '(Ctrl+Enter で送信)', en: '(Ctrl+Enter to send)' },
+    optScriptInline: { ja: '1行スクリプト (embed-kit.js / インライン)', en: '1-line script (embed-kit.js / inline)' },
+    optScriptFloat: { ja: '1行スクリプト (embed-kit.js / 右下フローティング)', en: '1-line script (embed-kit.js / floating)' },
+    optIframe: { ja: '素の iframe', en: 'Plain iframe' },
+    // editor.html static keys
+    dropMain: { ja: '.gguf / .safetensors をここにドロップ', en: 'Drop .gguf / .safetensors here' },
+    btnSetQ8: { ja: 'Q8_0化', en: 'Convert to Q8_0' },
+    optSlerp: { ja: 'SLERP (球面補間)', en: 'SLERP (Spherical)' },
+    optLinear: { ja: 'Linear (線形補間)', en: 'Linear' },
+    optTies: { ja: 'TIES (符号合意)', en: 'TIES' },
+    optDare: { ja: 'DARE (ランダム間引き)', en: 'DARE' },
+    lblAlpha: { ja: '比率 α (B の重み)', en: 'Ratio α (weight B)' },
+    dropMerge: { ja: '合成する 2つ目のモデルをドロップ', en: 'Drop 2nd model to merge' },
+    secLora: { ja: 'LoRA / Logit Lens 診断', en: 'LoRA & Logit Lens' },
+    btnLoraRun: { ja: 'ステアリング適用', en: 'Apply Steering' },
+    btnLens: { ja: 'Logit Lens 解析', en: 'Run Logit Lens' },
+    hintLora: { ja: '選択層の活性化へステアリングベクトルを加算し推論変化を確認します', en: 'Add a steering vector to the selected layer and inspect logit shifts' },
+    // multi.html static keys
+    multiTitle: { ja: 'NanoJSLLM マルチモデル・外部連携', en: 'NanoJSLLM Multi-Model & External Mesh' },
+    multiSub: { ja: '複数ローカルモデルの並列実行・外部 AI 連携・モデル合議', en: 'Parallel local models, external AI providers, and model council' },
+    secProfile: { ja: 'ブラウザ容量プロファイル', en: 'Browser Memory Profile' },
+    lblMemUsed: { ja: '使用メモリ', en: 'Memory Used' },
+    secMount: { ja: 'ローカルモデル複数マウント', en: 'Mount Multiple Local Models' },
+    btnPickMulti: { ja: 'モデルを追加', en: 'Add Model' },
+    btnMountBoth: { ja: 'Q4 + Q8 を同時マウント', en: 'Mount Q4 + Q8' },
+    btnClearAll: { ja: '全てアンロード', en: 'Unload All' },
+    dropMulti: { ja: '複数の .gguf / .safetensors をドロップ', en: 'Drop multiple .gguf / .safetensors files' },
+    thVId: { ja: '仮想ID', en: 'Virtual ID' },
+    thState: { ja: '状態', en: 'State' },
+    thSize: { ja: 'サイズ', en: 'Size' },
+    thBackend: { ja: 'バックエンド', en: 'Backend' },
+    thPageIn: { ja: 'ページイン', en: 'Page-ins' },
+    thAction: { ja: '操作', en: 'Action' },
+    lblProvider: { ja: 'プロバイダ', en: 'Provider' },
+    optOpenAI: { ja: 'OpenAI 互換 API', en: 'OpenAI-compatible API' },
+    lblNodeId: { ja: 'ノードID', en: 'Node ID' },
+    phNodeId: { ja: '例: ext-gpt', en: 'e.g. ext-gpt' },
+    lblModelName: { ja: 'モデル名', en: 'Model Name' },
+    phModelName: { ja: '例: gpt-4o-mini', en: 'e.g. gpt-4o-mini' },
+    lblEndpoint: { ja: 'エンドポイント URL', en: 'Endpoint URL' },
+    phEndpoint: { ja: 'https://api.openai.com/v1/chat/completions', en: 'https://api.openai.com/v1/chat/completions' },
+    phApiKey: { ja: 'API キー (ローカルメモリのみ保持)', en: 'API Key (held in memory only)' },
+    lblExtNodes: { ja: '登録済み外部ノード', en: 'Registered External Nodes' },
+    secCompare: { ja: '並列比較・リレー実行', en: 'Parallel Compare & Pipeline' },
+    lblQuota: { ja: '同時実行上限', en: 'Concurrency Limit' },
+    btnRunAll: { ja: '全モデル同時実行', en: 'Run All Models' },
+    secCouncil: { ja: 'マルチモデル合議 (Council)', en: 'Multi-Model Council' },
+    lblLayout: { ja: '合議形式', en: 'Layout' },
+    optRoundtable: { ja: '円卓 (Roundtable)', en: 'Roundtable' },
+    optPanel: { ja: 'パネル討論 (Panel)', en: 'Panel' },
+    optAdversarial: { ja: '対抗討論 (Adversarial)', en: 'Adversarial' },
+    optPyramid: { ja: 'ピラミッド統合 (Pyramid)', en: 'Pyramid' },
+    lblRounds: { ja: 'ラウンド数', en: 'Rounds' },
+    btnSyncSeats: { ja: '席を同期', en: 'Sync Seats' },
+    btnCouncil: { ja: '合議を開始', en: 'Start Council' },
+    lblSeatMap: { ja: '座席マップ', en: 'Seat Map' },
+    lblRoleAssign: { ja: '役割割り当て', en: 'Role Assignment' },
+    lblCouncilCtx: { ja: '合議コンテキスト', en: 'Council Context' },
+    phCouncilCtx: { ja: '議論の前提条件や制約を入力...', en: 'Enter background context or constraints...' },
+    embedTitle: { ja: 'NanoJSLLM 埋込ウィジェット', en: 'NanoJSLLM Embed Widget' },
+    // Dynamic status & progress messages (index.html)
+    lblUser: { ja: '自分', en: 'You' },
+    lblAssistant: { ja: 'AI', en: 'AI' },
+    sessMsgPersist: { ja: 'セッション保持 ON（スマホを閉じても復元）', en: 'Keep Session: ON (Restores after closing)' },
+    sessMsgTab: { ja: 'セッション保持: タブ内のみ', en: 'Keep Session: Tab Only' },
+    sessMsgOff: { ja: 'セッション保持: OFF（保存データを消去しました）', en: 'Keep Session: OFF (Saved data cleared)' },
+    hwUnknown: { ja: '不明', en: 'Unknown' },
+    hwNone: { ja: 'なし', en: 'None' },
+    hwSkip: { ja: '環境計測スキップ', en: 'Hardware probe skipped' },
+    hwSummary: { ja: '一括目安: {file}・ローカルは2GB超ストリーミング対応（RAM {ram}{vram} / GPU: {gpu} / ctx {ctx}）', en: 'Single-buffer cap: {file} · Local >2GB streaming supported (RAM {ram}{vram} / GPU: {gpu} / ctx {ctx})' },
+    hwVram: { ja: ' / VRAM目安 {vram}', en: ' / VRAM est. {vram}' },
+    msgParsing: { ja: '{name} を解析中 ({mb} MB)...', en: 'Parsing {name} ({mb} MB)...' },
+    msgStreamParsing: { ja: '{name} をストリーミング解析中 ({mb} MB)...', en: 'Streaming-parsing {name} ({mb} MB)...' },
+    msgParseFail: { ja: '解析失敗: {why}', en: 'Parse failed: {why}' },
+    msgLoadFail: { ja: '読込失敗: {why}', en: 'Load failed: {why}' },
+    msgLoadingLayers: { ja: '{name} をロード中 {pct}% ({layer}/{total} 層)...', en: 'Loading {name} {pct}% ({layer}/{total} layers)...' },
+    msgReady: { ja: '準備完了 [{flags}] {name} (L={L}, D={D}, V={V})', en: 'Ready [{flags}] {name} (L={L}, D={D}, V={V})' },
+    flagCached: { ja: 'キャッシュ済', en: 'cached' },
+    flagRestored: { ja: 'セッション復元', en: 'restored' },
+    flagStreaming: { ja: 'ストリーミング', en: 'streaming' },
+    attImg: { ja: '[画像] {name}', en: '[Image] {name}' },
+    attAud: { ja: '[音声] {name} ({sec}s)', en: '[Audio] {name} ({sec}s)' },
+    attDoc: { ja: '[文書] {name} ({chars}文字)', en: '[Doc] {name} ({chars} chars)' },
+    visionLoading: { ja: 'Vision mmproj を読込中: {name}...', en: 'Loading Vision mmproj: {name}...' },
+    visionFail: { ja: 'Vision 読込失敗: {why}', en: 'Vision load failed: {why}' },
+    visionReady: { ja: 'Vision 準備完了: {name} ({size}px, patch={patch}, outDim={outDim})', en: 'Vision ready: {name} ({size}px, patch={patch}, outDim={outDim})' },
+    hintAttachReady: { ja: '読める添付: 文書(.txt/.md/.json/.csv等) | 画像: Vision 有効 | WAV: 長さ・Mel形状のみ', en: 'Readable: Docs (.txt/.md/.json/.csv) | Image: Vision enabled | WAV: metadata/mel only' },
+    msgFetching: { ja: '取得中: {url}', en: 'Fetching: {url}' },
+    msgCacheLoading: { ja: 'キャッシュから読込中...', en: 'Loading from cache...' },
+    msgDownloading: { ja: 'ダウンロード中 {prog}', en: 'Downloading {prog}' },
+    msgFetchFail: { ja: '取得失敗: {why}', en: 'Fetch failed: {why}' },
+    msgGenerating: { ja: '生成中 ({backend})...', en: 'Generating ({backend})...' },
+    msgPrefillProg: { ja: 'プロンプト処理中: 層 {layer}/{total} ({pct}% / {tokens} tok)...', en: 'Prefilling prompt: layer {layer}/{total} ({pct}% / {tokens} tok)...' },
+    msgMetrics: { ja: '{chunks} tok / {ms} ms ({tps} tok/s, {backend})', en: '{chunks} tok / {ms} ms ({tps} tok/s, {backend})' },
+    msgVoiceInterim: { ja: '認識中: {txt}', en: 'Listening: {txt}' },
+    msgVoiceFinal: { ja: '確定: {txt}', en: 'Recognized: {txt}' },
+    msgVoiceErr: { ja: '音声認識エラー: {err}', en: 'Voice error: {err}' },
+    msgVoiceUnsup: { ja: 'このブラウザでは Web Speech API が利用できません（マイク録音 WAV をご利用ください）', en: 'Web Speech API is unavailable in this browser (use Mic Record WAV instead)' },
+    msgVadSpeech: { ja: '発話検出 (RMS {rms})', en: 'Speech detected (RMS {rms})' },
+    msgVadSilence: { ja: '無音 (RMS {rms})', en: 'Silence (RMS {rms})' },
+    msgMicFail: { ja: 'マイク取得失敗: {why}', en: 'Mic error: {why}' },
+    msgWavAttached: { ja: '録音WAVを添付しました ({sec}s, {rate}Hz)', en: 'Attached recorded WAV ({sec}s, {rate}Hz)' },
+    msgNoRecData: { ja: '録音データなし', en: 'No recording data' },
+    msgCamCaptureFail: { ja: 'カメラ映像を取得できません: {why}', en: 'Camera capture failed: {why}' },
+    msgCamAttached: { ja: 'カメラ映像を添付しました ({w}x{h})', en: 'Attached camera frame ({w}x{h})' },
+    msgCamStartFail: { ja: 'カメラ起動失敗: {why}', en: 'Camera start failed: {why}' },
+    msgCamActive: { ja: 'カメラ起動中 ({mode})', en: 'Camera active ({mode})' },
+    msgCamSwitch: { ja: 'カメラ切替: {mode}', en: 'Camera switched: {mode}' },
+    msgCamLiveStop: { ja: 'リアルタイム読取を停止しました', en: 'Live Vision stopped' },
+    msgCamLiveFrame: { ja: 'リアルタイム映像更新 ({w}x{h})', en: 'Live Vision frame ({w}x{h})' },
+    msgCleared: { ja: '履歴を消去しました', en: 'History cleared' },
+    msgRestoredSess: { ja: '前回セッション ({count}件) を復元しました', en: 'Restored previous session ({count} msgs)' },
+    msgRestoringModel: { ja: '前回モデルをキャッシュから復元中: {url}', en: 'Restoring previous model from cache: {url}' },
+    lblItems: { ja: '[{n}件]', en: '[{n} items]' },
+    // Commercial-grade telemetry, ETA, theme, and engine settings
+    btnThemeDark: { ja: 'ダーク', en: 'Dark' },
+    btnThemeLight: { ja: 'ライト', en: 'Light' },
+    telRuntime: { ja: '実行バックエンド', en: 'Runtime' },
+    telMemory: { ja: 'メモリ (Heap / RAM)', en: 'Memory (Heap / RAM)' },
+    telGpu: { ja: 'GPU / KV キャッシュ', en: 'GPU / KV Cache' },
+    telSpeed: { ja: 'スループット', en: 'Throughput' },
+    telEta: { ja: '進捗 / 推定残り時間', en: 'Progress / ETA' },
+    telIdle: { ja: '待機中', en: 'Idle' },
+    lblSysPrompt: { ja: 'システムプロンプト', en: 'System Prompt' },
+    phSysPrompt: { ja: 'モデルの役割や出力形式の指示（任意）', en: 'Optional system instruction for role or output format' },
+    lblLowMem: { ja: '低メモリ / 低VRAM モード', en: 'Low-Memory / Low-VRAM' },
+    optAuto: { ja: '自動 (Auto)', en: 'Auto' },
+    optLowMemOn: { ja: 'ON (Ping-Pong + Q8 KV)', en: 'ON (Ping-Pong + Q8 KV)' },
+    optLowMemOff: { ja: 'OFF (最高速・全常駐優先)', en: 'OFF (Max Speed)' },
+    lblVramBudget: { ja: 'VRAM 予算 (MB / 0=自動)', en: 'VRAM Budget (MB, 0=Auto)' },
+    lblKvQuant: { ja: 'KV キャッシュ量子化', en: 'KV Cache Quant' },
+    optKvQ8: { ja: 'Q8 (INT8 / VRAM半減)', en: 'Q8 (INT8 -50% VRAM)' },
+    optKvF16: { ja: 'F16 (標準)', en: 'F16 (Standard)' },
+    lblStopSeq: { ja: '停止文字列 (カンマ区切り)', en: 'Stop Sequences (comma-sep)' },
+    lblTrace: { ja: '処理詳細・ボトルネック計測 (Profiler)', en: 'Execution Trace & Bottleneck Profiler' },
+    btnApplyEngine: { ja: 'エンジン設定を適用', en: 'Apply Engine Settings' },
+    msgEngineApplied: { ja: 'エンジン設定を更新しました（次回モデル読込または新規会話から反映）', en: 'Engine settings updated (applies on next load or new session)' },
+    msgGenEta: { ja: '生成中 {cur}/{max} tok · {tps} tok/s · 残り約 {eta}s ({backend})', en: 'Generating {cur}/{max} tok · {tps} tok/s · ETA {eta}s ({backend})' },
+    msgLoadEta: { ja: '{name} ロード中 {pct}% ({layer}/{total}層) · 残り約 {eta}s', en: 'Loading {name} {pct}% ({layer}/{total}L) · ETA {eta}s' },
+    msgDoneMetrics: { ja: '{chunks} tok · {ms} ms · {tps} tok/s · TTFT {ttft}s ({backend})', en: '{chunks} tok · {ms} ms · {tps} tok/s · TTFT {ttft}s ({backend})' },
+    btnEnsemble: { ja: 'ロジット平均化アンサンブル実行', en: 'Run Logit-Averaged Ensemble' },
+    secEnsemble: { ja: '適応型レプリカプール & ロジット平均化', en: 'Adaptive Replica Pool & Logit Averaging' }
+  };
+
   let active = resolveLang(pref);
-  const t = (key) => {
+  const t = (key, vars) => {
+    let str = null;
     const idx = KEYS.indexOf(key);
-    if (idx < 0) return key;
-    return (D[active] && D[active][idx]) || D.en[idx] || key;
+    if (idx >= 0) str = (D[active] && D[active][idx]) || D.en[idx] || key;
+    else if (EXTRA[key]) str = EXTRA[key][active] || EXTRA[key].en || key;
+    else str = key;
+    if (vars && typeof vars === 'object') {
+      str = str.replace(/\{(\w+)\}/g, (_, k) => (vars[k] !== undefined && vars[k] !== null) ? String(vars[k]) : '');
+    }
+    return str;
   };
   const apply = (root) => {
     if (typeof document === 'undefined') return;
     document.documentElement.lang = active;
     document.documentElement.dir = RTL[active] ? 'rtl' : 'ltr';
     const scope = root || document;
-    for (const el of scope.querySelectorAll('[data-i18n]')) el.textContent = t(el.getAttribute('data-i18n'));
+    for (const el of scope.querySelectorAll('[data-i18n]')) {
+      if (el.dataset && el.dataset.i18nLock === '1') continue;
+      el.textContent = t(el.getAttribute('data-i18n'));
+    }
     for (const el of scope.querySelectorAll('[data-i18n-ph]')) el.setAttribute('placeholder', t(el.getAttribute('data-i18n-ph')));
     for (const el of scope.querySelectorAll('[data-i18n-val]')) {
       const k = el.getAttribute('data-i18n-val');
@@ -1309,4 +1480,4 @@
   if (typeof module !== 'undefined' && module.exports) module.exports = G.NanoI18n;
 })(typeof self !== 'undefined' ? self : typeof window !== 'undefined' ? window : typeof globalThis !== 'undefined' ? globalThis : this);
 
-/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiIzYmVlOGUzMWFlNmVlODU3ZmM1OTFjOTliMDY5NjI2NSIsImNvbnRlbnRfc2hhMjU2IjoiZDdiZjcwZjJkMDcxYWFjNDIxODE5NGU1MWY1Mzk1NjYzNTZiY2IxZTU5ZjdjMGU5ZDgwMjQ3NDI4NzgzMGQ2ZiIsImZpbGUiOiJpMThuLmpzIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiY2EwZjBjNDk5YzI2YzhiOWE2ZTUyNTBmMDk5NTg1NTBjZDk1ZDYzNWE1NTc4ZDhiNWIxZWM1NjhlZmE1YzEwNSIsInNpZ25hdHVyZSI6IjBjNGUwZjk0ZDhlNTAwMzM3ZDJjOGQ2NWY5NzNkZWEwNmYyOTI0ZDRkOTFjMmZhNzdlNWVjOTAwYTJlNTA0ZTA2YjRlNWUyNzkzMWFkZGMzN2VjYjEwNmMyOWZmMGVlZTVjYWFmNGM3ZGVmMjI2NjY3YTk0MDEwY2M2MGRiOTBiIn0 */
+/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiIwOGZjYjlkODU3ZTkyMGJjNDNiMDE4ZGZjYWYxMWRlZiIsImNvbnRlbnRfc2hhMjU2IjoiOGVjYjQ0NThiYjg0YWNkNjgxODIwZWY5ZmQzY2E3ZWRjYWQyZWI5MmRhZWY0M2E5NGUzYzhmM2VjYzE1NjkzZCIsImZpbGUiOiJpMThuLmpzIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiZjM2YWU5MzRkOGUwYzZiNTg1ZDlhZThlMzIyYzc2ZDZiMjIxNjMxZjQ0ZGJhMzI3MjcyZDMwODE3NDFmZmRlNiIsInNpZ25hdHVyZSI6IjM3NDk4MGU5N2QzMTc5MDZiNzA4NThiMTI4Yzg4MTlmNGU1OTk2YWM2MGZmZjNlYmJiN2ExZjBlMzNhNTc2YmQ2YjRjZTBjMzBkOWQ0NTc1N2M3ODRkZWY3MzM2YjFjMGE2ODNlYTNhNzJhZjk3Mzc5YWE4MDJjY2Q3YWVlMDBjIn0 */

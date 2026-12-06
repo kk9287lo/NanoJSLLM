@@ -4,15 +4,15 @@
     "kk9287lo",
     "Phoenix_APT"
   ],
-  "build_id": "3bee8e31ae6ee857fc591c99b0696265",
-  "public_key": "ca0f0c499c26c8b9a6e5250f09958550cd95d635a5578d8b5b1ec568efa5c105",
+  "build_id": "08fcb9d857e920bc43b018dfcaf11def",
+  "public_key": "f36ae934d8e0c6b585d9ae8e322c76d6b221631f44dba327272d3081741ffde6",
   "files": {
     "nanojsllm.js": {
-      "content_sha256": "f4060ce69e839e94b2b0f711edc569a80a7a4f5bdf651823afeb04f741f8ece8",
+      "content_sha256": "de820a2d46aea2290f4f02720deb28b0bc423f4442e6a80f63a8b6284658c458",
       "layers": 1
     },
     "i18n.js": {
-      "content_sha256": "d7bf70f2d071aac4218194e51f539566356bcb1e59f7c0e9d802474287830d6f",
+      "content_sha256": "8ecb4458bb84acd681820ef9fd3ca7edcad2eb92daef43a94e3c8f3ecc15693d",
       "layers": 1
     },
     "index.mjs": {
@@ -28,19 +28,19 @@
       "layers": 1
     },
     "index.html": {
-      "content_sha256": "ca9b9733b705af697bc13d866f91b3787afe50bc7fa13013a31339b8cd41f7de",
+      "content_sha256": "47c85b486ef3462128768e280bea46e9bb498bacd4a24702ecac77e273cd5600",
       "layers": 5
     },
     "editor.html": {
-      "content_sha256": "938117e6e012868ee5bd11a36dbc1b911bada3652edeb4a15aac99fcaac8306b",
+      "content_sha256": "9c46169cfdbadd32417cb0acf28429b93ee50a381f639262c8ef401be77910c8",
       "layers": 5
     },
     "multi.html": {
-      "content_sha256": "f52f4ca20e491a90019f524ee29d3f4a8c9679b443b8cd21ad0992638dc2f97e",
+      "content_sha256": "ffe9ce660f3513e96f06e78d3a449031d944950cc738b42249a96fb2d382bafd",
       "layers": 5
     },
     "embed.html": {
-      "content_sha256": "c139117804c677b5b3a03208b3d6c4feeb5362a653931891614985cf1e9bc9bd",
+      "content_sha256": "5d5b4d0acde96c894bfd0dabfebd0c12f99a311bd756ea6f14ec9fceb02a8c02",
       "layers": 5
     },
     "embed-kit.js": {
@@ -56,7 +56,7 @@
       "layers": 1
     },
     "test/nanojsllm.test.js": {
-      "content_sha256": "b34069bb4f4ecff9292b05b6c2dbcd50aba70146a00a57401c20e51198ef0401",
+      "content_sha256": "0be02b2b0c83a386dfb7b4807536419d0f3f9271a4c18de7f205d9c7cb202177",
       "layers": 1
     },
     "src/runtime.js": {
@@ -64,15 +64,15 @@
       "layers": 1
     },
     "src/quant.js": {
-      "content_sha256": "b13a1b41b363e60b80b72c9ed0c050cfab621eb46b11bfffc1348ef99101cd6f",
+      "content_sha256": "ea9501ca631194801087678d07330938086c37dd33f8941f8026f39738940693",
       "layers": 1
     },
     "src/parser.js": {
-      "content_sha256": "35a6a6428fe0b680037db070873841e94bbf5b38affbcf15c6360d8529e0ee6f",
+      "content_sha256": "48821e536da4deee5416a664ea7190bc5dfd45507554f6addba120049d5c46fc",
       "layers": 1
     },
     "src/engine.js": {
-      "content_sha256": "12a78df7488b4e3d7bcb00f50e135109888a254be4c7263ed64e60321e178733",
+      "content_sha256": "3f34b35512f5cc3778bd00cb0937635f3ddd71311091589159e8289d65b8b51f",
       "layers": 1
     },
     "src/editor.js": {
@@ -80,7 +80,7 @@
       "layers": 1
     },
     "src/mesh.js": {
-      "content_sha256": "06a9bc1ec708423a79872d6a133530323f82f610a038453c47de236641bfeb08",
+      "content_sha256": "befa09827d839a99e1e5a97842f278b792c2bb43dc68bea4c506746056d22d86",
       "layers": 1
     },
     "src/esm/parser.mjs": {
