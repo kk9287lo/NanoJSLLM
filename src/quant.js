@@ -73,16 +73,18 @@
   const f16tab = () => { if (!F16T) { F16T = new Float32Array(65536); for (let h = 0; h < 65536; h++) F16T[h] = h2f(h); } return F16T; };
   const BF_U = new Uint32Array(1), BF_F = new Float32Array(BF_U.buffer);
   const bf2f = (h) => { BF_U[0] = (h & 0xffff) << 16; return BF_F[0]; };
+  let BF16T = null;
+  const bf16tab = () => { if (!BF16T) { BF16T = new Float32Array(65536); for (let h = 0; h < 65536; h++) { BF_U[0] = h << 16; BF16T[h] = BF_F[0]; } } return BF16T; };
   const f2h = (v) => {
     BF_F[0] = v;
     const x = BF_U[0], s = (x >> 16) & 0x8000, e = ((x >> 23) & 0xff) - 112, m = x & 0x7fffff;
     if (e <= 0) {
       if (e < -10) return s;
       const sig = (m | 0x800000) >> (1 - e);
-      return s | ((sig + 0x1000 + ((sig >> 13) & 1)) >> 13);
+      return s | ((sig + 0xfff + ((sig >> 13) & 1)) >> 13);
     }
     if (e === 143) return m ? (s | 0x7e00) : (s | 0x7c00);
-    const r = m + 0x1000 + ((m >> 13) & 1);
+    const r = m + 0xfff + ((m >> 13) & 1);
     if (r & 0x800000) { return e + 1 >= 31 ? (s | 0x7c00) : (s | ((e + 1) << 10)); }
     if (e >= 31) return s | 0x7c00;
     return s | (e << 10) | (r >> 13);
@@ -102,8 +104,11 @@
     for (let i = 0; i < u8.length; i++) c = CRC_T[(c ^ u8[i]) & 0xff] ^ (c >>> 8);
     return (c ^ 0xffffffff) >>> 0;
   };
-  const encodeTensorTo = (dtype, f32, dstU8, dstOff) => {
+  const encodeTensorTo = (dtype, f32, dstU8, dstOff, imatrix) => {
     const n = f32.length;
+    const imp = (imatrix && imatrix.length > 0) ? imatrix : null;
+    const impLen = imp ? imp.length : 0;
+    const impAt = (idx) => (imp ? (imp[idx % impLen] || 1e-6) : 1);
     if (dtype === 'F32') {
       if (LE) { dstU8.set(new Uint8Array(f32.buffer, f32.byteOffset, n * 4), dstOff); return n * 4; }
       const dv = new DataView(dstU8.buffer, dstU8.byteOffset + dstOff, n * 4);
@@ -121,7 +126,21 @@
         const qo = b * 32, bo = dstOff + b * 34;
         let amax = 0;
         for (let j = 0; j < 32; j++) { const a = Math.abs(f32[qo + j]); if (a > amax) amax = a; }
-        const d = amax / 127, id = d ? 127 / amax : 0, h = f2h(d);
+        let d = amax / 127;
+        if (imp && d > 0) {
+          for (let it = 0; it < 2 && d > 0; it++) {
+            const id = 1 / d;
+            let num = 0, den = 0;
+            for (let j = 0; j < 32; j++) {
+              const v = f32[qo + j], w = impAt(qo + j);
+              let q = Math.round(v * id);
+              if (q > 127) q = 127; else if (q < -127) q = -127;
+              num += w * v * q; den += w * q * q;
+            }
+            if (den > 0 && num !== 0) d = Math.abs(num / den);
+          }
+        }
+        const id = d ? 1 / d : 0, h = f2h(d);
         dstU8[bo] = h & 0xff; dstU8[bo + 1] = h >> 8;
         for (let j = 0; j < 32; j++) {
           let q = Math.round(f32[qo + j] * id);
@@ -137,7 +156,22 @@
         const qo = b * 32, bo = dstOff + b * 18;
         let amax = 0, maxv = 0;
         for (let j = 0; j < 32; j++) { const v = f32[qo + j], a = Math.abs(v); if (a > amax) { amax = a; maxv = v; } }
-        const d = maxv / -8, id = d ? 1 / d : 0, h = f2h(d);
+        let d = maxv / -8;
+        if (imp && d !== 0) {
+          for (let it = 0; it < 2 && d !== 0; it++) {
+            const id = 1 / d;
+            let num = 0, den = 0;
+            for (let j = 0; j < 32; j++) {
+              const v = f32[qo + j], w = impAt(qo + j);
+              let q = Math.round(v * id) + 8;
+              if (q < 0) q = 0; else if (q > 15) q = 15;
+              const qv = q - 8;
+              num += w * v * qv; den += w * qv * qv;
+            }
+            if (den > 0 && num !== 0) d = num / den;
+          }
+        }
+        const id = d ? 1 / d : 0, h = f2h(d);
         dstU8[bo] = h & 0xff; dstU8[bo + 1] = h >> 8;
         for (let j = 0; j < 16; j++) {
           let q0 = Math.round(f32[qo + j] * id) + 8;
@@ -149,8 +183,216 @@
       }
       return nb * 18;
     }
+    if (dtype === 'Q5_0') {
+      const nb = n / 32;
+      for (let b = 0; b < nb; b++) {
+        const qo = b * 32, bo = dstOff + b * 22;
+        let amax = 0, maxv = 0;
+        for (let j = 0; j < 32; j++) { const v = f32[qo + j], a = Math.abs(v); if (a > amax) { amax = a; maxv = v; } }
+        let d = maxv / -16;
+        if (imp && d !== 0) {
+          for (let it = 0; it < 2 && d !== 0; it++) {
+            const id = 1 / d;
+            let num = 0, den = 0;
+            for (let j = 0; j < 32; j++) {
+              const v = f32[qo + j], w = impAt(qo + j);
+              let q = Math.round(v * id) + 16;
+              if (q < 0) q = 0; else if (q > 31) q = 31;
+              const qv = q - 16;
+              num += w * v * qv; den += w * qv * qv;
+            }
+            if (den > 0 && num !== 0) d = num / den;
+          }
+        }
+        const id = d ? 1 / d : 0, h = f2h(d);
+        dstU8[bo] = h & 0xff; dstU8[bo + 1] = h >> 8;
+        let qh = 0;
+        for (let j = 0; j < 16; j++) {
+          let q0 = Math.round(f32[qo + j] * id) + 16;
+          let q1 = Math.round(f32[qo + j + 16] * id) + 16;
+          if (q0 < 0) q0 = 0; else if (q0 > 31) q0 = 31;
+          if (q1 < 0) q1 = 0; else if (q1 > 31) q1 = 31;
+          dstU8[bo + 6 + j] = (q0 & 15) | ((q1 & 15) << 4);
+          if (q0 & 16) qh |= (1 << j);
+          if (q1 & 16) qh |= (1 << (j + 16));
+        }
+        dstU8[bo + 2] = qh & 0xff;
+        dstU8[bo + 3] = (qh >>> 8) & 0xff;
+        dstU8[bo + 4] = (qh >>> 16) & 0xff;
+        dstU8[bo + 5] = (qh >>> 24) & 0xff;
+      }
+      return nb * 22;
+    }
+    if (dtype === 'Q4_K') {
+      const nbK = n / 256;
+      const scF = new Float32Array(8), mnF = new Float32Array(8);
+      const scQ = new Uint8Array(8), mnQ = new Uint8Array(8);
+      for (let b = 0; b < nbK; b++) {
+        const base = b * 256, bo = dstOff + b * 144;
+        let maxSc = 0, maxMn = 0;
+        for (let sb = 0; sb < 8; sb++) {
+          const s0 = base + sb * 32;
+          let lo = f32[s0], hi = lo;
+          for (let j = 1; j < 32; j++) { const v = f32[s0 + j]; if (v < lo) lo = v; if (v > hi) hi = v; }
+          if (lo > 0) lo = 0;
+          let sc = (hi - lo) / 15, mn = -lo;
+          if (imp && sc > 0) {
+            for (let it = 0; it < 2; it++) {
+              const isc = 1 / sc;
+              let sW = 0, sWq = 0, sWqq = 0, sWv = 0, sWqv = 0;
+              for (let j = 0; j < 32; j++) {
+                const v = f32[s0 + j], w = impAt(s0 + j);
+                let q = Math.round((v + mn) * isc);
+                if (q < 0) q = 0; else if (q > 15) q = 15;
+                sW += w; sWq += w * q; sWqq += w * q * q; sWv += w * v; sWqv += w * q * v;
+              }
+              const det = sW * sWqq - sWq * sWq;
+              if (det > 1e-12) {
+                const nSc = (sW * sWqv - sWq * sWv) / det;
+                const nMn = -(sWqq * sWv - sWq * sWqv) / det;
+                if (nSc > 0 && nMn >= 0) { sc = nSc; mn = nMn; }
+              }
+            }
+          }
+          scF[sb] = sc; mnF[sb] = mn;
+          if (sc > maxSc) maxSc = sc;
+          if (mn > maxMn) maxMn = mn;
+        }
+        const d = maxSc / 63, dmin = maxMn / 63;
+        const hd = f2h(d), hdm = f2h(dmin);
+        const dEff = h2f(hd), dmEff = h2f(hdm);
+        dstU8[bo] = hd & 0xff; dstU8[bo + 1] = hd >> 8;
+        dstU8[bo + 2] = hdm & 0xff; dstU8[bo + 3] = hdm >> 8;
+        for (let sb = 0; sb < 8; sb++) {
+          scQ[sb] = dEff > 0 ? Math.max(0, Math.min(63, Math.round(scF[sb] / dEff))) : 0;
+          mnQ[sb] = dmEff > 0 ? Math.max(0, Math.min(63, Math.round(mnF[sb] / dmEff))) : 0;
+        }
+        const so = bo + 4;
+        for (let j = 0; j < 4; j++) {
+          dstU8[so + j] = (scQ[j] & 63) | ((scQ[j + 4] >> 4) << 6);
+          dstU8[so + j + 4] = (mnQ[j] & 63) | ((mnQ[j + 4] >> 4) << 6);
+          dstU8[so + j + 8] = (scQ[j + 4] & 15) | ((mnQ[j + 4] & 15) << 4);
+        }
+        for (let g = 0; g < 4; g++) {
+          const d1 = dEff * scQ[g * 2], m1 = dmEff * mnQ[g * 2];
+          const d2 = dEff * scQ[g * 2 + 1], m2 = dmEff * mnQ[g * 2 + 1];
+          const id1 = d1 > 0 ? 1 / d1 : 0, id2 = d2 > 0 ? 1 / d2 : 0;
+          const qo = bo + 16 + g * 32, oo = base + g * 64;
+          for (let l = 0; l < 32; l++) {
+            let q0 = Math.round((f32[oo + l] + m1) * id1);
+            let q1 = Math.round((f32[oo + 32 + l] + m2) * id2);
+            if (q0 < 0) q0 = 0; else if (q0 > 15) q0 = 15;
+            if (q1 < 0) q1 = 0; else if (q1 > 15) q1 = 15;
+            dstU8[qo + l] = q0 | (q1 << 4);
+          }
+        }
+      }
+      return nbK * 144;
+    }
+    if (dtype === 'Q6_K') {
+      const nbK = n / 256;
+      const scF = new Float32Array(16), scI = new Int8Array(16);
+      const qTmp = new Int8Array(256);
+      for (let b = 0; b < nbK; b++) {
+        const base = b * 256, bo = dstOff + b * 210;
+        let maxAbsSc = 0;
+        for (let sb = 0; sb < 16; sb++) {
+          const s0 = base + sb * 16;
+          let amax = 0, maxv = 0;
+          for (let j = 0; j < 16; j++) { const v = f32[s0 + j], a = Math.abs(v); if (a > amax) { amax = a; maxv = v; } }
+          let sc = maxv / -32;
+          if (imp && sc !== 0) {
+            const isc = 1 / sc;
+            let num = 0, den = 0;
+            for (let j = 0; j < 16; j++) {
+              const v = f32[s0 + j], w = impAt(s0 + j);
+              let q = Math.round(v * isc);
+              if (q < -32) q = -32; else if (q > 31) q = 31;
+              num += w * v * q; den += w * q * q;
+            }
+            if (den > 0) sc = num / den;
+          }
+          scF[sb] = sc;
+          if (Math.abs(sc) > maxAbsSc) maxAbsSc = Math.abs(sc);
+        }
+        const d = maxAbsSc / 127;
+        const hd = f2h(d), dEff = h2f(hd);
+        dstU8[bo + 208] = hd & 0xff; dstU8[bo + 209] = hd >> 8;
+        for (let sb = 0; sb < 16; sb++) {
+          const isc = dEff > 0 ? Math.max(-127, Math.min(127, Math.round(scF[sb] / dEff))) : 0;
+          scI[sb] = isc;
+          dstU8[bo + 192 + sb] = isc & 0xff;
+          const eff = dEff * isc, inv = eff !== 0 ? 1 / eff : 0;
+          const s0 = base + sb * 16;
+          for (let j = 0; j < 16; j++) {
+            let q = Math.round(f32[s0 + j] * inv) + 32;
+            if (q < 0) q = 0; else if (q > 63) q = 63;
+            qTmp[sb * 16 + j] = q;
+          }
+        }
+        for (let half = 0; half < 2; half++) {
+          const ql = bo + half * 64, qh = bo + 128 + half * 32, hb = half * 128;
+          for (let l = 0; l < 32; l++) {
+            const q1 = qTmp[hb + l], q2 = qTmp[hb + l + 32], q3 = qTmp[hb + l + 64], q4 = qTmp[hb + l + 96];
+            dstU8[ql + l] = (q1 & 15) | ((q3 & 15) << 4);
+            dstU8[ql + l + 32] = (q2 & 15) | ((q4 & 15) << 4);
+            dstU8[qh + l] = ((q1 >> 4) & 3) | (((q2 >> 4) & 3) << 2) | (((q3 >> 4) & 3) << 4) | (((q4 >> 4) & 3) << 6);
+          }
+        }
+      }
+      return nbK * 210;
+    }
+    if (dtype === 'MXFP4') {
+      const nb = n / 32;
+      const quantMx = (val, invD) => {
+        const x = val * invD;
+        const ax = Math.abs(x), signBit = x < 0 ? 8 : 0;
+        let idx;
+        if (ax < 0.5) idx = 0;
+        else if (ax < 1.5) idx = 1;
+        else if (ax < 2.5) idx = 2;
+        else if (ax < 3.5) idx = 3;
+        else if (ax < 5.0) idx = 4;
+        else if (ax < 7.0) idx = 5;
+        else if (ax < 10.0) idx = 6;
+        else idx = 7;
+        return idx === 0 ? 0 : (signBit | idx);
+      };
+      for (let b = 0; b < nb; b++) {
+        const qo = b * 32, bo = dstOff + b * 17;
+        let amax = 0;
+        for (let j = 0; j < 32; j++) { const a = Math.abs(f32[qo + j]); if (a > amax) amax = a; }
+        let e = 0;
+        if (amax > 0) {
+          const targetD = amax / 12;
+          const exp = Math.ceil(Math.log2(targetD)) + 128;
+          e = Math.max(0, Math.min(255, exp));
+          if (imp && e > 1) {
+            let bestE = e, bestErr = Infinity;
+            for (let cand = Math.max(0, e - 1); cand <= Math.min(255, e + 1); cand++) {
+              const dC = E8M0_HALF[cand], idC = dC > 0 ? 1 / dC : 0;
+              let err = 0;
+              for (let j = 0; j < 32; j++) {
+                const v = f32[qo + j], qi = quantMx(v, idC), diff = v - KVALUES_MXFP4[qi] * dC;
+                err += impAt(qo + j) * diff * diff;
+              }
+              if (err < bestErr) { bestErr = err; bestE = cand; }
+            }
+            e = bestE;
+          }
+        }
+        const d = E8M0_HALF[e], invD = d > 0 ? 1 / d : 0;
+        dstU8[bo] = e;
+        for (let j = 0; j < 16; j++) {
+          const q0 = quantMx(f32[qo + j], invD);
+          const q1 = quantMx(f32[qo + j + 16], invD);
+          dstU8[bo + 1 + j] = q0 | (q1 << 4);
+        }
+      }
+      return nb * 17;
+    }
     return -1;
   };
 
 
-/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiI4OWE2ZDc5YTI0Y2FhNjQ5OGI3NmU3MDMzMjExMmIzYyIsImNvbnRlbnRfc2hhMjU2IjoiMzdmNThmMWFjNjQxNDYyZDQwOTYxZWI4N2Q4MDE3N2VjOWQ3NjU0NzZjMTVlMDYzYTdiMDQ3YTdiNDI4NTQ4NyIsImZpbGUiOiJzcmMvcXVhbnQuanMiLCJmb3JtYXQiOiJuYW5vanNsbG0tcHJvdmVuYW5jZS12MSIsInB1YmxpY19rZXkiOiJhMjA2ZTZjZjAxOTIzODVjNzFiMjIxNzkzNmI3YTQ1MThlN2Y5NjFlMjRhMmMzODdjNWJlMzM4MzliNDk1OTlhIiwic2lnbmF0dXJlIjoiY2YyNjljY2U5ZTI3Y2Y5NDY3ZmU0NWQ5ZTI2NmQwMGU5OWYzN2NjN2FhMmUyNGQ2NmYzNmM0ODJiMDg2NzMzYzkzMGRhMzRkZWJmNjNkYTU3ZGE5ZDdmZmM1NmQwYWMzMWQ3MWYyNTAzYWNjZTY3Y2M0MWM0YTkyMjQwOGIzMDAifQ */
+/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJiMGVmNWVlMWVmMWE1ZDEyOGRlYmRjZmJlOTlhOWNkMiIsImNvbnRlbnRfc2hhMjU2IjoiNjY3YjZjYmY0MWVkNjI3N2RiM2Q1YjMxNjNlZjQ3ZmQ3YjEwZjc1OTg0MTIyMDVkMTJiMTM2Y2ZjODQ0ZDI3MCIsImZpbGUiOiJzcmMvcXVhbnQuanMiLCJmb3JtYXQiOiJuYW5vanNsbG0tcHJvdmVuYW5jZS12MSIsInB1YmxpY19rZXkiOiJlMjFmYzU4MjdmMDk0NGMyNDNjOThjODA3NTM2YjlhODMzOWQyN2RlZjUyMDQxOWNmOTJkZGRkZTU5YzM1N2JjIiwic2lnbmF0dXJlIjoiNTM4M2Q5NDdlYzhhMDE4OGU4ZDM3OGExZGRhOGNjMmViMDY2MjVkYzFmZDNhMjMwMGNkMjUwNGExODNkYmM4Yjg0MTIyNDlkOGYyODY1ZmY1MmNkMTdjMTI5MzkyNTNkZDBhYTBlNDdhYWE4MThmZWQ1ZmFjYzEzMDQ2ODA0MGEifQ */

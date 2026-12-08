@@ -27,10 +27,10 @@ Funciona en cualquier lugar (Navegador, WebWorker, Node.js (CJS / ESM), Bun, Den
 <!-- NANOJSLLM_LATEST_START -->
 ## Novedades (Arquitecturas GGUF, API Transformers.js/MicroGPT, LoRA portable, Seguridad Anti-Secuestro y Móvil)
 
-- Arquitecturas y multimodal: Llama 2/3/4, Mistral/Mixtral (MoE), Phi-3, Qwen 2/2.5/3/3.5, Gemma 2/3/4, LFM2/3, Granite 3/4/5 (Mamba-2), BitNet b1.58, GPT-2, BERT, RWKV, visión `mmproj`, audio WAV/Mel, 18 cuantizaciones, streaming OPFS y `llama2.c` (`parseLlama2C`).
+- Arquitecturas y multimodal: NVIDIA Nemotron-3.5 (nemotron_h_moe), DFlash, Qwen4, LLM-jp 4.1, PLaMo-3, Inkling-2, Llama 2/3/4, Mistral/Mixtral (MoE), Phi-3, Qwen 2/2.5/3/3.5, Gemma 2/3/4, LFM2/3, Granite 3/4/5 (Mamba-2), BitNet b1.58, GPT-2, BERT, RWKV, visión `mmproj`, audio WAV/Mel, 28 cuantizaciones, streaming OPFS y `llama2.c` (`parseLlama2C`).
 - APIs de alto nivel y entrenamiento: `pipeline()` compatible con Transformers.js (con QA basado en evidencia), `AutoTokenizer`, `AutoModelForCausalLM`, `TextStreamer`, autograd `Value` / `createMicroGPT()` y adaptadores LoRA portables (`exportLoRA` / `applyLoRA`).
 - Rendimiento y seguridad anti-secuestro: `pick()` sin asignaciones, BPE O(N log N), RAG con índice invertido, caché semántica O(1) (`createSemanticCache`), barrera anti-inyección (`createInjectionBarrier`), `nanojsllm serve` endurecido (DNS rebinding, CORS estricto, Bearer en tiempo constante, bloqueo SSRF/3xx) y `nanojsllm pack`.
-- Diseño móvil y sesión persistente (30 idiomas): detección automática Teléfono/Tablet/PC con orientación Auto/ON/OFF (`NanoLayout`), persistencia de sesión seleccionable (`NanoSession`) y 84 suites de pruebas.
+- Diseño móvil y sesión persistente (30 idiomas): detección automática Teléfono/Tablet/PC con orientación Auto/ON/OFF (`NanoLayout`), persistencia de sesión seleccionable (`NanoSession`) y 116 suites de pruebas.
 <!-- NANOJSLLM_LATEST_END -->
 ## Inicio rápido
 
@@ -126,9 +126,8 @@ npm run verify:watermark
 
 Los 27 archivos fuente/HTML (47 capas) y los 3 modelos incluidos (9 capas) llevan marcas de agua pasivas de atribución multicapa en ASCII firmadas con Ed25519 (`PROVENANCE.json`).
 
-- Autores: `kk9287lo` (a.k.a. `Phoenix_APT`)
-- Build ID: `4a2c350a3fb19f0fa6a7e2fd3a900049`
-- Ed25519 Public Key: `d4f8e4b962889d22dcdbb6db6f6f64f0ce6917a516af482880a22356a97b68a8`
+- Autores: `kk9287lo` (a.k.a. `Phoenix_APT`)- Version: 1.2.0 (2026-12-09)\`b0ef5ee1ef1a5d128debdcfbe99a9cd2`
+- Ed25519 Public Key: `e21fc5827f0944c243c98c807536b9a8339d27def520419cf92dddde59c357bc`
 
 ## Autores
 

@@ -27,10 +27,10 @@ Her yerde çalışır (Tarayıcı, WebWorker, Node.js (CJS / ESM), Bun, Deno ve 
 <!-- NANOJSLLM_LATEST_START -->
 ## En Yeni Özellikler (GGUF Mimarileri, Transformers.js/MicroGPT API, Taşınabilir LoRA, Güvenlik ve Mobil)
 
-- Mimariler ve Çok Modlu: Llama 2/3/4, Mistral/Mixtral (MoE), Phi-3, Qwen 2/2.5/3/3.5, Gemma 2/3/4, LFM2/3, Granite 3/4/5 (Mamba-2), BitNet b1.58, GPT-2, BERT, RWKV, `mmproj` görüntü, WAV/Mel, 18 nicemleme ve `llama2.c` (`parseLlama2C`).
+- Mimariler ve Çok Modlu: NVIDIA Nemotron-3.5 (nemotron_h_moe), DFlash, Qwen4, LLM-jp 4.1, PLaMo-3, Inkling-2, Llama 2/3/4, Mistral/Mixtral (MoE), Phi-3, Qwen 2/2.5/3/3.5, Gemma 2/3/4, LFM2/3, Granite 3/4/5 (Mamba-2), BitNet b1.58, GPT-2, BERT, RWKV, `mmproj` görüntü, WAV/Mel, 28 nicemleme ve `llama2.c` (`parseLlama2C`).
 - Yüksek Düzey API: Transformers.js uyumlu `pipeline()`, `AutoTokenizer`, `AutoModelForCausalLM`, `TextStreamer`, `Value` autograd / `createMicroGPT()` ve taşınabilir LoRA adaptörleri (`exportLoRA` / `applyLoRA`).
 - Performans ve Güvenlik: Sıfır ayırmalı `pick()`, O(N log N) BPE, ters dizinli çevrimdışı RAG, O(1) anlamsal önbellek (`createSemanticCache`), enjeksiyon bariyeri (`createInjectionBarrier`), güçlendirilmiş `nanojsllm serve` ve `nanojsllm pack`.
-- Mobil ve Oturum Koruma (30 dil): Telefon/Tablet/PC otomatik algılama, Dikey/Yatay Oto/AÇIK/KAPALI (`NanoLayout`), seçilebilir oturum koruma (`NanoSession`) ve 84 test paketi.
+- Mobil ve Oturum Koruma (30 dil): Telefon/Tablet/PC otomatik algılama, Dikey/Yatay Oto/AÇIK/KAPALI (`NanoLayout`), seçilebilir oturum koruma (`NanoSession`) ve 116 test paketi.
 <!-- NANOJSLLM_LATEST_END -->
 ## Hızlı Başlangıç
 
@@ -126,9 +126,8 @@ npm run verify:watermark
 
 27 kaynak/HTML dosyasının tamamı (47 katman) ve 3 paketli model (9 katman) Ed25519 imzalı pasif, ASCII güvenli çok katmanlı filigranlar (`PROVENANCE.json`) taşır.
 
-- Yazarlar: `kk9287lo` (a.k.a. `Phoenix_APT`)
-- Build ID: `4a2c350a3fb19f0fa6a7e2fd3a900049`
-- Ed25519 Public Key: `d4f8e4b962889d22dcdbb6db6f6f64f0ce6917a516af482880a22356a97b68a8`
+- Yazarlar: `kk9287lo` (a.k.a. `Phoenix_APT`)- Version: 1.2.0 (2026-12-09)\`b0ef5ee1ef1a5d128debdcfbe99a9cd2`
+- Ed25519 Public Key: `e21fc5827f0944c243c98c807536b9a8339d27def520419cf92dddde59c357bc`
 
 ## Yazarlar
 

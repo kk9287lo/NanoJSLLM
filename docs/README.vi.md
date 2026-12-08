@@ -27,10 +27,10 @@ Chạy mọi nơi (Trình duyệt, WebWorker, Node.js (CJS / ESM), Bun, Deno và
 <!-- NANOJSLLM_LATEST_START -->
 ## Tính năng mới nhất (Kiến trúc GGUF, API Transformers.js/MicroGPT, LoRA di động, Chống chiếm quyền & Di động)
 
-- Kiến trúc & Đa phương thức: Llama 2/3/4, Mistral/Mixtral (MoE), Phi-3, Qwen 2/2.5/3/3.5, Gemma 2/3/4, LFM2/3, Granite 3/4/5 (Mamba-2), BitNet b1.58, GPT-2, BERT, RWKV, thị giác `mmproj`, âm thanh WAV/Mel, 18 định dạng lượng tử hóa và `llama2.c` (`parseLlama2C`).
+- Kiến trúc & Đa phương thức: NVIDIA Nemotron-3.5 (nemotron_h_moe), DFlash, Qwen4, LLM-jp 4.1, PLaMo-3, Inkling-2, Llama 2/3/4, Mistral/Mixtral (MoE), Phi-3, Qwen 2/2.5/3/3.5, Gemma 2/3/4, LFM2/3, Granite 3/4/5 (Mamba-2), BitNet b1.58, GPT-2, BERT, RWKV, thị giác `mmproj`, âm thanh WAV/Mel, 28 định dạng lượng tử hóa và `llama2.c` (`parseLlama2C`).
 - API cấp cao: `pipeline()` tương thích Transformers.js, `AutoTokenizer`, `AutoModelForCausalLM`, `TextStreamer`, `Value` autograd / `createMicroGPT()`, và bộ chuyển đổi LoRA di động (`exportLoRA` / `applyLoRA`).
 - Hiệu năng & Bảo mật: `pick()` không cấp phát, BPE O(N log N), RAG chỉ mục ngược, bộ nhớ đệm ngữ nghĩa O(1) (`createSemanticCache`), lá chắn chống tiêm lệnh (`createInjectionBarrier`), `nanojsllm serve` tăng cường bảo mật và `nanojsllm pack`.
-- Di động & Giữ phiên (30 ngôn ngữ): tự nhận diện Điện thoại/MTB/PC, xoay Tự động/BẬT/TẮT (`NanoLayout`), giữ phiên tùy chọn (`NanoSession`) và 84 bộ kiểm thử.
+- Di động & Giữ phiên (30 ngôn ngữ): tự nhận diện Điện thoại/MTB/PC, xoay Tự động/BẬT/TẮT (`NanoLayout`), giữ phiên tùy chọn (`NanoSession`) và 116 bộ kiểm thử.
 <!-- NANOJSLLM_LATEST_END -->
 ## Bắt đầu nhanh
 
@@ -126,9 +126,8 @@ npm run verify:watermark
 
 Toàn bộ 27 tệp mã nguồn/HTML (47 lớp) và 3 mô hình đi kèm (9 lớp) đều có thủy vân ghi công đa lớp dạng ASCII thụ động, ký bằng Ed25519 (`PROVENANCE.json`).
 
-- Tác giả: `kk9287lo` (a.k.a. `Phoenix_APT`)
-- Build ID: `4a2c350a3fb19f0fa6a7e2fd3a900049`
-- Ed25519 Public Key: `d4f8e4b962889d22dcdbb6db6f6f64f0ce6917a516af482880a22356a97b68a8`
+- Tác giả: `kk9287lo` (a.k.a. `Phoenix_APT`)- Version: 1.2.0 (2026-12-09)\`b0ef5ee1ef1a5d128debdcfbe99a9cd2`
+- Ed25519 Public Key: `e21fc5827f0944c243c98c807536b9a8339d27def520419cf92dddde59c357bc`
 
 ## Tác giả
 

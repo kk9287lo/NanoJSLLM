@@ -1,11 +1,11 @@
 <!DOCTYPE html>
-<html lang="ja" data-nj-wm="NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiI4OWE2ZDc5YTI0Y2FhNjQ5OGI3NmU3MDMzMjExMmIzYyIsImNvbnRlbnRfc2hhMjU2IjoiNmY5MzgxNDIzY2U0NzU3ZGRhMjAzM2ZjNjQ1OWFmYTdhNGVkZjFhYWVkMjg3NmNhMjg2YTU3ZThkMGJhNjRlOCIsImZpbGUiOiJtdWx0aS5odG1sIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiYTIwNmU2Y2YwMTkyMzg1YzcxYjIyMTc5MzZiN2E0NTE4ZTdmOTYxZTI0YTJjMzg3YzViZTMzODM5YjQ5NTk5YSIsInNpZ25hdHVyZSI6ImNlZjU0MWI1ZWZmN2YxNmE3YTExMjY4NGNlMzk4NzY0YThkOGRkNmNhOTc2YzQ0Njk1MGM3NjBhZDkyNTdkMjNmNDBjZjdmYjQ1MTBiMDcwYjc0MWIwYTJjZmRiY2Q0ZTFiNDQ0OTcxMTEzYWNkYTk4ODYxMmU3MTViOTEyOTBhIn0|ENDNJWM1">
+<html lang="ja" data-nj-wm="NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJiMGVmNWVlMWVmMWE1ZDEyOGRlYmRjZmJlOTlhOWNkMiIsImNvbnRlbnRfc2hhMjU2IjoiY2JhZGFkMWYwNWQ2NDdjMTJkOTM5MjA2ODhhNWFhYTc4N2JlMGM5NzJkMDFkZmJhNmNmODk2YTU3OTliYTUyMyIsImZpbGUiOiJtdWx0aS5odG1sIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiZTIxZmM1ODI3ZjA5NDRjMjQzYzk4YzgwNzUzNmI5YTgzMzlkMjdkZWY1MjA0MTljZjkyZGRkZGU1OWMzNTdiYyIsInNpZ25hdHVyZSI6IjlmM2FjZWI4MjU1NDkwMmNiM2UyYzhhYzdlNGI4Nzk1MjdlZTY1YzdiZWZhZTA0MzA5YjY2NTgwNmJkMDIzNDExMTBiYmViMWI4ZDUzNTRhM2RmYTZjZGZiMjQ3Y2E3YWEyYmEwN2Y5NjBjN2NhYWIxYTNmNDdlNDBlZjJhOTBkIn0|ENDNJWM1">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <meta name="author" content="kk9287lo (Phoenix_APT)">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self' https: blob:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' https: blob:; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; worker-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self';">
   <title data-i18n="multiTitle">NanoJSLLM マルチロード・仮想化</title>
   <link rel="icon" type="image/png" href="./assets/favicon.png">
   <link rel="apple-touch-icon" href="./assets/favicon.png">
@@ -72,8 +72,8 @@
     .note { font-size: 0.8rem; color: var(--muted); }
     footer { margin-top: 24px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 0.78rem; color: var(--muted); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
   </style>
-  <meta name="x-nanojsllm-provenance" content="NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiI4OWE2ZDc5YTI0Y2FhNjQ5OGI3NmU3MDMzMjExMmIzYyIsImNvbnRlbnRfc2hhMjU2IjoiNmY5MzgxNDIzY2U0NzU3ZGRhMjAzM2ZjNjQ1OWFmYTdhNGVkZjFhYWVkMjg3NmNhMjg2YTU3ZThkMGJhNjRlOCIsImZpbGUiOiJtdWx0aS5odG1sIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiYTIwNmU2Y2YwMTkyMzg1YzcxYjIyMTc5MzZiN2E0NTE4ZTdmOTYxZTI0YTJjMzg3YzViZTMzODM5YjQ5NTk5YSIsInNpZ25hdHVyZSI6ImNlZjU0MWI1ZWZmN2YxNmE3YTExMjY4NGNlMzk4NzY0YThkOGRkNmNhOTc2YzQ0Njk1MGM3NjBhZDkyNTdkMjNmNDBjZjdmYjQ1MTBiMDcwYjc0MWIwYTJjZmRiY2Q0ZTFiNDQ0OTcxMTEzYWNkYTk4ODYxMmU3MTViOTEyOTBhIn0|ENDNJWM1">
-  <!-- NJWM1|hex:7b22617574686f7273223a5b226b6b393238376c6f222c2250686f656e69785f415054225d2c226275696c645f6964223a223839613664373961323463616136343938623736653730333332313132623363222c22636f6e74656e745f736861323536223a2236663933383134323363653437353764646132303333666336343539616661376134656466316161656432383736636132383661353765386430626136346538222c2266696c65223a226d756c74692e68746d6c222c22666f726d6174223a226e616e6f6a736c6c6d2d70726f76656e616e63652d7631222c227075626c69635f6b6579223a2261323036653663663031393233383563373162323231373933366237613435313865376639363165323461326333383763356265333338333962343935393961222c227369676e6174757265223a226365663534316235656666376631366137613131323638346365333938373634613864386464366361393736633434363935306337363061643932353764323366343063663766623435313062303730623734316230613263666462636434653162343434393731313133616364613938383631326537313562393132393061227d|ENDNJWM1 -->
+  <meta name="x-nanojsllm-provenance" content="NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJiMGVmNWVlMWVmMWE1ZDEyOGRlYmRjZmJlOTlhOWNkMiIsImNvbnRlbnRfc2hhMjU2IjoiY2JhZGFkMWYwNWQ2NDdjMTJkOTM5MjA2ODhhNWFhYTc4N2JlMGM5NzJkMDFkZmJhNmNmODk2YTU3OTliYTUyMyIsImZpbGUiOiJtdWx0aS5odG1sIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiZTIxZmM1ODI3ZjA5NDRjMjQzYzk4YzgwNzUzNmI5YTgzMzlkMjdkZWY1MjA0MTljZjkyZGRkZGU1OWMzNTdiYyIsInNpZ25hdHVyZSI6IjlmM2FjZWI4MjU1NDkwMmNiM2UyYzhhYzdlNGI4Nzk1MjdlZTY1YzdiZWZhZTA0MzA5YjY2NTgwNmJkMDIzNDExMTBiYmViMWI4ZDUzNTRhM2RmYTZjZGZiMjQ3Y2E3YWEyYmEwN2Y5NjBjN2NhYWIxYTNmNDdlNDBlZjJhOTBkIn0|ENDNJWM1">
+  <!-- NJWM1|hex:7b22617574686f7273223a5b226b6b393238376c6f222c2250686f656e69785f415054225d2c226275696c645f6964223a226230656635656531656631613564313238646562646366626539396139636432222c22636f6e74656e745f736861323536223a2263626164616431663035643634376331326439333932303638386135616161373837626530633937326430316466626136636638393661353739396261353233222c2266696c65223a226d756c74692e68746d6c222c22666f726d6174223a226e616e6f6a736c6c6d2d70726f76656e616e63652d7631222c227075626c69635f6b6579223a2265323166633538323766303934346332343363393863383037353336623961383333396432376465663532303431396366393264646464653539633335376263222c227369676e6174757265223a223966336163656238323535343930326362336532633861633765346238373935323765653635633762656661653034333039623636353830366264303233343131313062626562316238643533353461336466613663646662323437636137616132626130376639363063376361616231613366343765343065663261393064227d|ENDNJWM1 -->
 </head>
 <body>
   <header>
@@ -100,7 +100,7 @@
   <fieldset>
     <legend data-i18n="secMount">仮想マウント &amp; マルチロード</legend>
     <div class="row">
-      <input id="files" type="file" accept=".safetensors,.gguf,.ppuf" multiple style="display:none">
+      <input id="files" type="file" accept=".safetensors,.gguf,.ppuf,.photon" multiple style="display:none">
       <button id="pickBtn" type="button" data-i18n="btnPickMulti">複数ファイルを追加</button>
       <button class="sec" id="presetBothBtn" type="button" data-i18n="btnMountBoth">js-nano Q4_0 + Q8_0 を同時マウント</button>
       <button class="danger" id="clearBtn" type="button" data-i18n="btnClearAll">すべて解放</button>
@@ -255,8 +255,14 @@
             if (resEl) {
               const box = document.createElement('div');
               box.className = 'res-box';
-              box.innerHTML = '<div class="res-head">Logit-Averaged Ensemble (' + out.replicasUsed + 'x · ' + out.tokPerSec + ' tok/s)</div><div class="res-body"></div>';
-              box.querySelector('.res-body').textContent = out.text;
+              const hd = document.createElement('div');
+              hd.className = 'res-head';
+              hd.textContent = 'Logit-Averaged Ensemble (' + out.replicasUsed + 'x · ' + out.tokPerSec + ' tok/s)';
+              const bd = document.createElement('div');
+              bd.className = 'res-body';
+              bd.textContent = out.text;
+              box.appendChild(hd);
+              box.appendChild(bd);
               resEl.prepend(box);
             }
           } catch (e) { if (ri) ri.textContent = 'Error: ' + e.message; }
@@ -282,7 +288,9 @@
       bd.textContent = body;
       box.appendChild(hd);
       box.appendChild(bd);
-      $('results').appendChild(box);
+      const resContainer = $('results');
+      resContainer.appendChild(box);
+      while (resContainer.children.length > 40) resContainer.removeChild(resContainer.firstChild);
     }
 
     async function syncMeshNodes() {
@@ -298,41 +306,42 @@
       return ids;
     }
 
+    const tr = (k, v) => (window.NanoI18n ? NanoI18n.t(k, v) : k);
     function refresh() {
       const st = vrt.status();
       const p = st.pool.profile;
-      $('profText').textContent = '環境: ' + p.env + ' / クラス: ' + p.tier + ' / 推奨量子化: ' + p.recommendedQuant + ' / 同時上限目安: ' + st.pool.maxModels + ' モデル' + (p.gpuName ? ' / GPU: ' + p.gpuName : '');
+      $('profText').textContent = tr('mulProfLine', { env: p.env, tier: p.tier, quant: p.recommendedQuant, max: st.pool.maxModels, gpu: p.gpuName ? (' / GPU: ' + p.gpuName) : '' });
       const pct = st.pool.budgetBytes > 0 ? Math.min(100, (st.pool.usedBytes / st.pool.budgetBytes) * 100) : 0;
       $('meterFill').style.width = pct.toFixed(1) + '%';
-      $('memText').textContent = '常駐メモリ: ' + fmtMB(st.pool.usedBytes) + ' / 予算 ' + fmtMB(st.pool.budgetBytes) + ' (' + pct.toFixed(1) + '%) / 常駐 ' + st.pool.count + ' / マウント ' + st.mounted.length;
+      $('memText').textContent = tr('mulMemLine', { used: fmtMB(st.pool.usedBytes), budget: fmtMB(st.pool.budgetBytes), pct: pct.toFixed(1), res: st.pool.count, mnt: st.mounted.length });
 
       const byId = Object.create(null);
       for (const m of st.pool.models) byId[m.id] = m;
       const tb = $('slotBody');
       tb.textContent = '';
       for (const item of st.mounted) {
-        const tr = document.createElement('tr');
+        const trEl = document.createElement('tr');
         const info = byId[item.alias];
-        for (const v of [item.alias, item.resident ? '常駐 (RAM)' : '仮想 (未展開)', info ? fmtMB(info.bytes) : '-', info ? info.backend : '-', String(item.pages)]) {
+        for (const v of [item.alias, item.resident ? tr('mulStateRes') : tr('mulStateVirt'), info ? fmtMB(info.bytes) : '-', info ? info.backend : '-', String(item.pages)]) {
           const td = document.createElement('td');
           td.textContent = v;
-          tr.appendChild(td);
+          trEl.appendChild(td);
         }
         const actTd = document.createElement('td');
         const rm = document.createElement('button');
         rm.className = 'sec';
-        rm.textContent = '解除';
+        rm.textContent = tr('mulBtnUnmount');
         rm.style.padding = '2px 7px';
         rm.addEventListener('click', () => { vrt.unmount(item.alias); refresh(); });
         actTd.appendChild(rm);
-        tr.appendChild(actTd);
-        tb.appendChild(tr);
+        trEl.appendChild(actTd);
+        tb.appendChild(trEl);
       }
       const totalNodes = st.mounted.length + extIds.length;
       $('runAllBtn').disabled = st.mounted.length === 0 && extIds.length === 0;
       $('runPipeBtn').disabled = totalNodes < 2;
       $('runDebateBtn').disabled = totalNodes < 2;
-      $('extList').textContent = '外部AIノード: ' + extIds.length + ' 件' + (extIds.length ? ' (' + extIds.join(', ') + ')' : '');
+      $('extList').textContent = tr('mulExtNodes', { n: extIds.length, list: extIds.length ? (' (' + extIds.join(', ') + ')') : '' });
     }
 
     $('addExtBtn').addEventListener('click', () => {
@@ -350,40 +359,66 @@
     });
 
     $('runPipeBtn').addEventListener('click', async () => {
-      $('runPipeBtn').disabled = true; $('runInfo').textContent = 'リレー実行中...'; $('results').textContent = '';
-      const ids = await syncMeshNodes();
-      const r = await mesh.pipeline(ids, $('prompt').value, { max_tokens: Number($('maxTok').value) || 40, temperature: 0 });
-      for (const s of r.steps) renderCard('Step -> ' + s.id + ' (' + s.ms.toFixed(1) + ' ms)', s.ok ? s.content : ('エラー: ' + s.why));
-      $('runInfo').textContent = r.ok ? 'リレー完了' : ('中断: ' + r.failedAt);
-      refresh();
+      $('runPipeBtn').disabled = true; $('runInfo').textContent = tr('mulPipeRunning'); $('results').textContent = '';
+      try {
+        const ids = await syncMeshNodes();
+        const r = await mesh.pipeline(ids, $('prompt').value, { max_tokens: Number($('maxTok').value) || 40, temperature: 0 });
+        for (const s of r.steps) renderCard('Step -> ' + s.id + ' (' + s.ms.toFixed(1) + ' ms)', s.ok ? s.content : tr('msgErrPrefix', { msg: s.why }));
+        $('runInfo').textContent = r.ok ? tr('mulPipeDone') : tr('mulAbortedAt', { at: r.failedAt });
+      } catch (e) {
+        $('runInfo').textContent = tr('msgErrPrefix', { msg: (e && e.message) || e });
+      } finally {
+        refresh();
+      }
     });
 
     $('runDebateBtn').addEventListener('click', async () => {
-      $('runDebateBtn').disabled = true; $('runInfo').textContent = 'AI討論中...'; $('results').textContent = '';
-      const ids = await syncMeshNodes();
-      if (ids.length >= 2) {
-        const r = await mesh.debate(ids[0], ids[1], $('prompt').value, { rounds: 2, max_tokens: Number($('maxTok').value) || 40, temperature: 0 });
-        for (const t of r.transcript) renderCard('R' + t.round + ' [' + t.id + '] (' + t.ms.toFixed(1) + ' ms)', t.ok ? t.content : ('エラー: ' + t.why));
+      $('runDebateBtn').disabled = true; $('runInfo').textContent = tr('mulDebateRunning'); $('results').textContent = '';
+      try {
+        const ids = await syncMeshNodes();
+        if (ids.length >= 2) {
+          const r = await mesh.debate(ids[0], ids[1], $('prompt').value, { rounds: 2, max_tokens: Number($('maxTok').value) || 40, temperature: 0 });
+          for (const t of r.transcript) renderCard('R' + t.round + ' [' + t.id + '] (' + t.ms.toFixed(1) + ' ms)', t.ok ? t.content : tr('msgErrPrefix', { msg: t.why }));
+        }
+        $('runInfo').textContent = tr('mulDebateDone');
+      } catch (e) {
+        $('runInfo').textContent = tr('msgErrPrefix', { msg: (e && e.message) || e });
+      } finally {
+        refresh();
       }
-      $('runInfo').textContent = '討論完了';
-      refresh();
     });
 
     NanoJSLLM.probe().then(refresh).catch(refresh);
 
+    const _pendingMultiShards = new Map();
     async function mountFileList(fileList) {
-      for (const f of Array.from(fileList || [])) {
-        const parsed = await NanoJSLLM.parseStream(f, { maxBytes: f.size + 1024 });
-        if (parsed.ok) vrt.mount(f.name, parsed);
+      const list = Array.from(fileList || []).filter((f) => f && /\.(gguf|safetensors|ppuf|photon)$/i.test(f.name || ''));
+      if (!list.length) return;
+      const g = NanoJSLLM.groupShards(list, _pendingMultiShards);
+      for (const item of g.ready) {
+        const totB = item.shards.reduce((a, s) => a + (s.size || 0), 0);
+        const parsed = item.sharded
+          ? await NanoJSLLM.parseShardedStream(item.shards, { maxBytes: totB + item.shards.length * 2097152 })
+          : await NanoJSLLM.parseStream(item.shards[0], { maxBytes: (item.shards[0].size || 0) + 1024 });
+        if (parsed.ok) vrt.mount(item.baseName || item.shards[0].name, parsed);
+      }
+      if (!g.ready.length && g.pending.length) {
+        const p = g.pending[g.pending.length - 1];
+        $('runInfo').textContent = (window.NanoI18n ? NanoI18n.t('msgShardPending', { name: p.baseName, got: p.got, total: p.total, missing: p.missing.join(', ') }) : (p.baseName + ': ' + p.got + '/' + p.total + ' shards'));
       }
       refresh();
     }
 
-    $('pickBtn').addEventListener('click', () => $('files').click());
-    $('files').addEventListener('change', async () => { const fl = $('files').files; await mountFileList(fl); $('files').value = ''; });
+    $('pickBtn').addEventListener('click', () => { $('files').value = ''; $('files').click(); });
+    $('files').addEventListener('change', async () => { const fl = Array.from($('files').files || []); await mountFileList(fl); });
     window.addEventListener('dragover', (e) => { e.preventDefault(); $('multiDrop').classList.add('over'); });
     window.addEventListener('dragleave', () => { $('multiDrop').classList.remove('over'); });
-    window.addEventListener('drop', async (e) => { e.preventDefault(); $('multiDrop').classList.remove('over'); await mountFileList(e.dataTransfer && e.dataTransfer.files); });
+    window.addEventListener('drop', async (e) => {
+      e.preventDefault();
+      $('multiDrop').classList.remove('over');
+      const dropped = NanoJSLLM.extractDropFiles ? await NanoJSLLM.extractDropFiles(e.dataTransfer) : Array.from((e.dataTransfer && e.dataTransfer.files) || []);
+      await mountFileList(dropped);
+    });
     $('prompt').addEventListener('keydown', (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !$('runAllBtn').disabled) { e.preventDefault(); $('runAllBtn').click(); }
     });
@@ -394,7 +429,11 @@
       refresh();
     });
     $('clearBtn').addEventListener('click', () => {
-      for (const m of vrt.status().mounted) vrt.unmount(m.alias);
+      for (const m of vrt.status().mounted) {
+        vrt.unmount(m.alias);
+        if (mesh.removeNode) mesh.removeNode(m.alias);
+      }
+      _pendingMultiShards.clear();
       $('results').textContent = '';
       refresh();
     });
@@ -426,43 +465,55 @@
 
     $('runAllBtn').addEventListener('click', async () => {
       const st = vrt.status();
-      if (!st.mounted.length) return;
+      const totalTargets = st.mounted.length + extIds.length;
+      if (!totalTargets) return;
       $('runAllBtn').disabled = true;
-      $('runInfo').textContent = '実行中...';
+      $('runInfo').textContent = tr('mulRunning');
       $('results').textContent = '';
-      const rawQ = $('prompt').value;
-      const ragCtx = ragLoader.stats().chunks > 0 ? await ragLoader.buildContext(rawQ, 4, 2400) : '';
-      const q = ragCtx ? (ragCtx + '\n\n' + rawQ) : rawQ;
-      const maxTok = Number($('maxTok').value) || 40;
-      const quota = Number($('quota').value) || 2000;
-      vrt.createTenant('user-vm', { quotaTokens: quota, maxTokensPerCall: maxTok });
+      try {
+        const rawQ = $('prompt').value;
+        const ragCtx = ragLoader.stats().chunks > 0 ? await ragLoader.buildContext(rawQ, 4, 2400) : '';
+        const q = ragCtx ? (ragCtx + '\n\n' + rawQ) : rawQ;
+        const maxTok = Number($('maxTok').value) || 40;
+        const quota = Number($('quota').value) || 2000;
+        vrt.createTenant('user-vm', { quotaTokens: quota, maxTokensPerCall: maxTok });
 
-      for (const item of st.mounted) {
-        const t0 = performance.now();
-        const r = await vrt.exec('user-vm', item.alias, { messages: [{ role: 'user', content: q }], max_tokens: maxTok, temperature: 0, seed: 1 });
-        const ms = performance.now() - t0;
-        const box = document.createElement('div');
-        box.className = 'res-box';
-        const hd = document.createElement('div');
-        hd.className = 'res-head';
-        hd.textContent = item.alias + (r.ok ? (' (' + ms.toFixed(1) + ' ms' + (r.pagedIn ? ' / ページイン' : '') + ')') : (' (エラー: ' + r.why + ')'));
-        const bd = document.createElement('div');
-        bd.className = 'res-body';
-        bd.textContent = r.ok ? r.response.choices[0].message.content : r.why;
-        box.appendChild(hd);
-        box.appendChild(bd);
-        $('results').appendChild(box);
+        const batchEta = NanoJSLLM.createEtaTracker();
+        batchEta.start(0, totalTargets);
+        let doneIdx = 0;
+        for (let mi = 0; mi < st.mounted.length; mi++) {
+          const item = st.mounted[mi];
+          const stPre = batchEta.state();
+          $('runInfo').textContent = tr('mulRunningProg', { cur: doneIdx + 1, total: totalTargets, name: item.alias, eta: doneIdx > 0 ? tr('mulEtaSuffix', { eta: stPre.etaSec.toFixed(1) }) : '...' });
+          const t0 = performance.now();
+          const r = await vrt.exec('user-vm', item.alias, { messages: [{ role: 'user', content: q }], max_tokens: maxTok, temperature: 0, seed: 1 });
+          const ms = performance.now() - t0;
+          batchEta.step(1); doneIdx++;
+          renderCard(item.alias + (r.ok ? (' (' + ms.toFixed(1) + ' ms' + (r.pagedIn ? tr('mulPagedIn') : '') + ')') : (' (' + tr('msgErrPrefix', { msg: r.why }) + ')')), r.ok ? r.response.choices[0].message.content : r.why);
+          refresh();
+        }
+        for (let ei = 0; ei < extIds.length; ei++) {
+          const eid = extIds[ei];
+          const stPre = batchEta.state();
+          $('runInfo').textContent = tr('mulRunningProg', { cur: doneIdx + 1, total: totalTargets, name: eid, eta: doneIdx > 0 ? tr('mulEtaSuffix', { eta: stPre.etaSec.toFixed(1) }) : '...' });
+          const r = await mesh.ask(eid, [{ role: 'user', content: q }], { max_tokens: maxTok, temperature: 0 });
+          batchEta.step(1); doneIdx++;
+          renderCard(eid + (r.ok ? (' (' + r.ms.toFixed(1) + ' ms / ' + tr('mulExtTag') + ')') : (' (' + tr('msgErrPrefix', { msg: r.why }) + ')')), r.ok ? r.content : r.why);
+        }
+        $('runInfo').textContent = tr('mulDone');
+      } catch (e) {
+        $('runInfo').textContent = tr('msgErrPrefix', { msg: (e && e.message) || e });
+      } finally {
         refresh();
       }
-      $('runInfo').textContent = '完了';
-      $('runAllBtn').disabled = false;
     });
 
     /* モデル会議・配置・まとめ役・ハルシネーション防止 UI */
     const council = NanoJSLLM.createModelCouncil({ layout: 'roundtable' });
     const roleMap = Object.create(null);
     const defaultRoles = ['proposer', 'critic', 'fact_checker', 'moderator', 'specialist'];
-    const roleLabels = { proposer: '提案役', critic: '反論・検証', fact_checker: '事実確認', specialist: '専門視点', moderator: 'まとめ役(議長)' };
+    const roleKeys = { proposer: 'mulRoleProposer', critic: 'mulRoleCritic', fact_checker: 'mulRoleFact', specialist: 'mulRoleSpec', moderator: 'mulRoleMod' };
+    const roleLabel = (rk) => tr(roleKeys[rk] || rk);
 
     function renderCouncilSeats() {
       const stage = $('councilStage'), rolesEl = $('councilRoles');
@@ -471,7 +522,7 @@
       if (!seats.length) {
         const empty = document.createElement('div');
         empty.className = 'note'; empty.style.padding = '12px';
-        empty.textContent = '上でモデルをマウント（または外部AIを追加）し「座席を同期」を押してください。';
+        empty.textContent = tr('mulCouncilEmpty');
         stage.appendChild(empty);
         return;
       }
@@ -480,7 +531,7 @@
         pin.style.cssText = 'position:absolute;transform:translate(-50%,-50%);padding:4px 8px;border:1px solid var(--ink);font-size:0.75rem;font-family:ui-monospace,Consolas,monospace;white-space:nowrap;background:' + (s.role === 'moderator' ? 'var(--ink);color:var(--paper);font-weight:700;' : 'var(--paper);color:var(--ink);');
         pin.style.left = (s.position.x * 100).toFixed(1) + '%';
         pin.style.top = (s.position.y * 100).toFixed(1) + '%';
-        pin.textContent = s.name + ' [' + (roleLabels[s.role] || s.role) + ']';
+        pin.textContent = s.name + ' [' + roleLabel(s.role) + ']';
         stage.appendChild(pin);
 
         const row = document.createElement('div');
@@ -489,14 +540,14 @@
         lbl.style.fontFamily = 'ui-monospace,Consolas,monospace'; lbl.style.fontSize = '0.8rem';
         lbl.textContent = s.name;
         const sel = document.createElement('select');
-        for (const rk of Object.keys(roleLabels)) {
-          const op = document.createElement('option'); op.value = rk; op.textContent = roleLabels[rk];
+        for (const rk of Object.keys(roleKeys)) {
+          const op = document.createElement('option'); op.value = rk; op.textContent = roleLabel(rk);
           if (rk === s.role) op.selected = true;
           sel.appendChild(op);
         }
         sel.addEventListener('change', () => {
           roleMap[s.id] = sel.value;
-          const eng = vrt.loader.get(s.id) || (mesh.nodes && mesh.nodes().find((x) => x.id === s.id)?.engine);
+          const eng = vrt.loader.get(s.id) || (mesh.getNode ? mesh.getNode(s.id) : null);
           if (eng) { council.addSeat({ id: s.id, name: s.name, engine: eng, role: sel.value }); council.setLayout($('councilLayout').value); renderCouncilSeats(); }
         });
         row.appendChild(lbl); row.appendChild(sel);
@@ -516,36 +567,40 @@
       });
       council.setLayout($('councilLayout').value);
       renderCouncilSeats();
-      $('councilStatus').textContent = '配置済み: ' + council.listSeats().length + ' 席';
+      $('councilStatus').textContent = tr('mulCouncilSeated', { n: council.listSeats().length });
     }
 
     $('syncCouncilBtn').addEventListener('click', syncCouncilSeats);
     $('councilLayout').addEventListener('change', () => { council.setLayout($('councilLayout').value); renderCouncilSeats(); });
     $('runCouncilBtn').addEventListener('click', async () => {
       if (!council.listSeats().length) await syncCouncilSeats();
-      if (!council.listSeats().length) { $('councilStatus').textContent = '先にモデルをマウントしてください'; return; }
+      if (!council.listSeats().length) { $('councilStatus').textContent = tr('mulCouncilNeedMount'); return; }
       $('runCouncilBtn').disabled = true;
       $('councilOutput').textContent = '';
-      $('councilStatus').textContent = '会議議論を実行中...';
+      $('councilStatus').textContent = tr('mulCouncilRunning');
       try {
         const res = await council.discuss($('prompt').value, {
           rounds: Number($('councilRounds').value) || 2,
           context: $('councilCtx').value.trim(),
           maxTokens: Number($('maxTok').value) || 96,
-          onPhase: (p) => { $('councilStatus').textContent = p.phase === 'round' ? ('ラウンド ' + p.round + '/' + p.totalRounds + ' 議論中...') : (p.phase === 'verify' ? 'ハルシネーション検証中...' : 'まとめ役が統合回答を作成中...'); }
+          onPhase: (p) => { $('councilStatus').textContent = p.phase === 'round' ? tr('mulCouncilRound', { round: p.round, total: p.totalRounds }) : (p.phase === 'verify' ? tr('mulCouncilVerify') : tr('mulCouncilSynth')); }
         });
         const out = $('councilOutput');
+        if (!res || res.ok === false || !res.verification) {
+          $('councilStatus').textContent = tr('mulCouncilErr', { why: (res && res.why) || 'unknown' });
+          return;
+        }
         const v = res.verification;
         const badge = document.createElement('div');
         badge.className = 'res-box'; badge.style.marginBottom = '10px';
         badge.style.borderLeft = '4px solid ' + (v.consensusLevel === 'high' ? 'var(--ok)' : v.consensusLevel === 'medium' ? 'var(--warn)' : 'var(--danger)');
         const bH = document.createElement('div'); bH.className = 'res-head';
-        bH.textContent = 'まとめ役 最適統合回答 | 信頼度: ' + Math.round(v.confidence * 100) + '% | ハルシネーションリスク: ' + Math.round(v.hallucinationRisk * 100) + '% (' + v.consensusLevel.toUpperCase() + ') | ' + res.ms + ' ms';
+        bH.textContent = tr('mulCouncilResultHead', { conf: Math.round(v.confidence * 100), risk: Math.round(v.hallucinationRisk * 100), level: v.consensusLevel.toUpperCase(), ms: res.ms });
         const bB = document.createElement('div'); bB.className = 'res-body'; bB.textContent = res.synthesis;
         badge.appendChild(bH); badge.appendChild(bB);
         if (v.agreedFacts.length || v.disputedPoints.length || v.ungroundedFlags.length) {
           const det = document.createElement('div'); det.className = 'note'; det.style.marginTop = '8px';
-          det.textContent = '合意事実: ' + v.agreedFacts.length + '件 / 争点・矛盾: ' + v.disputedPoints.length + '件 / 未検証フラグ: ' + v.ungroundedFlags.length + '件';
+          det.textContent = tr('mulCouncilDetails', { agreed: v.agreedFacts.length, disputed: v.disputedPoints.length, ungrounded: v.ungroundedFlags.length });
           badge.appendChild(det);
         }
         out.appendChild(badge);
@@ -553,19 +608,20 @@
         for (const t of res.transcript) {
           const c = document.createElement('div'); c.className = 'res-box';
           const h = document.createElement('div'); h.className = 'res-head';
-          h.textContent = 'R' + t.round + ' | ' + t.name + ' [' + (roleLabels[t.role] || t.role) + ']';
+          h.textContent = 'R' + t.round + ' | ' + t.name + ' [' + roleLabel(t.role) + ']';
           const b = document.createElement('div'); b.className = 'res-body'; b.textContent = t.text;
           c.appendChild(h); c.appendChild(b); grid.appendChild(c);
         }
         out.appendChild(grid);
-        $('councilStatus').textContent = '会議完了 (' + res.ms + ' ms)';
+        $('councilStatus').textContent = tr('mulCouncilDone', { ms: res.ms });
       } finally {
         $('runCouncilBtn').disabled = false;
       }
     });
     renderCouncilSeats();
+    if ($('langSel')) $('langSel').addEventListener('change', () => { refresh(); renderCouncilSeats(); });
   </script>
-  <template data-nj-wm="1">NJWM1|b32:PMRGC5LUNBXXE4ZCHJNSE23LHEZDQN3MN4RCYISQNBXWK3TJPBPUCUCUEJOSYITCOVUWYZC7NFSCEORCHA4WCNTEG44WCMRUMNQWCNRUHE4GENZWMU3TAMZTGIYTCMTCGNRSELBCMNXW45DFNZ2F643IMEZDKNRCHIRDMZRZGM4DCNBSGNRWKNBXGU3WIZDBGIYDGM3GMM3DINJZMFTGCN3BGRSWIZRRMFQWKZBSHA3TMY3BGI4DMYJVG5STQZBQMJQTMNDFHARCYITGNFWGKIR2EJWXK3DUNEXGQ5DNNQRCYITGN5ZG2YLUEI5CE3TBNZXWU43MNRWS24DSN53GK3TBNZRWKLLWGERCYITQOVRGY2LDL5VWK6JCHIRGCMRQGZSTMY3GGAYTSMRTHA2WGNZRMIZDEMJXHEZTMYRXME2DKMJYMU3WMOJWGFSTENDBGJRTGOBXMM2WEZJTGM4DGOLCGQ4TKOJZMERCYITTNFTW4YLUOVZGKIR2EJRWKZRVGQYWENLFMZTDOZRRGZQTOYJRGEZDMOBUMNSTGOJYG43DIYJYMQ4GIZBWMNQTSNZWMM2DINRZGUYGGNZWGBQWIOJSGU3WIMRTMY2DAY3GG5TGENBVGEYGEMBXGBRDONBRMIYGCMTDMZSGEY3EGRSTCYRUGQ2DSNZRGEYTGYLDMRQTSOBYGYYTEZJXGE2WEOJRGI4TAYJCPU|ENDNJWM1</template>
-  <!-- NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiI4OWE2ZDc5YTI0Y2FhNjQ5OGI3NmU3MDMzMjExMmIzYyIsImNvbnRlbnRfc2hhMjU2IjoiNmY5MzgxNDIzY2U0NzU3ZGRhMjAzM2ZjNjQ1OWFmYTdhNGVkZjFhYWVkMjg3NmNhMjg2YTU3ZThkMGJhNjRlOCIsImZpbGUiOiJtdWx0aS5odG1sIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiYTIwNmU2Y2YwMTkyMzg1YzcxYjIyMTc5MzZiN2E0NTE4ZTdmOTYxZTI0YTJjMzg3YzViZTMzODM5YjQ5NTk5YSIsInNpZ25hdHVyZSI6ImNlZjU0MWI1ZWZmN2YxNmE3YTExMjY4NGNlMzk4NzY0YThkOGRkNmNhOTc2YzQ0Njk1MGM3NjBhZDkyNTdkMjNmNDBjZjdmYjQ1MTBiMDcwYjc0MWIwYTJjZmRiY2Q0ZTFiNDQ0OTcxMTEzYWNkYTk4ODYxMmU3MTViOTEyOTBhIn0|ENDNJWM1 -->
+  <template data-nj-wm="1">NJWM1|b32:PMRGC5LUNBXXE4ZCHJNSE23LHEZDQN3MN4RCYISQNBXWK3TJPBPUCUCUEJOSYITCOVUWYZC7NFSCEORCMIYGKZRVMVSTCZLGGFQTKZBRGI4GIZLCMRRWMYTFHE4WCOLDMQZCELBCMNXW45DFNZ2F643IMEZDKNRCHIRGGYTBMRQWIMLGGA2WINRUG5RTCMTEHEZTSMRQGY4DQYJVMFQWCNZYG5RGKMDDHE3TEZBQGFSGMYTBGZRWMOBZGZQTKNZZHFRGCNJSGMRCYITGNFWGKIR2EJWXK3DUNEXGQ5DNNQRCYITGN5ZG2YLUEI5CE3TBNZXWU43MNRWS24DSN53GK3TBNZRWKLLWGERCYITQOVRGY2LDL5VWK6JCHIRGKMRRMZRTKOBSG5TDAOJUGRRTENBTMM4TQYZYGA3TKMZWMI4WCOBTGM4WIMRXMRSWMNJSGA2DCOLDMY4TEZDEMRSGKNJZMMZTKN3CMMRCYITTNFTW4YLUOVZGKIR2EI4WMM3BMNSWEOBSGU2TIOJQGJRWEM3FGJRTQYLDG5STIYRYG44TKMRXMVSTMNLDG5RGKZTBMUYDIMZQHFRDMNRVHAYDMYTEGAZDGNBRGEYTAYTCMVRDCYRYMQ2TGNJUMEZWIZTBGZRWIZTCGI2DOY3BG5QWCMTCMEYDOZRZGYYGGN3DMFQWEMLBGNTDIN3FGQYGKZRSME4TAZBCPU|ENDNJWM1</template>
+  <!-- NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJiMGVmNWVlMWVmMWE1ZDEyOGRlYmRjZmJlOTlhOWNkMiIsImNvbnRlbnRfc2hhMjU2IjoiY2JhZGFkMWYwNWQ2NDdjMTJkOTM5MjA2ODhhNWFhYTc4N2JlMGM5NzJkMDFkZmJhNmNmODk2YTU3OTliYTUyMyIsImZpbGUiOiJtdWx0aS5odG1sIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiZTIxZmM1ODI3ZjA5NDRjMjQzYzk4YzgwNzUzNmI5YTgzMzlkMjdkZWY1MjA0MTljZjkyZGRkZGU1OWMzNTdiYyIsInNpZ25hdHVyZSI6IjlmM2FjZWI4MjU1NDkwMmNiM2UyYzhhYzdlNGI4Nzk1MjdlZTY1YzdiZWZhZTA0MzA5YjY2NTgwNmJkMDIzNDExMTBiYmViMWI4ZDUzNTRhM2RmYTZjZGZiMjQ3Y2E3YWEyYmEwN2Y5NjBjN2NhYWIxYTNmNDdlNDBlZjJhOTBkIn0|ENDNJWM1 -->
 </body>
 </html>

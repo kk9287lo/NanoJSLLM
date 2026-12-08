@@ -27,10 +27,10 @@ Běží kdekoli (Prohlížeč, WebWorker, Node.js (CJS / ESM), Bun, Deno a Cloud
 <!-- NANOJSLLM_LATEST_START -->
 ## Nejnovější funkce (Architektury GGUF, API Transformers.js/MicroGPT, Přenosné LoRA, Bezpečnost a Mobil)
 
-- Architektury a multimodalita: Llama 2/3/4, Mistral/Mixtral (MoE), Phi-3, Qwen 2/2.5/3/3.5, Gemma 2/3/4, LFM2/3, Granite 3/4/5 (Mamba-2), BitNet b1.58, GPT-2, BERT, RWKV, vidění `mmproj`, WAV/Mel, 18 kvantizací a `llama2.c` (`parseLlama2C`).
+- Architektury a multimodalita: NVIDIA Nemotron-3.5 (nemotron_h_moe), DFlash, Qwen4, LLM-jp 4.1, PLaMo-3, Inkling-2, Llama 2/3/4, Mistral/Mixtral (MoE), Phi-3, Qwen 2/2.5/3/3.5, Gemma 2/3/4, LFM2/3, Granite 3/4/5 (Mamba-2), BitNet b1.58, GPT-2, BERT, RWKV, vidění `mmproj`, WAV/Mel, 28 kvantizací a `llama2.c` (`parseLlama2C`).
 - Vysokoúrovňové API: `pipeline()` kompatibilní s Transformers.js, `AutoTokenizer`, `AutoModelForCausalLM`, `TextStreamer`, `Value` autograd / `createMicroGPT()` a přenosné LoRA adaptéry (`exportLoRA` / `applyLoRA`).
 - Výkon a bezpečnost: zero-alloc `pick()`, BPE O(N log N), offline RAG s invertovaným indexem, sémantická cache O(1) (`createSemanticCache`), ochrana proti injekcím (`createInjectionBarrier`), zabezpečený `nanojsllm serve` a `nanojsllm pack`.
-- Mobil a zachování relace (30 jazyků): automatická detekce Mobil/Tablet/PC, orientace Auto/ZAP/VYP (`NanoLayout`), volitelné zachování relace (`NanoSession`) a 84 testovacích sad.
+- Mobil a zachování relace (30 jazyků): automatická detekce Mobil/Tablet/PC, orientace Auto/ZAP/VYP (`NanoLayout`), volitelné zachování relace (`NanoSession`) a 116 testovacích sad.
 <!-- NANOJSLLM_LATEST_END -->
 ## Rychlý start
 
@@ -126,9 +126,8 @@ npm run verify:watermark
 
 Všech 27 zdrojových/HTML souborů (47 vrstev) a 3 přiložené modely (9 vrstev) nesou pasivní, ASCII-bezpečné, Ed25519 podepsané vícevrstvé vodoznaky (`PROVENANCE.json`).
 
-- Autoři: `kk9287lo` (a.k.a. `Phoenix_APT`)
-- Build ID: `4a2c350a3fb19f0fa6a7e2fd3a900049`
-- Ed25519 Public Key: `d4f8e4b962889d22dcdbb6db6f6f64f0ce6917a516af482880a22356a97b68a8`
+- Autoři: `kk9287lo` (a.k.a. `Phoenix_APT`)- Version: 1.2.0 (2026-12-09)\`b0ef5ee1ef1a5d128debdcfbe99a9cd2`
+- Ed25519 Public Key: `e21fc5827f0944c243c98c807536b9a8339d27def520419cf92dddde59c357bc`
 
 ## Autoři
 

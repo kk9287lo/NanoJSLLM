@@ -27,10 +27,10 @@
 <!-- NANOJSLLM_LATEST_START -->
 ## יכולות חדשות (ארכיטקטורות GGUF, תאימות Transformers.js/MicroGPT, מתאמי LoRA, אבטחה ומובייל)
 
-- ארכיטקטורות ורב-מודאליות: Llama 2/3/4, Mistral/Mixtral (MoE), Phi-3, Qwen 2/2.5/3/3.5, Gemma 2/3/4, LFM2/3, Granite 3/4/5 (Mamba-2), BitNet b1.58, GPT-2, BERT, RWKV, ראייה `mmproj`, אודיו WAV/Mel, 18 פורמטי קוונטיזציה ו-`llama2.c` (`parseLlama2C`).
+- ארכיטקטורות ורב-מודאליות: NVIDIA Nemotron-3.5 (nemotron_h_moe), DFlash, Qwen4, LLM-jp 4.1, PLaMo-3, Inkling-2, Llama 2/3/4, Mistral/Mixtral (MoE), Phi-3, Qwen 2/2.5/3/3.5, Gemma 2/3/4, LFM2/3, Granite 3/4/5 (Mamba-2), BitNet b1.58, GPT-2, BERT, RWKV, ראייה `mmproj`, אודיו WAV/Mel, 28 פורמטי קוונטיזציה ו-`llama2.c` (`parseLlama2C`).
 - ממשקי API מתקדמים: `pipeline()` תואם Transformers.js, `AutoTokenizer`, `AutoModelForCausalLM`, `TextStreamer`, `Value` autograd / `createMicroGPT()` והחלפת מתאמי LoRA ניידים (`exportLoRA` / `applyLoRA`).
 - ביצועים ואבטחה: `pick()` ללא הקצאות, BPE ב-O(N log N), RAG לא מקוון עם אינדקס הפוך, מטמון סמנטי O(1) (`createSemanticCache`), מחסום הזרקות (`createInjectionBarrier`), שרת `nanojsllm serve` מוקשח ו-`nanojsllm pack`.
-- מובייל ושמירת הפעלה (30 שפות): זיהוי אוטומטי של נייד/טאבלט/מחשב, כיוון אוטומטי/פעיל/כבוי (`NanoLayout`), שמירת הפעלה לבחירה (`NanoSession`) ו-84 סוויטות בדיקה.
+- מובייל ושמירת הפעלה (30 שפות): זיהוי אוטומטי של נייד/טאבלט/מחשב, כיוון אוטומטי/פעיל/כבוי (`NanoLayout`), שמירת הפעלה לבחירה (`NanoSession`) ו-116 סוויטות בדיקה.
 <!-- NANOJSLLM_LATEST_END -->
 ## התחלה מהירה
 
@@ -126,9 +126,8 @@ npm run verify:watermark
 
 כל 27 קבצי המקור/HTML (47 שכבות) ו-3 המודלים המצורפים (9 שכבות) נושאים סימני מים פסיביים רב-שכבתיים ב-ASCII החתומים ב-Ed25519 (`PROVENANCE.json`).
 
-- יוצרים: `kk9287lo` (a.k.a. `Phoenix_APT`)
-- Build ID: `4a2c350a3fb19f0fa6a7e2fd3a900049`
-- Ed25519 Public Key: `d4f8e4b962889d22dcdbb6db6f6f64f0ce6917a516af482880a22356a97b68a8`
+- יוצרים: `kk9287lo` (a.k.a. `Phoenix_APT`)- Version: 1.2.0 (2026-12-09)\`b0ef5ee1ef1a5d128debdcfbe99a9cd2`
+- Ed25519 Public Key: `e21fc5827f0944c243c98c807536b9a8339d27def520419cf92dddde59c357bc`
 
 ## יוצרים
 

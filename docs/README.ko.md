@@ -27,10 +27,10 @@
 <!-- NANOJSLLM_LATEST_START -->
 ## 최신 기능 (범용 아키텍처, Transformers.js/MicroGPT 호환, LoRA 어댑터 전환, 하이재킹 방지, 모바일/세션 유지)
 
-- 범용 아키텍처 및 멀티모달: Llama 2/3/4, Mistral/Mixtral(MoE), Phi-3, Qwen 2/2.5/3/3.5, Gemma 2/3/4, LFM2/3, Granite 3/4/5(Mamba-2), BitNet b1.58, GPT-2, BERT, RWKV, GGUF `mmproj` 비전, WAV/Mel 오디오, 19종 양자화, OPFS 스트리밍, `llama2.c` (`parseLlama2C`).
+- 범용 아키텍처 및 멀티모달: NVIDIA Nemotron-3.5 (nemotron_h_moe), DFlash, Qwen4, LLM-jp 4.1, PLaMo-3, Inkling-2, Llama 2/3/4, Mistral/Mixtral(MoE), Phi-3, Qwen 2/2.5/3/3.5, Gemma 2/3/4, LFM2/3, Granite 3/4/5(Mamba-2), BitNet b1.58, GPT-2, BERT, RWKV, GGUF `mmproj` 비전, WAV/Mel 오디오, 28종 양자화, OPFS 스트리밍, `llama2.c` (`parseLlama2C`).
 - 고수준 API 및 온디바이스 학습: Transformers.js 호환 `pipeline()`(근거 기반 QA 포함) / `AutoTokenizer` / `AutoModelForCausalLM` / `TextStreamer`, MicroGPT 호환 `Value` 자동미분 및 `createMicroGPT()`, 휴대형 LoRA 어댑터 저장·전환 (`exportLoRA` / `applyLoRA`).
 - 성능 및 보안 강화: 제로 할당 `pick()`, O(N log N) BPE 병합, 역인덱스 오프라인 RAG, O(1) 시맨틱 캐시(`createSemanticCache`), 프롬프트/도구 주입 차단(`createInjectionBarrier`), 강화된 `nanojsllm serve`(DNS 리바인딩/CORS/상수시간 Bearer 인증/브루트포스 차단/SSRF·3xx 차단) 및 `nanojsllm pack`.
-- 모바일 대응 및 세션 유지(30개 언어): 스마트폰/태블릿/PC 자동 감지 및 세로·가로 자동/ON/OFF(`NanoLayout`), 앱·화면 종료 후에도 복원되는 선택형 세션 유지(`NanoSession`), 총 84개 테스트 스위트 통과.
+- 모바일 대응 및 세션 유지(30개 언어): 스마트폰/태블릿/PC 자동 감지 및 세로·가로 자동/ON/OFF(`NanoLayout`), 앱·화면 종료 후에도 복원되는 선택형 세션 유지(`NanoSession`), 총 116개 테스트 스위트 통과.
 <!-- NANOJSLLM_LATEST_END -->
 ## 빠른 시작
 
@@ -126,9 +126,8 @@ npm run verify:watermark
 
 27개 소스/HTML 파일(47계층)과 3개 번들 모델(9계층) 모두 수동적 ASCII 기반 Ed25519 서명 다중 계층 워터마크(`PROVENANCE.json`)를 포함합니다.
 
-- 작성자: `kk9287lo` (a.k.a. `Phoenix_APT`)
-- Build ID: `4a2c350a3fb19f0fa6a7e2fd3a900049`
-- Ed25519 Public Key: `d4f8e4b962889d22dcdbb6db6f6f64f0ce6917a516af482880a22356a97b68a8`
+- 작성자: `kk9287lo` (a.k.a. `Phoenix_APT`)- Version: 1.2.0 (2026-12-09)\`b0ef5ee1ef1a5d128debdcfbe99a9cd2`
+- Ed25519 Public Key: `e21fc5827f0944c243c98c807536b9a8339d27def520419cf92dddde59c357bc`
 
 ## 작성자
 

@@ -1,11 +1,11 @@
 <!DOCTYPE html>
-<html lang="ja" data-nj-wm="NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiI4OWE2ZDc5YTI0Y2FhNjQ5OGI3NmU3MDMzMjExMmIzYyIsImNvbnRlbnRfc2hhMjU2IjoiOWM0NjE2OWNmZGJhZGQzMjQxN2NiMGFjZjI4NDI5YjkzZWU1MGEzODFmNjM5MjYyYzhlZjQwMWJlNzc5MTBjOCIsImZpbGUiOiJlZGl0b3IuaHRtbCIsImZvcm1hdCI6Im5hbm9qc2xsbS1wcm92ZW5hbmNlLXYxIiwicHVibGljX2tleSI6ImEyMDZlNmNmMDE5MjM4NWM3MWIyMjE3OTM2YjdhNDUxOGU3Zjk2MWUyNGEyYzM4N2M1YmUzMzgzOWI0OTU5OWEiLCJzaWduYXR1cmUiOiIxYjk4MGNmMjhjMzA2MDNkMDdiZTczMDk4ZTgzMGY5MDE4MDQ1NTczMzlhZDZkZTQxZTk0M2FmOTM4NmI0YzZlOWIzNmZkYThkZDEyZTJlMDQ0YWJlOWVkYjQwODkyZDEyZDYyMTI1ZDViZTljNmRkNjAyMjg1MzMzYTg2MjEwNSJ9|ENDNJWM1">
+<html lang="ja" data-nj-wm="NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJiMGVmNWVlMWVmMWE1ZDEyOGRlYmRjZmJlOTlhOWNkMiIsImNvbnRlbnRfc2hhMjU2IjoiOTlkZTgzYjNjMzkyYzlmN2EwODg1ZTcyNDU0MjVhNjVlZTRmZjIwMWQ0NDAyMzE2MTBkMDk2MmMwYmUyNzhhMCIsImZpbGUiOiJlZGl0b3IuaHRtbCIsImZvcm1hdCI6Im5hbm9qc2xsbS1wcm92ZW5hbmNlLXYxIiwicHVibGljX2tleSI6ImUyMWZjNTgyN2YwOTQ0YzI0M2M5OGM4MDc1MzZiOWE4MzM5ZDI3ZGVmNTIwNDE5Y2Y5MmRkZGRlNTljMzU3YmMiLCJzaWduYXR1cmUiOiIyOTU3YTcyMDRkMzA4MGQ1YjBkMjhjNGNjNTc2ZGI2ODQyYzc4ZjgwZWVjZjYzNjBmNWQyNDk4OGVmNzZhYWRhNDMzYzlhZTYzOWM3NzhmZDFiM2Q1NjI5ODc4ZmRjMDg2Y2MyODNlZWQ0ZTBhZTBiYWYxZmIyMGMxZjhlYzgwYiJ9|ENDNJWM1">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <meta name="author" content="kk9287lo (Phoenix_APT)">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self' https: blob:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' https: blob:; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; worker-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self';">
   <title data-i18n="edTitle">NanoJSLLM モデル編集</title>
   <link rel="icon" type="image/png" href="./assets/favicon.png">
   <link rel="apple-touch-icon" href="./assets/favicon.png">
@@ -187,8 +187,8 @@
     label { font-size: 0.78rem; font-weight: 500; color: var(--muted); }
     footer { margin-top: 24px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 0.78rem; color: var(--muted); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
   </style>
-  <meta name="x-nanojsllm-provenance" content="NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiI4OWE2ZDc5YTI0Y2FhNjQ5OGI3NmU3MDMzMjExMmIzYyIsImNvbnRlbnRfc2hhMjU2IjoiOWM0NjE2OWNmZGJhZGQzMjQxN2NiMGFjZjI4NDI5YjkzZWU1MGEzODFmNjM5MjYyYzhlZjQwMWJlNzc5MTBjOCIsImZpbGUiOiJlZGl0b3IuaHRtbCIsImZvcm1hdCI6Im5hbm9qc2xsbS1wcm92ZW5hbmNlLXYxIiwicHVibGljX2tleSI6ImEyMDZlNmNmMDE5MjM4NWM3MWIyMjE3OTM2YjdhNDUxOGU3Zjk2MWUyNGEyYzM4N2M1YmUzMzgzOWI0OTU5OWEiLCJzaWduYXR1cmUiOiIxYjk4MGNmMjhjMzA2MDNkMDdiZTczMDk4ZTgzMGY5MDE4MDQ1NTczMzlhZDZkZTQxZTk0M2FmOTM4NmI0YzZlOWIzNmZkYThkZDEyZTJlMDQ0YWJlOWVkYjQwODkyZDEyZDYyMTI1ZDViZTljNmRkNjAyMjg1MzMzYTg2MjEwNSJ9|ENDNJWM1">
-  <!-- NJWM1|hex:7b22617574686f7273223a5b226b6b393238376c6f222c2250686f656e69785f415054225d2c226275696c645f6964223a223839613664373961323463616136343938623736653730333332313132623363222c22636f6e74656e745f736861323536223a2239633436313639636664626164643332343137636230616366323834323962393365653530613338316636333932363263386566343031626537373931306338222c2266696c65223a22656469746f722e68746d6c222c22666f726d6174223a226e616e6f6a736c6c6d2d70726f76656e616e63652d7631222c227075626c69635f6b6579223a2261323036653663663031393233383563373162323231373933366237613435313865376639363165323461326333383763356265333338333962343935393961222c227369676e6174757265223a223162393830636632386333303630336430376265373330393865383330663930313830343535373333396164366465343165393433616639333836623463366539623336666461386464313265326530343461626539656462343038393264313264363231323564356265396336646436303232383533333361383632313035227d|ENDNJWM1 -->
+  <meta name="x-nanojsllm-provenance" content="NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJiMGVmNWVlMWVmMWE1ZDEyOGRlYmRjZmJlOTlhOWNkMiIsImNvbnRlbnRfc2hhMjU2IjoiOTlkZTgzYjNjMzkyYzlmN2EwODg1ZTcyNDU0MjVhNjVlZTRmZjIwMWQ0NDAyMzE2MTBkMDk2MmMwYmUyNzhhMCIsImZpbGUiOiJlZGl0b3IuaHRtbCIsImZvcm1hdCI6Im5hbm9qc2xsbS1wcm92ZW5hbmNlLXYxIiwicHVibGljX2tleSI6ImUyMWZjNTgyN2YwOTQ0YzI0M2M5OGM4MDc1MzZiOWE4MzM5ZDI3ZGVmNTIwNDE5Y2Y5MmRkZGRlNTljMzU3YmMiLCJzaWduYXR1cmUiOiIyOTU3YTcyMDRkMzA4MGQ1YjBkMjhjNGNjNTc2ZGI2ODQyYzc4ZjgwZWVjZjYzNjBmNWQyNDk4OGVmNzZhYWRhNDMzYzlhZTYzOWM3NzhmZDFiM2Q1NjI5ODc4ZmRjMDg2Y2MyODNlZWQ0ZTBhZTBiYWYxZmIyMGMxZjhlYzgwYiJ9|ENDNJWM1">
+  <!-- NJWM1|hex:7b22617574686f7273223a5b226b6b393238376c6f222c2250686f656e69785f415054225d2c226275696c645f6964223a226230656635656531656631613564313238646562646366626539396139636432222c22636f6e74656e745f736861323536223a2239396465383362336333393263396637613038383565373234353432356136356565346666323031643434303233313631306430393632633062653237386130222c2266696c65223a22656469746f722e68746d6c222c22666f726d6174223a226e616e6f6a736c6c6d2d70726f76656e616e63652d7631222c227075626c69635f6b6579223a2265323166633538323766303934346332343363393863383037353336623961383333396432376465663532303431396366393264646464653539633335376263222c227369676e6174757265223a223239353761373230346433303830643562306432386334636335373664623638343263373866383065656366363336306635643234393838656637366161646134333363396165363339633737386664316233643536323938373866646330383663633238336565643465306165306261663166623230633166386563383062227d|ENDNJWM1 -->
 </head>
 <body>
   <header>
@@ -225,7 +225,7 @@
   <fieldset>
     <legend data-i18n="edOpen">開く</legend>
     <div class="row">
-      <input id="file" type="file" accept=".safetensors,.gguf,.ppuf" style="display:none">
+      <input id="file" type="file" accept=".safetensors,.gguf,.ppuf,.photon" multiple style="display:none">
       <button id="pickBtn" type="button" data-i18n="btnOpenFile">ファイルを開く</button>
       <button class="sec" data-preset="./model/js-nano.q4_0.gguf">js-nano Q4_0</button>
       <button class="sec" data-preset="./model/js-nano.q8_0.gguf">js-nano Q8_0</button>
@@ -288,12 +288,17 @@
         <div class="row">
           <select id="reqDtype">
             <option value="Q4_0">Q4_0 (4bit)</option>
+            <option value="Q4_K">Q4_K (4bit K-Quant)</option>
+            <option value="Q5_0">Q5_0 (5bit)</option>
+            <option value="Q6_K">Q6_K (6bit K-Quant)</option>
             <option value="Q8_0">Q8_0 (8bit)</option>
+            <option value="MXFP4">MXFP4 (FP4 E8M0)</option>
             <option value="F16">F16 (16bit)</option>
             <option value="BF16">BF16</option>
             <option value="F32">F32 (32bit)</option>
           </select>
           <label><input id="only2D" type="checkbox" checked> 2D only</label>
+          <label><input id="useImatrix" type="checkbox"> imatrix</label>
           <button id="reqBtn" disabled data-i18n="btnRequant">再量子化</button>
         </div>
         <div class="row" style="margin-top:8px;">
@@ -305,7 +310,7 @@
       <fieldset id="mergeBox">
         <legend data-i18n="edMerge">2モデル合成</legend>
         <div class="row">
-          <input id="mergeFile" type="file" accept=".safetensors,.gguf,.ppuf" style="display:none">
+          <input id="mergeFile" type="file" accept=".safetensors,.gguf,.ppuf,.photon" style="display:none">
           <button id="pickMergeBtn" class="sec" disabled data-i18n="btnFile">ファイル選択</button>
           <button id="presetMergeBtn" class="sec" type="button" disabled data-i18n="btnSetQ8">js-nano Q8_0 をセット</button>
           <select id="mergeMode">
@@ -323,13 +328,16 @@
 
       <fieldset>
         <legend data-i18n="secLora">ブラウザ内 LoRA 追加学習 (In-Browser Fine-Tuning)</legend>
-        <textarea id="loraData" rows="4" style="width:100%;font-family:ui-monospace,Consolas,monospace;font-size:0.8rem;" placeholder="Q: 社内Wi-FiのSSIDは？&#10;A: Corp-Guest-5G です。">Q: プロジェクトの合言葉は？
+        <textarea id="loraData" rows="4" style="width:100%;font-family:ui-monospace,Consolas,monospace;font-size:0.8rem;" data-i18n-ph="phLoraData" data-i18n-val="defLoraData" placeholder="Q: 社内Wi-FiのSSIDは？&#10;A: Corp-Guest-5G です。">Q: プロジェクトの合言葉は？
 A: ナノジェイエス最高です！</textarea>
         <div class="row" style="margin-top:8px;">
           <label>Rank <input id="loraRank" type="number" value="4" min="1" max="16" style="width:52px;"></label>
           <label>Epochs <input id="loraEpochs" type="number" value="35" min="5" max="120" style="width:60px;"></label>
           <label>LR <input id="loraLr" type="number" value="0.02" min="0.001" max="0.2" step="0.005" style="width:68px;"></label>
+          <label><input id="loraDoRA" type="checkbox"> DoRA</label>
           <button id="loraBtn" class="ok" type="button" disabled data-i18n="btnLoraRun">追加学習を実行</button>
+          <button id="expLoraPeftBtn" class="sec" type="button" disabled>PEFT .safetensors</button>
+          <button id="expLoraGgufBtn" class="sec" type="button" disabled>GGUF LoRA</button>
           <button id="lensBtn" class="sec" type="button" disabled data-i18n="btnLens">Logit Lens解析</button>
         </div>
         <div id="loraStatus" class="sub" style="margin-top:6px;" data-i18n="hintLora">Q: / A: 形式で貼って「追加学習を実行」すると、その場で LoRA 逆伝播＋マージを実行します</div>
@@ -340,6 +348,7 @@ A: ナノジェイエス最高です！</textarea>
         <div class="row">
           <button id="expGgufBtn" class="ok" disabled data-i18n="btnExpGguf">.ggufで保存</button>
           <button id="expStBtn" class="ok" disabled data-i18n="btnExpSt">.safetensorsで保存</button>
+          <button id="diagBtn" class="sec" type="button" disabled data-i18n="btnModelDoctor">Model Doctor (診断)</button>
           <button id="testInfBtn" class="sec" disabled data-i18n="btnTest">推論テスト</button>
         </div>
         <pre id="exportLog">(-)</pre>
@@ -356,10 +365,10 @@ A: ナノジェイエス最高です！</textarea>
   <script src="./nanojsllm.js"></script>
   <script>
     if (window.NanoI18n) NanoI18n.mountSelect(document.getElementById('langSel'));
+    const tr = (k, v) => (window.NanoI18n ? NanoI18n.t(k, v) : k);
     (function initEditorThemeAndTel() {
       const btn = document.getElementById('themeToggle');
       const tel = document.getElementById('edTelemetry');
-      const tr = (k) => (window.NanoI18n ? NanoI18n.t(k) : k);
       const setTh = (dark) => {
         document.body.classList.toggle('dark', !!dark);
         if (btn) { btn.setAttribute('data-i18n', dark ? 'btnThemeLight' : 'btnThemeDark'); btn.textContent = tr(dark ? 'btnThemeLight' : 'btnThemeDark'); }
@@ -367,18 +376,20 @@ A: ナノジェイエス最高です！</textarea>
       };
       try { if (localStorage.getItem('nanojsllm_theme') === 'dark') setTh(true); } catch (e) {}
       if (btn) btn.addEventListener('click', () => setTh(!document.body.classList.contains('dark')));
+      let _edPaneVis = true;
       const tick = () => {
-        if (!tel) return;
+        if (!tel || !_edPaneVis || document.hidden) return;
         const pm = (typeof performance !== 'undefined' && performance.memory) ? performance.memory : null;
         const heap = pm ? (Math.round(pm.usedJSHeapSize / (1024 * 1024)) + ' MB Heap') : 'Local';
         const simd = (window.NanoJSLLM && NanoJSLLM.simdInfo && NanoJSLLM.simdInfo().supported) ? ' · SIMD128' : '';
         tel.textContent = heap + simd;
       };
+      window.addEventListener('nanojsllm:pane-vis', (ev) => { _edPaneVis = !(ev && ev.detail && ev.detail.visible === false); if (_edPaneVis) tick(); });
       tick(); setInterval(tick, 2000);
     })();
     const DB_NAME = 'NanoJSLLM_Absolute_Vault', STORE = 'backups';
     const idbOpen = () => new Promise((res, rej) => {
-      if (typeof indexedDB === 'undefined') return rej(new Error('IndexedDB非対応'));
+      if (typeof indexedDB === 'undefined') return rej(new Error(tr('edErrNoIdb')));
       const req = indexedDB.open(DB_NAME, 1);
       req.onupgradeneeded = () => { if (!req.result.objectStoreNames.contains(STORE)) req.result.createObjectStore(STORE); };
       req.onsuccess = () => res(req.result);
@@ -422,7 +433,7 @@ A: ナノジェイエス最高です！</textarea>
 
     function refreshUI() {
       const has = !!ed;
-      for (const id of ['restoreBtn', 'dlBackupBtn', 'setMetaBtn', 'delMetaBtn', 'reqBtn', 'stripBtn', 'pickMergeBtn', 'presetMergeBtn', 'loraBtn', 'lensBtn', 'expGgufBtn', 'expStBtn', 'testInfBtn']) $(id).disabled = !has;
+      for (const id of ['restoreBtn', 'dlBackupBtn', 'setMetaBtn', 'delMetaBtn', 'reqBtn', 'stripBtn', 'pickMergeBtn', 'presetMergeBtn', 'loraBtn', 'lensBtn', 'expGgufBtn', 'expStBtn', 'diagBtn', 'testInfBtn']) $(id).disabled = !has;
       $('undoBtn').disabled = !has || !ed.canUndo();
       $('redoBtn').disabled = !has || !ed.canRedo();
       $('mergeBtn').disabled = !has || !mergeParsed;
@@ -431,30 +442,44 @@ A: ナノジェイエス最高です！</textarea>
       const s = ed.state();
       $('crcPill').textContent = 'CRC32: 0x' + s.origCrc.toString(16).padStart(8, '0');
       $('crcPill').className = 'tag safe';
-      $('dirtyPill').textContent = '変更: ' + s.dirtyCount;
+      $('dirtyPill').textContent = tr('edDirtyCount', { n: s.dirtyCount });
       $('dirtyPill').className = s.dirtyCount ? 'tag dirty' : 'tag';
       $('tCount').textContent = s.tensors.length;
 
       const q = $('filter').value.trim().toLowerCase();
       const tbody = $('tBody');
       tbody.textContent = '';
+      const ROW_CAP = q ? 2000 : 300;
+      const frag = document.createDocumentFragment();
+      let rendered = 0, hiddenRows = 0;
       for (const t of s.tensors) {
         if (q && !t.name.toLowerCase().includes(q)) continue;
+        if (rendered >= ROW_CAP && t.name !== selectedName) { hiddenRows++; continue; }
         const tr = document.createElement('tr');
         if (t.name === selectedName) tr.className = 'sel';
-        for (const v of [t.name, t.dtype, '[' + t.shape.join(', ') + ']', String(t.nbytes), t.dirty ? '変更済' : '元']) {
+        for (const v of [t.name, t.dtype, '[' + t.shape.join(', ') + ']', String(t.nbytes), t.dirty ? tr('edStateDirty') : tr('edStateOrig')]) {
           const td = document.createElement('td');
           td.textContent = v;
           tr.appendChild(td);
         }
         tr.addEventListener('click', () => { selectedName = t.name; refreshUI(); showStats(t.name); });
-        tbody.appendChild(tr);
+        frag.appendChild(tr);
+        rendered++;
       }
+      if (hiddenRows > 0) {
+        const moreTr = document.createElement('tr');
+        const moreTd = document.createElement('td');
+        moreTd.colSpan = 5;
+        moreTd.textContent = tr('edHiddenRows', { n: hiddenRows });
+        moreTr.appendChild(moreTd);
+        frag.appendChild(moreTr);
+      }
+      tbody.appendChild(frag);
 
       const mdPreview = {};
       for (const k of Object.keys(s.meta)) {
         const v = s.meta[k];
-        mdPreview[k] = (Array.isArray(v) || ArrayBuffer.isView(v)) ? ('[' + v.length + '件]') : v;
+        mdPreview[k] = (Array.isArray(v) || ArrayBuffer.isView(v)) ? tr('edArrayLen', { n: v.length }) : v;
       }
       $('metaView').textContent = JSON.stringify(mdPreview, null, 2);
       if (selectedName && s.tensors.some((x) => x.name === selectedName)) showStats(selectedName);
@@ -470,8 +495,8 @@ A: ナノジェイエス最高です！</textarea>
       const st = ed.stats(name);
       $('selName').textContent = name;
       setSelDisabled(!st);
-      if (!st) { $('statText').textContent = 'この型は統計対象外です'; $('hist').textContent = ''; return; }
-      $('statText').textContent = 'min=' + st.min.toFixed(4) + ' max=' + st.max.toFixed(4) + ' mean=' + st.mean.toFixed(5) + ' rms=' + st.rms.toFixed(4) + ' ゼロ率=' + (st.sparsity * 100).toFixed(1) + '% NaN=' + st.nanCount;
+      if (!st) { $('statText').textContent = tr('edNoStats'); $('hist').textContent = ''; return; }
+      $('statText').textContent = 'min=' + st.min.toFixed(4) + ' max=' + st.max.toFixed(4) + ' mean=' + st.mean.toFixed(5) + ' rms=' + st.rms.toFixed(4) + ' ' + tr('edZeroRate') + '=' + (st.sparsity * 100).toFixed(1) + '% NaN=' + st.nanCount;
       const hEl = $('hist');
       hEl.textContent = '';
       const mx = Math.max(1, ...st.hist);
@@ -487,7 +512,8 @@ A: ナノジェイエス最高です！</textarea>
     async function loadModelBytes(u8, label) {
       const t0 = performance.now();
       const parsed = NanoJSLLM.parse(u8);
-      if (!parsed.ok) { $('loadStatus').textContent = '解析失敗: ' + parsed.why; return; }
+      $('loadStatus').dataset.i18nLock = '1';
+      if (!parsed.ok) { $('loadStatus').textContent = tr('edParseFail', { why: parsed.why }); return; }
       ed = NanoJSLLM.openEditor(parsed);
       currentLabel = label || 'model';
       selectedName = ed.state().tensors[0] ? ed.state().tensors[0].name : null;
@@ -502,34 +528,58 @@ A: ナノジェイエス最高です！</textarea>
       const saved = await vaultSave({ label: currentLabel, bytes: bk.u8, crc32: bk.crc32, savedAt: new Date().toISOString() });
       if (saved && saved.ok) {
         $('vaultInfo').className = 'note ok';
-        $('vaultInfo').textContent = '退避済: ' + currentLabel + ' (' + (bk.bytes / (1024 * 1024)).toFixed(2) + ' MB / CRC32 0x' + bk.crc32.toString(16).padStart(8, '0') + (sha ? ' / SHA256:' + sha + '...' : '') + ')';
+        $('vaultInfo').textContent = tr('edVaultSaved', { label: currentLabel, mb: (bk.bytes / (1024 * 1024)).toFixed(2), crc: bk.crc32.toString(16).padStart(8, '0'), sha: sha ? (' / SHA256:' + sha + '...') : '' });
       } else {
         $('vaultInfo').className = 'note';
         $('vaultInfo').style.color = 'var(--danger)';
-        $('vaultInfo').textContent = 'IndexedDB への自動退避に失敗 (' + (saved && saved.why || 'unknown') + ') — 編集前に「元ファイルDL」で手動バックアップを保存してください。';
+        $('vaultInfo').textContent = tr('edVaultFail', { why: (saved && saved.why) || 'unknown' });
       }
-      $('loadStatus').textContent = '読込完了 (' + (performance.now() - t0).toFixed(1) + ' ms)';
+      $('loadStatus').textContent = tr('edLoadDone', { ms: (performance.now() - t0).toFixed(1) });
       refreshUI();
     }
 
-    $('pickBtn').addEventListener('click', () => $('file').click());
-    $('file').addEventListener('change', async () => {
-      const f = $('file').files[0]; $('file').value = '';
-      if (!f) return;
-      if (f.size > 512 * 1024 * 1024) {
-        const strm = await NanoJSLLM.parseStream(f, { maxBytes: f.size + 1024 });
-        $('loadStatus').textContent = strm.ok
-          ? ('大型モデル (' + (f.size / (1024 * 1024)).toFixed(0) + ' MB / ' + strm.tensors.length + ' テンソル): ブラウザ内編集の上限 (512 MB) を超えるため CLI (nanojsllm inspect / convert) の利用を推奨します')
-          : ('解析失敗: ' + strm.why);
+    const _pendingEditorShards = new Map();
+    async function openEditorFiles(rawFiles) {
+      const list = Array.from(rawFiles || []).filter((f) => f && /\.(gguf|safetensors|ppuf|photon)$/i.test(f.name || ''));
+      if (!list.length) return;
+      const g = NanoJSLLM.groupShards(list, _pendingEditorShards);
+      if (!g.ready.length) {
+        if (g.pending.length) {
+          const p = g.pending[g.pending.length - 1];
+          $('loadStatus').dataset.i18nLock = '1';
+          $('loadStatus').textContent = (window.NanoI18n ? NanoI18n.t('msgShardPending', { name: p.baseName, got: p.got, total: p.total, missing: p.missing.join(', ') }) : (p.baseName + ': ' + p.got + '/' + p.total + ' shards'));
+        }
         return;
       }
+      const item = g.ready[g.ready.length - 1];
+      const totB = item.shards.reduce((a, s) => a + (s.size || 0), 0);
+      if (item.sharded || totB > 512 * 1024 * 1024) {
+        const strm = item.sharded
+          ? await NanoJSLLM.parseShardedStream(item.shards, { maxBytes: totB + item.shards.length * 2097152 })
+          : await NanoJSLLM.parseStream(item.shards[0], { maxBytes: totB + 1024 });
+        $('loadStatus').dataset.i18nLock = '1';
+        $('loadStatus').textContent = strm.ok
+          ? tr('edLargeModelNote', { mb: (totB / (1024 * 1024)).toFixed(0), tensors: strm.tensors.length, shards: strm.sharded ? tr('edShardsOk', { n: strm.shards }) : '' })
+          : tr('edParseFail', { why: strm.why });
+        return;
+      }
+      const f = item.shards[0];
       await loadModelBytes(new Uint8Array(await f.arrayBuffer()), f.name);
+    }
+
+    $('pickBtn').addEventListener('click', () => { $('file').value = ''; $('file').click(); });
+    $('file').addEventListener('change', async () => {
+      const fs = Array.from($('file').files || []);
+      if (fs.length) await openEditorFiles(fs);
     });
     for (const b of document.querySelectorAll('[data-preset]')) {
       b.addEventListener('click', async () => {
         const url = b.getAttribute('data-preset');
+        $('loadStatus').dataset.i18nLock = '1';
+        $('loadStatus').textContent = tr('edFetching', { url: url });
         const f = await NanoJSLLM.fetchModel(url);
-        if (f.ok) await loadModelBytes(new Uint8Array(f.buffer), url.split('/').pop());
+        if (!f || !f.ok) { $('loadStatus').textContent = tr('edFetchFail', { why: (f && f.why) || 'fetch_failed' }); return; }
+        await loadModelBytes(new Uint8Array(f.buffer), url.split('/').pop());
       });
     }
     $('filter').addEventListener('input', refreshUI);
@@ -537,15 +587,15 @@ A: ナノジェイエス最高です！</textarea>
     $('redoBtn').addEventListener('click', () => { ed.redo(); refreshUI(); });
     $('restoreBtn').addEventListener('click', () => {
       const chk = ed.verifyBackup();
-      if (!chk.ok) { $('exportLog').textContent = 'バックアップのチェックサムが一致しません'; return; }
+      if (!chk.ok) { $('exportLog').textContent = tr('edBackupCrcFail'); return; }
       ed.restoreBackup(); refreshUI();
-      $('exportLog').textContent = '元データへ復元しました (CRC32 0x' + chk.crc32.toString(16).padStart(8, '0') + ')';
+      $('exportLog').textContent = tr('edRestoredOrig', { crc: chk.crc32.toString(16).padStart(8, '0') });
     });
     const onMainDrop = async (e) => {
       e.preventDefault();
       $('mainDrop').classList.remove('over');
-      const f = e.dataTransfer && e.dataTransfer.files[0];
-      if (f) await loadModelBytes(new Uint8Array(await f.arrayBuffer()), f.name);
+      const fs = NanoJSLLM.extractDropFiles ? await NanoJSLLM.extractDropFiles(e.dataTransfer) : Array.from((e.dataTransfer && e.dataTransfer.files) || []);
+      if (fs.length) await openEditorFiles(fs);
     };
     window.addEventListener('dragover', (e) => { e.preventDefault(); });
     window.addEventListener('drop', onMainDrop);
@@ -556,9 +606,9 @@ A: ナノジェイエス最高です！</textarea>
     $('restoreIdbBtn').addEventListener('click', async () => {
       try {
         const v = await vaultLoad();
-        if (!v || !v.bytes) { $('exportLog').textContent = 'IndexedDBに退避データがありません'; return; }
+        if (!v || !v.bytes) { $('exportLog').textContent = tr('edNoIdbBackup'); return; }
         await loadModelBytes(new Uint8Array(v.bytes), v.label);
-      } catch (e) { $('exportLog').textContent = '復元失敗: ' + e.message; }
+      } catch (e) { $('exportLog').textContent = tr('edRestoreFail', { why: e.message }); }
     });
 
     $('setMetaBtn').addEventListener('click', () => {
@@ -583,40 +633,47 @@ A: ナノジェイエス最高です！</textarea>
       refreshUI();
     });
     $('sanitizeBtn').addEventListener('click', () => { if (selectedName) { ed.transformTensor(selectedName, { sanitize: 'zero' }); refreshUI(); } });
-    $('renameBtn').addEventListener('click', () => { const nn = prompt('新しいテンソル名:', selectedName); if (nn && ed.renameTensor(selectedName, nn)) { selectedName = nn; refreshUI(); } });
-    $('cloneBtn').addEventListener('click', () => { const dn = prompt('複製先の名前:', selectedName + '.copy'); if (dn && ed.cloneTensor(selectedName, dn)) { selectedName = dn; refreshUI(); } });
+    $('renameBtn').addEventListener('click', () => { const nn = prompt(tr('edPromptRename'), selectedName); if (nn && ed.renameTensor(selectedName, nn)) { selectedName = nn; refreshUI(); } });
+    $('cloneBtn').addEventListener('click', () => { const dn = prompt(tr('edPromptClone'), selectedName + '.copy'); if (dn && ed.cloneTensor(selectedName, dn)) { selectedName = dn; refreshUI(); } });
     $('delTensorBtn').addEventListener('click', () => { if (selectedName && ed.deleteTensor(selectedName)) { selectedName = null; refreshUI(); } });
 
     $('reqBtn').addEventListener('click', () => {
-      const res = ed.requantize($('reqDtype').value, { only2D: $('only2D').checked });
-      $('exportLog').textContent = res.changed + ' 個のテンソルを ' + $('reqDtype').value + ' に変換しました';
+      const useIm = $('useImatrix') && $('useImatrix').checked;
+      let im = null;
+      if (useIm && ed.computeImatrix) {
+        const imRes = ed.computeImatrix([tr('defaultPrompt'), 'Explain transformer quantization and attention mechanisms.'], { maxTokens: 48 });
+        if (imRes && imRes.ok) im = imRes.imatrix;
+      }
+      const res = ed.requantize($('reqDtype').value, { only2D: $('only2D').checked, imatrix: im });
+      if (!res || !res.ok) { $('exportLog').textContent = tr('edRequantFail', { why: (res && res.why) || 'error' }); return; }
+      $('exportLog').textContent = tr('edRequantDone', { n: res.changed, dtype: $('reqDtype').value, im: im ? tr('edImatrixTag') : '' });
       refreshUI();
     });
     $('stripBtn').addEventListener('click', () => {
       const idx = Number($('stripIdx').value) | 0;
       const n = ed.stripLayer(idx);
-      $('exportLog').textContent = 'blk.' + idx + '.* を ' + n + ' 個削除しました';
+      $('exportLog').textContent = tr('edStripDone', { idx: idx, n: n });
       refreshUI();
     });
 
     async function loadMergeFile(f) {
       if (!f) return;
       const p = NanoJSLLM.parse(new Uint8Array(await f.arrayBuffer()));
-      if (!p.ok) { $('mergeStatus').textContent = '読込失敗: ' + p.why; return; }
+      if (!p.ok) { $('mergeStatus').textContent = tr('edLoadFail', { why: p.why }); return; }
       mergeParsed = p;
-      $('mergeStatus').textContent = '準備済: ' + f.name + ' (' + p.tensors.length + '個)';
+      $('mergeStatus').textContent = tr('edMergeReady', { name: f.name, n: p.tensors.length });
       refreshUI();
     }
     $('mergeRange').addEventListener('input', () => { $('mergeAlpha').value = $('mergeRange').value; });
     $('mergeAlpha').addEventListener('input', () => { $('mergeRange').value = $('mergeAlpha').value; });
     $('presetMergeBtn').addEventListener('click', async () => {
-      $('mergeStatus').textContent = 'js-nano Q8_0 を取得中...';
+      $('mergeStatus').textContent = tr('edFetching', { url: 'js-nano Q8_0' });
       const f = await NanoJSLLM.fetchModel('./model/js-nano.q8_0.gguf');
-      if (!f.ok) { $('mergeStatus').textContent = '取得失敗: ' + f.why; return; }
+      if (!f.ok) { $('mergeStatus').textContent = tr('edFetchFail', { why: f.why }); return; }
       const p = NanoJSLLM.parse(new Uint8Array(f.buffer));
-      if (!p.ok) { $('mergeStatus').textContent = '解析失敗: ' + p.why; return; }
+      if (!p.ok) { $('mergeStatus').textContent = tr('edParseFail', { why: p.why }); return; }
       mergeParsed = p;
-      $('mergeStatus').textContent = '準備済: js-nano.q8_0.gguf (' + p.tensors.length + '個)';
+      $('mergeStatus').textContent = tr('edMergeReady', { name: 'js-nano.q8_0.gguf', n: p.tensors.length });
       refreshUI();
     });
     window.addEventListener('keydown', (e) => {
@@ -639,7 +696,8 @@ A: ナノジェイエス最高です！</textarea>
     $('mergeBtn').addEventListener('click', () => {
       if (!mergeParsed) return;
       const res = ed.mergeWith(mergeParsed, { mode: $('mergeMode').value, alpha: Number($('mergeAlpha').value) });
-      $('exportLog').textContent = res.merged + ' 個のテンソルを合成しました (' + res.mode + ', α=' + res.alpha + ')';
+      if (!res || !res.ok) { $('exportLog').textContent = tr('edMergeFail', { why: (res && res.why) || 'error' }); return; }
+      $('exportLog').textContent = tr('edMergeDone', { n: res.merged, mode: res.mode, alpha: res.alpha });
       refreshUI();
     });
 
@@ -652,61 +710,111 @@ A: ナノジェイエス最高です！</textarea>
         if (/^Q[:：]/i.test(ln)) curQ = ln.replace(/^Q[:：]\s*/i, '');
         else if (/^A[:：]/i.test(ln) && curQ !== null) { pairs.push({ user: curQ, assistant: ln.replace(/^A[:：]\s*/i, '') }); curQ = null; }
       }
-      if (!pairs.length) { $('loraStatus').textContent = 'Q: と A: のペアを1組以上入力してください'; return; }
+      if (!pairs.length) { $('loraStatus').textContent = tr('edLoraNeedPair'); return; }
       $('loraBtn').disabled = true;
-      $('loraStatus').textContent = 'LoRA 追加学習中...';
-      const r = await ed.finetuneLoRA(pairs, {
-        rank: Number($('loraRank').value) || 4,
-        epochs: Number($('loraEpochs').value) || 35,
-        lr: Number($('loraLr').value) || 0.02,
-        onStep: (st) => { $('loraStatus').textContent = 'Epoch ' + st.epoch + '/' + st.epochs + ' | loss=' + st.loss.toFixed(4); }
-      });
-      $('loraBtn').disabled = false;
-      if (!r.ok) { $('loraStatus').textContent = '学習失敗: ' + r.why; return; }
-      $('loraStatus').textContent = '完了 (' + r.ms + ' ms): loss ' + r.initialLoss + ' → ' + r.finalLoss + ' (rank=' + r.rank + ', tokens=' + r.tokens + ')';
-      $('exportLog').textContent = 'LoRA マージ完了。推論テストまたは .gguf 保存で結果を確認できます。';
-      refreshUI();
+      $('loraStatus').textContent = tr('edLoraRunning');
+      try {
+        const r = await ed.finetuneLoRA(pairs, {
+          rank: Number($('loraRank').value) || 4,
+          epochs: Number($('loraEpochs').value) || 35,
+          lr: Number($('loraLr').value) || 0.02,
+          dora: !!($('loraDoRA') && $('loraDoRA').checked),
+          onStep: (st) => { $('loraStatus').textContent = 'Epoch ' + st.epoch + '/' + st.epochs + ' | loss=' + st.loss.toFixed(4) + (st.lr ? (' | lr=' + st.lr) : ''); }
+        });
+        if (!r.ok) { $('loraStatus').textContent = tr('edLoraFail', { why: r.why }); return; }
+        $('loraStatus').textContent = tr('edLoraDone', { ms: r.ms, init: r.initialLoss, fin: r.finalLoss, rank: r.rank, dora: r.dora ? ', DoRA' : '', tokens: r.tokens });
+        $('exportLog').textContent = tr('edLoraMergeNote');
+        if ($('expLoraPeftBtn')) $('expLoraPeftBtn').disabled = false;
+        if ($('expLoraGgufBtn')) $('expLoraGgufBtn').disabled = false;
+        refreshUI();
+      } catch (e) {
+        $('loraStatus').textContent = tr('edLoraFail', { why: (e && e.message) || e });
+      } finally {
+        $('loraBtn').disabled = false;
+      }
     });
     $('lensBtn').addEventListener('click', () => {
       if (!ed) return;
       const r = ed.exportGGUF();
-      if (!r.ok) { $('exportLog').textContent = 'ビルド失敗: ' + r.why; return; }
+      if (!r.ok) { $('exportLog').textContent = tr('edBuildFail', { why: r.why }); return; }
       const p = NanoJSLLM.parse(r.u8), m = p.ok ? NanoJSLLM.load(p) : p;
-      if (!m.ok) { $('exportLog').textContent = 'ロード失敗: ' + m.why; return; }
-      const q = 'Windowsで開いているポートを確認したい';
+      if (!m.ok) { $('exportLog').textContent = tr('edLoadFail', { why: m.why }); return; }
+      const q = tr('defaultPrompt');
       const ids = NanoJSLLM.formatChat(m, [{ role: 'user', content: q }]);
       const lens = NanoJSLLM.logitLens(m, ids, { topK: 3 });
-      if (!lens.ok) { $('exportLog').textContent = 'Logit Lens 失敗: ' + lens.why; return; }
+      if (!lens.ok) { $('exportLog').textContent = tr('edLensFail', { why: lens.why }); return; }
       $('exportLog').textContent = 'Logit Lens (Q: ' + q + ')\n' + lens.layers.map((ly) =>
         'Layer ' + ly.layer + ': ' + ly.top.map((t) => JSON.stringify(t.token) + ' (' + (t.prob * 100).toFixed(1) + '%)').join(', ')
       ).join('\n');
     });
 
-    $('expGgufBtn').addEventListener('click', () => {
+    if ($('expLoraPeftBtn')) $('expLoraPeftBtn').addEventListener('click', () => {
+      if (!ed) return;
+      const r = ed.exportLoRA(null, { format: 'safetensors' });
+      if (!r || !r.ok) { $('exportLog').textContent = tr('edExportFail', { why: (r && r.why) || 'no_adapter' }); return; }
+      $('exportLog').textContent = tr('edLoraExpDone', { fmt: 'PEFT Safetensors', kb: (r.bytes / 1024).toFixed(1), rank: r.rank });
+      downloadBytes(r.u8, 'adapter_model.safetensors');
+    });
+    if ($('expLoraGgufBtn')) $('expLoraGgufBtn').addEventListener('click', () => {
+      if (!ed) return;
+      const r = ed.exportLoRA(null, { format: 'gguf' });
+      if (!r || !r.ok) { $('exportLog').textContent = tr('edExportFail', { why: (r && r.why) || 'no_adapter' }); return; }
+      $('exportLog').textContent = tr('edLoraExpDone', { fmt: 'GGUF LoRA', kb: (r.bytes / 1024).toFixed(1), rank: r.rank });
+      downloadBytes(r.u8, 'adapter-lora.gguf');
+    });
+    if ($('diagBtn')) $('diagBtn').addEventListener('click', () => {
+      if (!ed || !ed.diagnose) return;
+      const d = ed.diagnose({ evalTexts: [tr('defaultPrompt')] });
+      if (!d || !d.ok) { $('exportLog').textContent = tr('edDiagFail', { why: (d && d.why) || 'error' }); return; }
+      const s = d.summary;
+      $('exportLog').textContent =
+        tr('edDiagHead', { status: d.healthy ? 'HEALTHY' : 'WARNING', ms: d.ms }) + '\n' +
+        tr('edDiagLine1', { n: s.tensorsChecked, sqnr: (s.sqnrDb !== undefined ? s.sqnrDb : s.avgSqnrDb), cos: s.avgCosSim }) + '\n' +
+        tr('edDiagLine2', { out: (s.outlierRatio * 100).toFixed(3), dead: (s.deadRowRatio * 100).toFixed(3), nan: s.nanCount, inf: s.infCount }) + '\n' +
+        (s.pplOrig !== null ? tr('edDiagPpl', { orig: s.pplOrig, cur: s.pplCur, delta: (s.pplDelta >= 0 ? '+' : '') + s.pplDelta }) : '');
+    });
+    $('expGgufBtn').addEventListener('click', async () => {
+      if (ed.exportGGUFStream) {
+        const r = await ed.exportGGUFStream({ toBlob: true });
+        if (!r || !r.ok || !r.blob) { $('exportLog').textContent = tr('edExportFail', { why: (r && r.why) || 'error' }); return; }
+        $('exportLog').textContent = tr('edExpStreamDone', { fmt: 'GGUF', ms: r.ms, mb: (r.bytes / (1024 * 1024)).toFixed(2) });
+        const a = document.createElement('a'); a.href = URL.createObjectURL(r.blob); a.download = 'edited-' + currentLabel.replace(/\.(safetensors|gguf|ppuf)$/i, '') + '.gguf'; a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+        return;
+      }
       const r = ed.exportGGUF();
-      if (!r.ok) { $('exportLog').textContent = '書き出し失敗: ' + r.why; return; }
-      $('exportLog').textContent = 'GGUF書き出し完了: ' + r.ms.toFixed(2) + ' ms (' + (r.bytes / (1024 * 1024)).toFixed(2) + ' MB / CRC32 0x' + r.crc32.toString(16).padStart(8, '0') + ')';
+      if (!r.ok) { $('exportLog').textContent = tr('edExportFail', { why: r.why }); return; }
+      $('exportLog').textContent = tr('edExpDone', { fmt: 'GGUF', ms: r.ms.toFixed(2), mb: (r.bytes / (1024 * 1024)).toFixed(2), crc: r.crc32.toString(16).padStart(8, '0') });
       downloadBytes(r.u8, 'edited-' + currentLabel.replace(/\.(safetensors|gguf|ppuf)$/i, '') + '.gguf');
     });
-    $('expStBtn').addEventListener('click', () => {
+    $('expStBtn').addEventListener('click', async () => {
+      if (ed.exportSafetensorsStream) {
+        const r = await ed.exportSafetensorsStream({ toBlob: true });
+        if (!r || !r.ok || !r.blob) { $('exportLog').textContent = tr('edExportFail', { why: (r && r.why) || 'error' }); return; }
+        $('exportLog').textContent = tr('edExpStreamDone', { fmt: 'Safetensors', ms: r.ms, mb: (r.bytes / (1024 * 1024)).toFixed(2) });
+        const a = document.createElement('a'); a.href = URL.createObjectURL(r.blob); a.download = 'edited-' + currentLabel.replace(/\.(safetensors|gguf|ppuf)$/i, '') + '.safetensors'; a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+        return;
+      }
       const r = ed.exportSafetensors();
-      if (!r.ok) { $('exportLog').textContent = '書き出し失敗: ' + r.why; return; }
-      $('exportLog').textContent = 'Safetensors書き出し完了: ' + r.ms.toFixed(2) + ' ms (' + (r.bytes / (1024 * 1024)).toFixed(2) + ' MB / CRC32 0x' + r.crc32.toString(16).padStart(8, '0') + ')';
+      if (!r.ok) { $('exportLog').textContent = tr('edExportFail', { why: r.why }); return; }
+      $('exportLog').textContent = tr('edExpDone', { fmt: 'Safetensors', ms: r.ms.toFixed(2), mb: (r.bytes / (1024 * 1024)).toFixed(2), crc: r.crc32.toString(16).padStart(8, '0') });
       downloadBytes(r.u8, 'edited-' + currentLabel.replace(/\.(safetensors|gguf|ppuf)$/i, '') + '.safetensors');
     });
     $('testInfBtn').addEventListener('click', () => {
       const r = ed.exportGGUF();
-      if (!r.ok) { $('exportLog').textContent = '検証用ビルド失敗: ' + r.why; return; }
+      if (!r.ok) { $('exportLog').textContent = tr('edBuildFail', { why: r.why }); return; }
       const p = NanoJSLLM.parse(r.u8), m = p.ok ? NanoJSLLM.load(p) : p;
-      if (!m.ok) { $('exportLog').textContent = 'ロード失敗: ' + m.why; return; }
-      const q = 'Windowsで開いているポートを確認したい';
+      if (!m.ok) { $('exportLog').textContent = tr('edLoadFail', { why: m.why }); return; }
+      const q = tr('defaultPrompt');
       const ids = NanoJSLLM.formatChat(m, [{ role: 'user', content: q }]);
       const g = NanoJSLLM.gen(m, ids, { max: 32, temp: 0 });
       g.run();
-      $('exportLog').textContent = '動作確認OK (' + g.ms.toFixed(1) + ' ms)\nQ: ' + q + '\nA: ' + m.tok.decode(g.out);
+      $('exportLog').textContent = tr('edTestOk', { ms: g.ms.toFixed(1), q: q, a: m.tok.decode(g.out) });
     });
+    if ($('langSel')) $('langSel').addEventListener('change', () => { refreshUI(); });
   </script>
-  <template data-nj-wm="1">NJWM1|b32:PMRGC5LUNBXXE4ZCHJNSE23LHEZDQN3MN4RCYISQNBXWK3TJPBPUCUCUEJOSYITCOVUWYZC7NFSCEORCHA4WCNTEG44WCMRUMNQWCNRUHE4GENZWMU3TAMZTGIYTCMTCGNRSELBCMNXW45DFNZ2F643IMEZDKNRCHIRDSYZUGYYTMOLDMZSGEYLEMQZTENBRG5RWEMDBMNTDEOBUGI4WEOJTMVSTKMDBGM4DCZRWGM4TENRSMM4GKZRUGAYWEZJXG44TCMDDHARCYITGNFWGKIR2EJSWI2LUN5ZC42DUNVWCELBCMZXXE3LBOQRDUITOMFXG62TTNRWG2LLQOJXXMZLOMFXGGZJNOYYSELBCOB2WE3DJMNPWWZLZEI5CEYJSGA3GKNTDMYYDCOJSGM4DKYZXGFRDEMRRG44TGNTCG5QTINJRHBSTOZRZGYYWKMRUMEZGGMZYG5RTKYTFGMZTQMZZMI2DSNJZHFQSELBCONUWO3TBOR2XEZJCHIRDCYRZHAYGGZRSHBRTGMBWGAZWIMBXMJSTOMZQHE4GKOBTGBTDSMBRHAYDINJVG4ZTGOLBMQ3GIZJUGFSTSNBTMFTDSMZYGZRDIYZWMU4WEMZWMZSGCODEMQYTEZJSMUYDINDBMJSTSZLEMI2DAOBZGJSDCMTEGYZDCMRVMQ2WEZJZMM3GIZBWGAZDEOBVGMZTGYJYGYZDCMBVEJ6Q|ENDNJWM1</template>
-  <!-- NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiI4OWE2ZDc5YTI0Y2FhNjQ5OGI3NmU3MDMzMjExMmIzYyIsImNvbnRlbnRfc2hhMjU2IjoiOWM0NjE2OWNmZGJhZGQzMjQxN2NiMGFjZjI4NDI5YjkzZWU1MGEzODFmNjM5MjYyYzhlZjQwMWJlNzc5MTBjOCIsImZpbGUiOiJlZGl0b3IuaHRtbCIsImZvcm1hdCI6Im5hbm9qc2xsbS1wcm92ZW5hbmNlLXYxIiwicHVibGljX2tleSI6ImEyMDZlNmNmMDE5MjM4NWM3MWIyMjE3OTM2YjdhNDUxOGU3Zjk2MWUyNGEyYzM4N2M1YmUzMzgzOWI0OTU5OWEiLCJzaWduYXR1cmUiOiIxYjk4MGNmMjhjMzA2MDNkMDdiZTczMDk4ZTgzMGY5MDE4MDQ1NTczMzlhZDZkZTQxZTk0M2FmOTM4NmI0YzZlOWIzNmZkYThkZDEyZTJlMDQ0YWJlOWVkYjQwODkyZDEyZDYyMTI1ZDViZTljNmRkNjAyMjg1MzMzYTg2MjEwNSJ9|ENDNJWM1 -->
+  <template data-nj-wm="1">NJWM1|b32:PMRGC5LUNBXXE4ZCHJNSE23LHEZDQN3MN4RCYISQNBXWK3TJPBPUCUCUEJOSYITCOVUWYZC7NFSCEORCMIYGKZRVMVSTCZLGGFQTKZBRGI4GIZLCMRRWMYTFHE4WCOLDMQZCELBCMNXW45DFNZ2F643IMEZDKNRCHIRDSOLEMU4DGYRTMMZTSMTDHFTDOYJQHA4DKZJXGI2DKNBSGVQTMNLFMU2GMZRSGAYWINBUGAZDGMJWGEYGIMBZGYZGGMDCMUZDOODBGARCYITGNFWGKIR2EJSWI2LUN5ZC42DUNVWCELBCMZXXE3LBOQRDUITOMFXG62TTNRWG2LLQOJXXMZLOMFXGGZJNOYYSELBCOB2WE3DJMNPWWZLZEI5CEZJSGFTGGNJYGI3WMMBZGQ2GGMRUGNRTSODDHAYDONJTGZRDSYJYGMZTSZBSG5SGKZRVGIYDIMJZMNTDSMTEMRSGIZJVHFRTGNJXMJRSELBCONUWO3TBOR2XEZJCHIRDEOJVG5QTOMRQGRSDGMBYGBSDKYRQMQZDQYZUMNRTKNZWMRRDMOBUGJRTOODGHAYGKZLDMY3DGNRQMY2WIMRUHE4DQZLGG43GCYLEME2DGM3DHFQWKNRTHFRTONZYMZSDCYRTMQ2TMMRZHA3TQZTEMMYDQNTDMMZDQM3FMVSDIZJQMFSTAYTBMYYWMYRSGBRTCZRYMVRTQMDCEJ6Q|ENDNJWM1</template>
+  <!-- NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJiMGVmNWVlMWVmMWE1ZDEyOGRlYmRjZmJlOTlhOWNkMiIsImNvbnRlbnRfc2hhMjU2IjoiOTlkZTgzYjNjMzkyYzlmN2EwODg1ZTcyNDU0MjVhNjVlZTRmZjIwMWQ0NDAyMzE2MTBkMDk2MmMwYmUyNzhhMCIsImZpbGUiOiJlZGl0b3IuaHRtbCIsImZvcm1hdCI6Im5hbm9qc2xsbS1wcm92ZW5hbmNlLXYxIiwicHVibGljX2tleSI6ImUyMWZjNTgyN2YwOTQ0YzI0M2M5OGM4MDc1MzZiOWE4MzM5ZDI3ZGVmNTIwNDE5Y2Y5MmRkZGRlNTljMzU3YmMiLCJzaWduYXR1cmUiOiIyOTU3YTcyMDRkMzA4MGQ1YjBkMjhjNGNjNTc2ZGI2ODQyYzc4ZjgwZWVjZjYzNjBmNWQyNDk4OGVmNzZhYWRhNDMzYzlhZTYzOWM3NzhmZDFiM2Q1NjI5ODc4ZmRjMDg2Y2MyODNlZWQ0ZTBhZTBiYWYxZmIyMGMxZjhlYzgwYiJ9|ENDNJWM1 -->
 </body>
 </html>

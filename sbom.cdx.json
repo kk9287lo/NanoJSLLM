@@ -3,12 +3,13 @@
   "specVersion": "1.5",
   "version": 1,
   "metadata": {
+    "timestamp": "2026-12-09T00:59:00+09:00",
     "component": {
-      "bom-ref": "nanojsllm@1.0.0",
+      "bom-ref": "nanojsllm@1.2.0",
       "type": "library",
       "name": "nanojsllm",
-      "version": "1.0.0",
-      "description": "Zero-dependency pure JavaScript LLaMA Transformer inference engine, safe safetensors/GGUF parser, model editor, multi-model/virtual runtime, and LLM mesh.",
+      "version": "1.2.0",
+      "description": "Zero-dependency pure JavaScript LLM inference engine (WebGPU, inline WASM SIMD128, multi-core WorkerPool), safe safetensors/GGUF/PHOTON parser, model editor, multi-model/virtual runtime, and LLM mesh.",
       "licenses": [
         {
           "license": {
@@ -25,7 +26,7 @@
   "components": [],
   "dependencies": [
     {
-      "ref": "nanojsllm@1.0.0",
+      "ref": "nanojsllm@1.2.0",
       "dependsOn": []
     }
   ]

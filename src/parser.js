@@ -4,6 +4,7 @@
     const a = u8[0], b = u8[1], c = u8[2], d = u8[3];
     if (a === 0x47 && b === 0x47 && c === 0x55 && d === 0x46) return 'gguf';            /* "GGUF" */
     if (a === 0x50 && b === 0x50 && c === 0x55 && d === 0x46) return 'ppuf';            /* "PPUF" (互換) */
+    if (u8.length >= 16 && a === 0x50 && b === 0x48 && c === 0x4f && d === 0x54 && u8[4] === 0x4f && u8[5] === 0x4e && u8[6] === 0x31 && u8[7] === 0x0a) return 'photon'; /* "PHOTON1\n" */
     if (a === 0x50 && b === 0x4b && (c === 3 || c === 5 || c === 7)) return 'code';     /* zip(.pt など=中に pickle) */
     if (a === 0x80 && b >= 1 && b <= 5) return 'code';                                   /* pickle */
     if (u8.length >= 9 && u8[4] === 0 && u8[5] === 0 && u8[6] === 0 && u8[7] === 0 && u8[8] === 0x7b) return 'safepensor';   /* 長さ(u64)の 後に「{」 */
@@ -165,6 +166,46 @@
     return r;
   };
 
+  /* ---- PHOTON v1 単一コンテナ ("PHOTON1\n" + u64 JSON長 + UTF-8 JSON + 4KiB境界 base.gguf / hierarchy.gguf) ゼロコピー展開 ---- */
+  const _parsePhotonHeader = (u8, totalLen) => {
+    if (!u8 || u8.length < 18) return bad('short', 0);
+    const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+    const lo = dv.getUint32(8, true), hi = dv.getUint32(12, true);
+    if (hi !== 0 || lo < 2 || lo > 131072 || 16 + lo > totalLen) return bad('head', 8);
+    if (16 + lo > u8.length) return { ok: false, needHead: 16 + lo };
+    let j;
+    try { j = JSON.parse(utf8(u8.subarray(16, 16 + lo))); } catch (e) { return bad('json', 16); }
+    if (!j || typeof j !== 'object' || j.format !== 'photon-container' || (j.version !== 1 && j.format_version !== 1) || !Array.isArray(j.entries) || !j.entries.length) {
+      return bad('photon', 16);
+    }
+    const dataStart = (16 + lo + 4095) & ~4095;
+    const e0 = j.entries[0];
+    const absMode = !!(e0 && isInt(e0.offset) && e0.offset >= dataStart && isInt(e0.size) && (dataStart + e0.offset + e0.size > totalLen) && (e0.offset + e0.size <= totalLen));
+    const baseShift = absMode ? 0 : dataStart;
+    let baseEnt = null, hierEnt = null;
+    for (let i = 0; i < j.entries.length; i++) {
+      const e = j.entries[i];
+      if (!e || typeof e !== 'object' || typeof e.name !== 'string') return bad('entry', 16);
+      if (!isInt(e.offset) || e.offset < 0 || !isInt(e.size) || e.size < 0 || baseShift + e.offset < dataStart || baseShift + e.offset + e.size > totalLen) {
+        return bad('offsets', 16);
+      }
+      if (!baseEnt && (e.name === 'base.gguf' || i === 0)) baseEnt = e;
+      else if (!hierEnt && (e.name === 'hierarchy.gguf' || i === 1)) hierEnt = e;
+    }
+    if (!baseEnt || baseEnt.size < 24) return bad('photon', 16);
+    return {
+      ok: true,
+      dataStart: dataStart,
+      baseOff: baseShift + baseEnt.offset,
+      baseSize: baseEnt.size,
+      baseSha256: typeof baseEnt.sha256 === 'string' ? baseEnt.sha256 : '',
+      hierOff: hierEnt && hierEnt.size > 0 ? (baseShift + hierEnt.offset) : -1,
+      hierSize: hierEnt ? hierEnt.size : 0,
+      hierSha256: (hierEnt && typeof hierEnt.sha256 === 'string') ? hierEnt.sha256 : '',
+      runtime: (j.runtime && typeof j.runtime === 'object') ? j.runtime : null
+    };
+  };
+
   /* ---- 入口: 何でも 受けて、例外は 外へ 出さない ---- */
   const parse = (src, opts) => {
     try {
@@ -182,6 +223,34 @@
       if (u8.length > L.file) return bad('file');
       const k = sniff(u8);
       if (k === 'code') return bad('code', 0);   /* コードが 入りうる 形は 開かない */
+      if (k === 'photon') {
+        const ph = _parsePhotonHeader(u8, u8.length);
+        if (!ph.ok) return ph.why ? ph : bad('short', 0);
+        const baseU8 = u8.subarray(ph.baseOff, ph.baseOff + ph.baseSize);
+        const bk = sniff(baseU8);
+        if (bk !== 'gguf' && bk !== 'ppuf' && bk !== 'safepensor') return bad('photon', ph.baseOff);
+        const baseRes = (bk === 'safepensor') ? parseST(baseU8, L) : parsePP(baseU8, bk, L);
+        if (!baseRes.ok) return baseRes;
+        let hierParsed = null, hierU8 = null;
+        if (ph.hierOff >= 0 && ph.hierSize >= 24) {
+          hierU8 = u8.subarray(ph.hierOff, ph.hierOff + ph.hierSize);
+          const hk = sniff(hierU8);
+          if (hk === 'gguf' || hk === 'ppuf' || hk === 'safepensor') {
+            const hr = (hk === 'safepensor') ? parseST(hierU8, L) : parsePP(hierU8, hk, L);
+            if (hr && hr.ok) hierParsed = hr;
+          }
+        }
+        baseRes.hierarchyU8 = hierU8;
+        baseRes.photonContainer = {
+          version: 1,
+          baseSha256: ph.baseSha256,
+          hierarchySha256: ph.hierSha256,
+          runtime: ph.runtime,
+          hierarchy: hierParsed,
+          hierarchyU8: hierU8
+        };
+        return baseRes;
+      }
       if (k === 'ppuf' || k === 'gguf') return parsePP(u8, k, L);
       if (k === 'safepensor') return parseST(u8, L);
       return bad('unknown', 0);
@@ -194,7 +263,9 @@
   const toF32 = (m, name) => {
     const t = m && m.by && (typeof name === 'string' ? m.by[name] : name);
     if (!t || !t.run) return null;
-    const u8 = t._u8 || m.u8, abs = u8.byteOffset + t.off, n = t.n;
+    const u8 = t._u8 || m.u8;
+    if (!u8 || t.off < 0 || (t.nbytes > 0 && t.off + t.nbytes > u8.length)) return null;
+    const abs = u8.byteOffset + t.off, n = t.n;
     if (t.dtype === 'F32') {
       if (LE && abs % 4 === 0) return new Float32Array(u8.buffer, abs, n);
       const out = new Float32Array(n), dv = new DataView(u8.buffer, abs, n * 4);
@@ -217,16 +288,33 @@
       return out;
     }
     if (t.dtype === 'Q8_1') {
-      const nb = n >> 5, T = f16tab();
+      const nb = n / 32, T = f16tab();
       for (let b = 0; b < nb; b++) {
-        const o = t.off + b * 36, d = T[u8[o] | (u8[o + 1] << 8)], oo = b << 5;
+        const o = t.off + b * 36, d = T[u8[o] | (u8[o + 1] << 8)], oo = b * 32;
         for (let j = 0; j < 32; j++) { const v = u8[o + 4 + j]; out[oo + j] = (v > 127 ? v - 256 : v) * d; }
       }
       return out;
     }
+    if (t.dtype === 'I2_S') {
+      const nb4 = n / 4;
+      for (let b = 0; b < nb4; b++) {
+        const v = u8[t.off + b], oo = b * 4;
+        const t0 = v & 3, t1 = (v >> 2) & 3, t2 = (v >> 4) & 3, t3 = (v >> 6) & 3;
+        out[oo] = t0 === 2 ? 1 : (t0 === 0 ? -1 : 0);
+        out[oo + 1] = t1 === 2 ? 1 : (t1 === 0 ? -1 : 0);
+        out[oo + 2] = t2 === 2 ? 1 : (t2 === 0 ? -1 : 0);
+        out[oo + 3] = t3 === 2 ? 1 : (t3 === 0 ? -1 : 0);
+      }
+      return out;
+    }
     if (t.dtype === 'F16' || t.dtype === 'BF16') {
-      const dv = new DataView(u8.buffer, abs, n * 2), T = t.dtype === 'F16' ? f16tab() : null;
-      for (let i = 0; i < n; i++) { const h = dv.getUint16(i * 2, true); out[i] = T ? T[h] : bf2f(h); }
+      const T = t.dtype === 'F16' ? f16tab() : bf16tab();
+      if (LE && (abs & 1) === 0) {
+        const u16 = new Uint16Array(u8.buffer, abs, n);
+        for (let i = 0; i < n; i++) out[i] = T[u16[i]];
+      } else {
+        for (let i = 0, o = t.off; i < n; i++, o += 2) out[i] = T[u8[o] | (u8[o + 1] << 8)];
+      }
       return out;
     }
     if (t.dtype === 'I8') { const a = new Int8Array(u8.buffer, abs, n); for (let i = 0; i < n; i++) out[i] = a[i]; return out; }
@@ -423,9 +511,9 @@
       return out;
     }
     if (t.dtype === 'NVFP4') {
-      const nb64 = n >> 6;
+      const nb64 = n / 64;
       for (let b = 0; b < nb64; b++) {
-        const o = t.off + b * 36, qBase = b << 6;
+        const o = t.off + b * 36, qBase = b * 64;
         for (let s = 0; s < 4; s++) {
           const d = UE4M3_HALF[u8[o + s]], qs = o + 4 + (s << 3), q = qBase + (s << 4);
           for (let j = 0; j < 8; j++) { const v = u8[qs + j]; out[q + j] = KVALUES_MXFP4[v & 15] * d; out[q + j + 8] = KVALUES_MXFP4[v >> 4] * d; }
@@ -632,6 +720,40 @@
       const probeHead = await source.readSlice(0, Math.min(total, 64));
       const k = sniff(probeHead);
       if (k === 'code') return bad('code', 0);
+      if (k === 'photon') {
+        let ph = _parsePhotonHeader(probeHead, total);
+        if (!ph.ok && ph.needHead) {
+          const fullHead = await source.readSlice(0, ph.needHead);
+          ph = _parsePhotonHeader(fullHead, total);
+        }
+        if (!ph.ok) return ph.why ? ph : bad('photon', 0);
+        const mkSubSrc = (subOff, subLen) => {
+          const sub = {
+            byteLength: subLen,
+            readSlice: async (off, len) => {
+              const cl = Math.max(0, Math.min(len, subLen - off));
+              return cl > 0 ? source.readSlice(subOff + off, cl) : new Uint8Array(0);
+            }
+          };
+          if (typeof source.readTensorBatch === 'function') {
+            sub.readTensorBatch = (reqs) => source.readTensorBatch(reqs.map((rq) => ({ off: subOff + rq.off, len: Math.max(0, Math.min(rq.len, subLen - rq.off)) })));
+          }
+          return sub;
+        };
+        const baseRes = await parseStream(mkSubSrc(ph.baseOff, ph.baseSize), opts);
+        if (!baseRes || !baseRes.ok) return baseRes || bad('photon');
+        const openHier = (ph.hierOff >= 0 && ph.hierSize >= 24) ? () => parseStream(mkSubSrc(ph.hierOff, ph.hierSize), opts) : null;
+        baseRes.openHierarchyStream = openHier;
+        baseRes.photonContainer = {
+          version: 1,
+          baseSha256: ph.baseSha256,
+          hierarchySha256: ph.hierSha256,
+          runtime: ph.runtime,
+          hierarchy: null,
+          openHierarchyStream: openHier
+        };
+        return baseRes;
+      }
       let res = null;
       if (k === 'safepensor') {
         const dv = new DataView(probeHead.buffer, probeHead.byteOffset, probeHead.byteLength);
@@ -653,6 +775,15 @@
         return bad('unknown', 0);
       }
       if (!res || !res.ok) return res || bad('error');
+      if (!(opts && opts.allowPartialShards) && res.meta) {
+        const spCnt = typeof res.meta['split.count'] === 'number' ? (res.meta['split.count'] | 0) : 0;
+        const spNo = typeof res.meta['split.no'] === 'number' ? (res.meta['split.no'] | 0) : 0;
+        const spTens = typeof res.meta['split.tensors.count'] === 'number' ? (res.meta['split.tensors.count'] | 0) : 0;
+        if (spCnt > 1 || spNo > 0 || (spTens > 0 && spTens > res.tensors.length)) {
+          return { ok: false, why: 'incomplete_shards:' + (spNo + 1) + '/' + (spCnt || '?'), splitNo: spNo, splitCount: spCnt, splitTensors: spTens };
+        }
+      }
+      res.u8 = null;
       res.streaming = true;
       res.source = source;
       res.readTensor = async (name) => {
@@ -786,6 +917,232 @@
     };
   };
 
+  /* ---- マルチシャード GGUF / Safetensors ストリーミング統合 (順序自動正規化・段階ステージング・欠損検知・1MB 仮想ガード境界付きゼロコピー仮想アドレス空間) ---- */
+  const _SHARD_RE = /^(.*?)[-_](\d{3,6})-of-(\d{3,6})\.(gguf|ppuf|safetensors|photon)$/i;
+  const groupShards = (files, pendingMap) => {
+    const list = files && typeof files.length === 'number' ? Array.from(files) : [];
+    const map = pendingMap instanceof Map ? pendingMap : new Map();
+    const ready = [];
+    for (let i = 0; i < list.length; i++) {
+      const f = list[i];
+      if (!f) continue;
+      const rawName = typeof f.name === 'string' ? f.name.replace(/^.*[\\/]/, '') : '';
+      const m = rawName ? _SHARD_RE.exec(rawName) : null;
+      if (!m) {
+        ready.push({ shards: [f], sharded: false, displayName: rawName || 'model' });
+        continue;
+      }
+      const idx = parseInt(m[2], 10), tot = parseInt(m[3], 10);
+      if (!(idx >= 1 && tot >= 1 && idx <= tot)) {
+        ready.push({ shards: [f], sharded: false, displayName: rawName });
+        continue;
+      }
+      if (tot === 1) {
+        ready.push({ shards: [f], sharded: false, displayName: rawName });
+        continue;
+      }
+      const baseName = m[1] + '.' + m[4];
+      const key = baseName.toLowerCase();
+      let grp = map.get(key);
+      if (!grp || grp.total !== tot) {
+        grp = { baseName: baseName, ext: m[4], padLen: m[2].length, total: tot, byIdx: new Map() };
+        map.set(key, grp);
+      }
+      grp.byIdx.set(idx, f);
+      if (grp.byIdx.size === tot) {
+        const ordered = new Array(tot);
+        for (let k = 1; k <= tot; k++) ordered[k - 1] = grp.byIdx.get(k);
+        map.delete(key);
+        ready.push({ shards: ordered, sharded: true, baseName: baseName, displayName: baseName + ' (' + tot + ' shards)' });
+      }
+    }
+    const pending = [];
+    for (const [key, grp] of map.entries()) {
+      const missing = [];
+      for (let k = 1; k <= grp.total; k++) {
+        if (!grp.byIdx.has(k)) missing.push(String(k).padStart(grp.padLen, '0') + '-of-' + String(grp.total).padStart(grp.padLen, '0'));
+      }
+      pending.push({ key: key, baseName: grp.baseName, got: grp.byIdx.size, total: grp.total, missing: missing });
+    }
+    return { ready: ready, pending: pending };
+  };
+  const extractDropFiles = async (dt) => {
+    if (!dt) return [];
+    const direct = Array.from(dt.files || []);
+    const items = dt.items ? Array.from(dt.items) : [];
+    const entries = [];
+    let hasDir = false;
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      const ent = it && typeof it.webkitGetAsEntry === 'function' ? it.webkitGetAsEntry() : null;
+      if (ent) {
+        entries.push(ent);
+        if (ent.isDirectory) hasDir = true;
+      }
+    }
+    if (!hasDir) return direct;
+    const out = [];
+    const walk = async (entry) => {
+      if (!entry) return;
+      if (entry.isFile) {
+        const f = await new Promise((res) => entry.file(res, () => res(null)));
+        if (f) out.push(f);
+      } else if (entry.isDirectory && typeof entry.createReader === 'function') {
+        const reader = entry.createReader();
+        while (true) {
+          const batch = await new Promise((res) => reader.readEntries(res, () => res([])));
+          if (!batch || !batch.length) break;
+          for (let j = 0; j < batch.length; j++) await walk(batch[j]);
+        }
+      }
+    };
+    for (let i = 0; i < entries.length; i++) await walk(entries[i]);
+    return out.length ? out : direct;
+  };
+  const resolveShardOrder = (shards) => {
+    const list = shards && typeof shards.length === 'number' ? Array.from(shards) : null;
+    if (!list || !list.length) return bad('input');
+    const tagged = [];
+    let hasPattern = false, expCount = 0, baseKey = null;
+    for (let i = 0; i < list.length; i++) {
+      const it = list[i];
+      if (!it) return bad('input');
+      const rawName = typeof it.name === 'string' ? it.name.replace(/^.*[\\/]/, '') : '';
+      const m = rawName ? _SHARD_RE.exec(rawName) : null;
+      if (m) {
+        hasPattern = true;
+        const pfx = (m[1] + '.' + m[4]).toLowerCase();
+        const idx = parseInt(m[2], 10), tot = parseInt(m[3], 10);
+        if (!(idx >= 1 && tot >= 1 && idx <= tot)) return bad('shard_index:' + rawName);
+        if (baseKey === null) { baseKey = pfx; expCount = tot; }
+        else if (baseKey !== pfx || expCount !== tot) return bad('mixed_shards');
+        tagged.push({ item: it, idx: idx, name: rawName });
+      } else {
+        tagged.push({ item: it, idx: 0, name: rawName });
+      }
+    }
+    if (!hasPattern) return { ok: true, ordered: list, expectedCount: list.length, named: false };
+    if (tagged.some((x) => x.idx === 0)) return bad('mixed_shards');
+    tagged.sort((a, b) => a.idx - b.idx);
+    const seen = new Set();
+    for (let i = 0; i < tagged.length; i++) {
+      if (seen.has(tagged[i].idx)) return bad('dup_shard:' + tagged[i].idx);
+      seen.add(tagged[i].idx);
+    }
+    for (let k = 1; k <= expCount; k++) {
+      if (!seen.has(k)) return bad('missing_shard:' + k + '/' + expCount);
+    }
+    return { ok: true, ordered: tagged.map((x) => x.item), expectedCount: expCount, named: true };
+  };
+
+  const parseShardedStream = async (shards, opts) => {
+    try {
+      const ord = resolveShardOrder(shards);
+      if (!ord.ok) return ord;
+      const ordered = ord.ordered, nShards = ordered.length;
+      if (nShards === 1) return parseStream(ordered[0], opts);
+      const parsed = new Array(nShards);
+      for (let i = 0; i < nShards; i++) {
+        const s = ordered[i];
+        const sz = (s && typeof s.size === 'number') ? s.size : ((s && typeof s.byteLength === 'number') ? s.byteLength : 0);
+        const sOpt = Object.assign({}, opts || {}, { allowPartialShards: true });
+        if (sz > 0 && (!sOpt.maxBytes || sOpt.maxBytes < sz + 1024)) sOpt.maxBytes = sz + 1024;
+        const p = (s && typeof s === 'object' && s.ok === true && s.streaming && s.source) ? s : await parseStream(s, sOpt);
+        if (!p || !p.ok) return p || bad('shard:' + i);
+        if (i > 0 && p.kind !== parsed[0].kind) return bad('mixed_shards');
+        parsed[i] = p;
+      }
+      const meta = Object.create(null);
+      for (let i = 0; i < nShards; i++) {
+        for (const k in parsed[i].meta) if (!(k in meta)) meta[k] = parsed[i].meta[k];
+      }
+      const metaSplitCnt = typeof meta['split.count'] === 'number' ? (meta['split.count'] | 0) : 0;
+      if (metaSplitCnt > 0 && metaSplitCnt !== nShards && !(opts && opts.allowPartialShards)) {
+        return bad('missing_shard:' + nShards + '/' + metaSplitCnt);
+      }
+      /* シャード間に 1MB の仮想ガード間隔を置くことで _prefetchLayerSlabs (閾値 512KB) がシャード境界を跨ぐ単一 I/O を発行しないことを構造保証 */
+      const GUARD_GAP = 1048576;
+      const bases = new Float64Array(nShards), ends = new Float64Array(nShards);
+      const ts = [], by = Object.create(null);
+      let vCursor = 0, totalPhysBytes = 0, dataBytes = 0, allRun = true;
+      for (let i = 0; i < nShards; i++) {
+        const p = parsed[i], pLen = p.source.byteLength;
+        bases[i] = vCursor;
+        ends[i] = vCursor + pLen;
+        totalPhysBytes += pLen;
+        for (let j = 0; j < p.tensors.length; j++) {
+          const t = p.tensors[j];
+          if (t.name in by) return bad('dup');
+          const entry = Object.assign({}, t, { off: vCursor + t.off, _localOff: t.off, _shard: i });
+          ts.push(entry);
+          by[entry.name] = entry;
+          dataBytes += entry.nbytes;
+          if (!entry.run) allRun = false;
+        }
+        vCursor = ends[i] + GUARD_GAP;
+      }
+      const metaSplitTensors = typeof meta['split.tensors.count'] === 'number' ? (meta['split.tensors.count'] | 0) : 0;
+      if (metaSplitTensors > 0 && metaSplitTensors !== ts.length && !(opts && opts.allowPartialShards)) {
+        return bad('missing_tensors:' + ts.length + '/' + metaSplitTensors);
+      }
+      const findShard = (vOff) => {
+        let lo = 0, hi = nShards - 1;
+        while (lo <= hi) {
+          const mid = (lo + hi) >> 1;
+          if (vOff < bases[mid]) hi = mid - 1;
+          else if (vOff >= ends[mid]) lo = mid + 1;
+          else return mid;
+        }
+        return -1;
+      };
+      const vSource = {
+        byteLength: totalPhysBytes,
+        virtualByteLength: vCursor,
+        shards: nShards,
+        readSlice: async (vOff, len) => {
+          if (!(len > 0)) return new Uint8Array(0);
+          const si = findShard(vOff);
+          if (si < 0) throw new Error('NanoJSLLM: virtual shard offset out of range');
+          const localOff = vOff - bases[si];
+          const avail = ends[si] - vOff;
+          if (len <= avail) return parsed[si].source.readSlice(localOff, len);
+          throw new Error('NanoJSLLM: slice crosses virtual shard guard boundary');
+        }
+      };
+      const out = {
+        ok: true,
+        kind: parsed[0].kind,
+        streaming: true,
+        sharded: true,
+        shards: nShards,
+        shardGuardGap: GUARD_GAP,
+        meta: meta,
+        tensors: ts,
+        by: by,
+        u8: null,
+        bytes: totalPhysBytes,
+        dataBytes: dataBytes,
+        run: allRun,
+        source: vSource,
+        readTensor: async (name) => {
+          const t = typeof name === 'string' ? by[name] : name;
+          if (!t) return null;
+          return parsed[t._shard].source.readSlice(t._localOff, t.nbytes);
+        },
+        readTensorF32: async (name) => {
+          const t = typeof name === 'string' ? by[name] : name;
+          if (!t || !t.run) return null;
+          const raw = await parsed[t._shard].source.readSlice(t._localOff, t.nbytes);
+          const tmp = Object.assign({}, t, { off: 0, _u8: raw });
+          return toF32({ ok: true, u8: raw, by: { [t.name]: tmp } }, t.name);
+        }
+      };
+      return out;
+    } catch (e) {
+      return bad('error');
+    }
+  };
+
   /* ---- フラットバイナリ (.bin + tokenizer.bin) 宣言的スキーマ・ゼロコピーパーサー ---- */
   const _asU8 = (src) => src instanceof Uint8Array ? src : (src instanceof ArrayBuffer ? new Uint8Array(src) : (ArrayBuffer.isView(src) ? new Uint8Array(src.buffer, src.byteOffset, src.byteLength) : null));
   const parseLlama2CTokenizer = (src, vocabSize) => {
@@ -915,4 +1272,4 @@
     };
   };
 
-/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiI4OWE2ZDc5YTI0Y2FhNjQ5OGI3NmU3MDMzMjExMmIzYyIsImNvbnRlbnRfc2hhMjU2IjoiNGY0ZWYxY2U0ZjUyNTU5M2VmNzkzY2RmZTcwM2ZmMmRlOTk0OGUzYzIyMzhjYzMxMmY2ZjY1MjJiMTY4MTlmNyIsImZpbGUiOiJzcmMvcGFyc2VyLmpzIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiYTIwNmU2Y2YwMTkyMzg1YzcxYjIyMTc5MzZiN2E0NTE4ZTdmOTYxZTI0YTJjMzg3YzViZTMzODM5YjQ5NTk5YSIsInNpZ25hdHVyZSI6IjlhYmQ3NzkwYjY1ZGY2NmJiZTMxOTg3NzUwNGEzYjY2NTQ2YzU3N2Q5OTkxOTRlYzI1YTE2Nzc4MzQ1ZTk0ZDYzNWUzYTc0OWRiOGE3MGU2ZGNiY2YyYWUwM2JhZTkyZjdhMWFmMGEzZjc5YWFiMWVmMjU3OTdkYWU1YmE5YTBhIn0 */
+/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJiMGVmNWVlMWVmMWE1ZDEyOGRlYmRjZmJlOTlhOWNkMiIsImNvbnRlbnRfc2hhMjU2IjoiMDgzZDAwMzE4ZDc5ZDg4MTU0NWJjZjNjNzJlNDJhZjE4NzAzNmNiMGNjYThmOGJlYThkNTg1ZmQxNmViNDU2OCIsImZpbGUiOiJzcmMvcGFyc2VyLmpzIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiZTIxZmM1ODI3ZjA5NDRjMjQzYzk4YzgwNzUzNmI5YTgzMzlkMjdkZWY1MjA0MTljZjkyZGRkZGU1OWMzNTdiYyIsInNpZ25hdHVyZSI6IjJiMGE4YjFiNTVlNGRhMjQzNmRkYTMwYmE3YjI0MDViOWZkY2IxMTdiNDNlMDFhZjA4Y2ZmODIzM2QxOWMyNDUwODNmM2Y5ZGZjNDZkMzk2YjFhZjkwYTBmNmY1OTk3MDQzYmM4MTFkNGJmMGYwYjAyMDdkZWE5MDIyYjQwYzA3In0 */

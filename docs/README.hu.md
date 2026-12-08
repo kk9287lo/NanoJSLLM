@@ -27,10 +27,10 @@ Mindenhol fut (Böngésző, WebWorker, Node.js (CJS / ESM), Bun, Deno és Cloudf
 <!-- NANOJSLLM_LATEST_START -->
 ## Legújabb funkciók (GGUF architektúrák, Transformers.js/MicroGPT API, Hordozható LoRA, Biztonság és Mobil)
 
-- Architektúrák és multimodális: Llama 2/3/4, Mistral/Mixtral (MoE), Phi-3, Qwen 2/2.5/3/3.5, Gemma 2/3/4, LFM2/3, Granite 3/4/5 (Mamba-2), BitNet b1.58, GPT-2, BERT, RWKV, `mmproj` látás, WAV/Mel, 18 kvantálás és `llama2.c` (`parseLlama2C`).
+- Architektúrák és multimodális: NVIDIA Nemotron-3.5 (nemotron_h_moe), DFlash, Qwen4, LLM-jp 4.1, PLaMo-3, Inkling-2, Llama 2/3/4, Mistral/Mixtral (MoE), Phi-3, Qwen 2/2.5/3/3.5, Gemma 2/3/4, LFM2/3, Granite 3/4/5 (Mamba-2), BitNet b1.58, GPT-2, BERT, RWKV, `mmproj` látás, WAV/Mel, 28 kvantálás és `llama2.c` (`parseLlama2C`).
 - Magas szintű API: Transformers.js-kompatibilis `pipeline()`, `AutoTokenizer`, `AutoModelForCausalLM`, `TextStreamer`, `Value` autograd / `createMicroGPT()` és hordozható LoRA adapterek (`exportLoRA` / `applyLoRA`).
 - Teljesítmény és biztonság: zero-alloc `pick()`, O(N log N) BPE, invertált indexű offline RAG, O(1) szemantikus gyorsítótár (`createSemanticCache`), injekcióvédelem (`createInjectionBarrier`), megerősített `nanojsllm serve` és `nanojsllm pack`.
-- Mobil és munkamenet-megőrzés (30 nyelv): automatikus Mobil/Tablet/PC felismerés, álló/fekvő Auto/BE/KI (`NanoLayout`), választható munkamenet-megőrzés (`NanoSession`) és 84 tesztcsomag.
+- Mobil és munkamenet-megőrzés (30 nyelv): automatikus Mobil/Tablet/PC felismerés, álló/fekvő Auto/BE/KI (`NanoLayout`), választható munkamenet-megőrzés (`NanoSession`) és 116 tesztcsomag.
 <!-- NANOJSLLM_LATEST_END -->
 ## Gyors indítás
 
@@ -126,9 +126,8 @@ npm run verify:watermark
 
 Mind a 27 forrás-/HTML-fájl (47 réteg) és a 3 mellékelt modell (9 réteg) passzív, ASCII-biztos, Ed25519 aláírással ellátott többrétegű vízjelet (`PROVENANCE.json`) hordoz.
 
-- Szerzők: `kk9287lo` (a.k.a. `Phoenix_APT`)
-- Build ID: `4a2c350a3fb19f0fa6a7e2fd3a900049`
-- Ed25519 Public Key: `d4f8e4b962889d22dcdbb6db6f6f64f0ce6917a516af482880a22356a97b68a8`
+- Szerzők: `kk9287lo` (a.k.a. `Phoenix_APT`)- Version: 1.2.0 (2026-12-09)\`b0ef5ee1ef1a5d128debdcfbe99a9cd2`
+- Ed25519 Public Key: `e21fc5827f0944c243c98c807536b9a8339d27def520419cf92dddde59c357bc`
 
 ## Szerzők
 

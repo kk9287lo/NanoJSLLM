@@ -27,10 +27,10 @@ Kører overalt (Browser, WebWorker, Node.js (CJS / ESM), Bun, Deno og Cloudflare
 <!-- NANOJSLLM_LATEST_START -->
 ## Nyeste funktioner (GGUF-arkitekturer, Transformers.js/MicroGPT-API, Bærbar LoRA, Sikkerhed & Mobil)
 
-- Arkitekturer & Multimodal: Llama 2/3/4, Mistral/Mixtral (MoE), Phi-3, Qwen 2/2.5/3/3.5, Gemma 2/3/4, LFM2/3, Granite 3/4/5 (Mamba-2), BitNet b1.58, GPT-2, BERT, RWKV, `mmproj`-syn, WAV/Mel, 18 kvantiseringer og `llama2.c` (`parseLlama2C`).
+- Arkitekturer & Multimodal: NVIDIA Nemotron-3.5 (nemotron_h_moe), DFlash, Qwen4, LLM-jp 4.1, PLaMo-3, Inkling-2, Llama 2/3/4, Mistral/Mixtral (MoE), Phi-3, Qwen 2/2.5/3/3.5, Gemma 2/3/4, LFM2/3, Granite 3/4/5 (Mamba-2), BitNet b1.58, GPT-2, BERT, RWKV, `mmproj`-syn, WAV/Mel, 28 kvantiseringer og `llama2.c` (`parseLlama2C`).
 - Højniveau-API: Transformers.js-kompatibel `pipeline()`, `AutoTokenizer`, `AutoModelForCausalLM`, `TextStreamer`, `Value` autograd / `createMicroGPT()` og bærbare LoRA-adaptere (`exportLoRA` / `applyLoRA`).
 - Ydeevne & Sikkerhed: zero-alloc `pick()`, O(N log N) BPE, omvendt indeks RAG, O(1) semantisk cache (`createSemanticCache`), injektionsbarriere (`createInjectionBarrier`), hærdet `nanojsllm serve` og `nanojsllm pack`.
-- Mobil & Sessionsbevarelse (30 sprog): automatisk Mobil/Tablet/PC-detektion, retning Auto/TIL/FRA (`NanoLayout`), valgfri sessionsbevarelse (`NanoSession`) og 84 testsuiter.
+- Mobil & Sessionsbevarelse (30 sprog): automatisk Mobil/Tablet/PC-detektion, retning Auto/TIL/FRA (`NanoLayout`), valgfri sessionsbevarelse (`NanoSession`) og 116 testsuiter.
 <!-- NANOJSLLM_LATEST_END -->
 ## Hurtig start
 
@@ -126,9 +126,8 @@ npm run verify:watermark
 
 Alle 27 kilde-/HTML-filer (47 lag) og 3 medfølgende modeller (9 lag) bærer passive, ASCII-sikre, Ed25519-signerede flerlags vandmærker (`PROVENANCE.json`).
 
-- Forfattere: `kk9287lo` (a.k.a. `Phoenix_APT`)
-- Build ID: `4a2c350a3fb19f0fa6a7e2fd3a900049`
-- Ed25519 Public Key: `d4f8e4b962889d22dcdbb6db6f6f64f0ce6917a516af482880a22356a97b68a8`
+- Forfattere: `kk9287lo` (a.k.a. `Phoenix_APT`)- Version: 1.2.0 (2026-12-09)\`b0ef5ee1ef1a5d128debdcfbe99a9cd2`
+- Ed25519 Public Key: `e21fc5827f0944c243c98c807536b9a8339d27def520419cf92dddde59c357bc`
 
 ## Forfattere
 

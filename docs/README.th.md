@@ -27,10 +27,10 @@
 <!-- NANOJSLLM_LATEST_START -->
 ## ฟีเจอร์ล่าสุด (สถาปัตยกรรม GGUF, API แบบ Transformers.js/MicroGPT, LoRA พกพา, ความปลอดภัย และมือถือ)
 
-- สถาปัตยกรรมและมัลติโมดอล: Llama 2/3/4, Mistral/Mixtral (MoE), Phi-3, Qwen 2/2.5/3/3.5, Gemma 2/3/4, LFM2/3, Granite 3/4/5 (Mamba-2), BitNet b1.58, GPT-2, BERT, RWKV, `mmproj` Vision, WAV/Mel, ควอนไทซ์ 18 แบบ และ `llama2.c` (`parseLlama2C`).
+- สถาปัตยกรรมและมัลติโมดอล: NVIDIA Nemotron-3.5 (nemotron_h_moe), DFlash, Qwen4, LLM-jp 4.1, PLaMo-3, Inkling-2, Llama 2/3/4, Mistral/Mixtral (MoE), Phi-3, Qwen 2/2.5/3/3.5, Gemma 2/3/4, LFM2/3, Granite 3/4/5 (Mamba-2), BitNet b1.58, GPT-2, BERT, RWKV, `mmproj` Vision, WAV/Mel, ควอนไทซ์ 28 แบบ และ `llama2.c` (`parseLlama2C`).
 - API ระดับสูง: `pipeline()` แบบ Transformers.js, `AutoTokenizer`, `AutoModelForCausalLM`, `TextStreamer`, `Value` autograd / `createMicroGPT()` และการสลับอะแดปเตอร์ LoRA (`exportLoRA` / `applyLoRA`).
 - ประสิทธิภาพและความปลอดภัย: `pick()` แบบ zero-alloc, BPE O(N log N), RAG ดัชนีกลับหัว, แคชเชิงความหมาย O(1) (`createSemanticCache`), ป้องกันการฉีดคำสั่ง (`createInjectionBarrier`), `nanojsllm serve` เสริมความปลอดภัย และ `nanojsllm pack`.
-- มือถือและการเก็บเซสชัน (30 ภาษา): ตรวจจับมือถือ/แท็บเล็ต/PC อัตโนมัติ สลับแนวตั้ง-แนวนอน อัตโนมัติ/เปิด/ปิด (`NanoLayout`), เลือกเก็บเซสชันได้ (`NanoSession`) และชุดทดสอบ 84 รายการ
+- มือถือและการเก็บเซสชัน (30 ภาษา): ตรวจจับมือถือ/แท็บเล็ต/PC อัตโนมัติ สลับแนวตั้ง-แนวนอน อัตโนมัติ/เปิด/ปิด (`NanoLayout`), เลือกเก็บเซสชันได้ (`NanoSession`) และชุดทดสอบ 116 รายการ
 <!-- NANOJSLLM_LATEST_END -->
 ## เริ่มต้นอย่างรวดเร็ว
 
@@ -126,9 +126,8 @@ npm run verify:watermark
 
 ไฟล์ซอร์ส/HTML ทั้ง 27 ไฟล์ (47 ชั้น) และโมเดลที่แนบมา 3 ไฟล์ (9 ชั้น) มีลายน้ำแสดงที่มาแบบ ASCII หลายชั้นที่ลงนามด้วย Ed25519 (`PROVENANCE.json`)
 
-- ผู้สร้าง: `kk9287lo` (a.k.a. `Phoenix_APT`)
-- Build ID: `4a2c350a3fb19f0fa6a7e2fd3a900049`
-- Ed25519 Public Key: `d4f8e4b962889d22dcdbb6db6f6f64f0ce6917a516af482880a22356a97b68a8`
+- ผู้สร้าง: `kk9287lo` (a.k.a. `Phoenix_APT`)- Version: 1.2.0 (2026-12-09)\`b0ef5ee1ef1a5d128debdcfbe99a9cd2`
+- Ed25519 Public Key: `e21fc5827f0944c243c98c807536b9a8339d27def520419cf92dddde59c357bc`
 
 ## ผู้สร้าง
 

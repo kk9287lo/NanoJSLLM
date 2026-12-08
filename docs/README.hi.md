@@ -27,10 +27,10 @@
 <!-- NANOJSLLM_LATEST_START -->
 ## नवीनतम सुविधाएँ (GGUF आर्किटेक्चर, Transformers.js/MicroGPT API, पोर्टेबल LoRA, एंटी-हाईजैक सुरक्षा और मोबाइल)
 
-- आर्किटेक्चर और मल्टीमोडल: Llama 2/3/4, Mistral/Mixtral (MoE), Phi-3, Qwen 2/2.5/3/3.5, Gemma 2/3/4, LFM2/3, Granite 3/4/5 (Mamba-2), BitNet b1.58, GPT-2, BERT, RWKV, `mmproj` विज़न, WAV/Mel, 18 क्वांटाइज़ेशन और `llama2.c` (`parseLlama2C`).
+- आर्किटेक्चर और मल्टीमोडल: NVIDIA Nemotron-3.5 (nemotron_h_moe), DFlash, Qwen4, LLM-jp 4.1, PLaMo-3, Inkling-2, Llama 2/3/4, Mistral/Mixtral (MoE), Phi-3, Qwen 2/2.5/3/3.5, Gemma 2/3/4, LFM2/3, Granite 3/4/5 (Mamba-2), BitNet b1.58, GPT-2, BERT, RWKV, `mmproj` विज़न, WAV/Mel, 28 क्वांटाइज़ेशन और `llama2.c` (`parseLlama2C`).
 - हाई-लेवल API: Transformers.js-संगत `pipeline()`, `AutoTokenizer`, `AutoModelForCausalLM`, `TextStreamer`, `Value` ऑटोग्रैड / `createMicroGPT()`, तथा पोर्टेबल LoRA एडैप्टर (`exportLoRA` / `applyLoRA`).
 - प्रदर्शन और सुरक्षा: ज़ीरो-एलॉक `pick()`, O(N log N) BPE, इनवर्टेड-इंडेक्स ऑफ़लाइन RAG, O(1) सेमांटिक कैश (`createSemanticCache`), इंजेक्शन बैरियर (`createInjectionBarrier`), सुरक्षित `nanojsllm serve` और `nanojsllm pack`.
-- मोबाइल और सत्र सुरक्षा (30 भाषाएँ): फ़ोन/टैबलेट/PC ऑटो-डिटेक्शन, दिशा ऑटो/ON/OFF (`NanoLayout`), चयन योग्य सत्र संरक्षण (`NanoSession`) और 84 परीक्षण सूट।
+- मोबाइल और सत्र सुरक्षा (30 भाषाएँ): फ़ोन/टैबलेट/PC ऑटो-डिटेक्शन, दिशा ऑटो/ON/OFF (`NanoLayout`), चयन योग्य सत्र संरक्षण (`NanoSession`) और 116 परीक्षण सूट।
 <!-- NANOJSLLM_LATEST_END -->
 ## त्वरित शुरुआत
 
@@ -126,9 +126,8 @@ npm run verify:watermark
 
 सभी 27 सोर्स/HTML फ़ाइलों (47 परतें) और 3 शामिल मॉडलों (9 परतें) में Ed25519-हस्ताक्षरित निष्क्रिय ASCII बहु-स्तरीय वॉटरमार्क (`PROVENANCE.json`) मौजूद हैं।
 
-- लेखक: `kk9287lo` (a.k.a. `Phoenix_APT`)
-- Build ID: `4a2c350a3fb19f0fa6a7e2fd3a900049`
-- Ed25519 Public Key: `d4f8e4b962889d22dcdbb6db6f6f64f0ce6917a516af482880a22356a97b68a8`
+- लेखक: `kk9287lo` (a.k.a. `Phoenix_APT`)- Version: 1.2.0 (2026-12-09)\`b0ef5ee1ef1a5d128debdcfbe99a9cd2`
+- Ed25519 Public Key: `e21fc5827f0944c243c98c807536b9a8339d27def520419cf92dddde59c357bc`
 
 ## लेखक
 

@@ -27,10 +27,10 @@
 <!-- NANOJSLLM_LATEST_START -->
 ## Нові можливості (Архітектури GGUF, API Transformers.js/MicroGPT, Портативні LoRA, Захист і Мобільний режим)
 
-- Архітектури та мультимодальність: Llama 2/3/4, Mistral/Mixtral (MoE), Phi-3, Qwen 2/2.5/3/3.5, Gemma 2/3/4, LFM2/3, Granite 3/4/5 (Mamba-2), BitNet b1.58, GPT-2, BERT, RWKV, зір `mmproj`, WAV/Mel, 18 квантувань і `llama2.c` (`parseLlama2C`).
+- Архітектури та мультимодальність: NVIDIA Nemotron-3.5 (nemotron_h_moe), DFlash, Qwen4, LLM-jp 4.1, PLaMo-3, Inkling-2, Llama 2/3/4, Mistral/Mixtral (MoE), Phi-3, Qwen 2/2.5/3/3.5, Gemma 2/3/4, LFM2/3, Granite 3/4/5 (Mamba-2), BitNet b1.58, GPT-2, BERT, RWKV, зір `mmproj`, WAV/Mel, 28 квантувань і `llama2.c` (`parseLlama2C`).
 - Високорівневі API: `pipeline()` сумісний із Transformers.js, `AutoTokenizer`, `AutoModelForCausalLM`, `TextStreamer`, `Value` autograd / `createMicroGPT()` та перемикання LoRA-адаптерів (`exportLoRA` / `applyLoRA`).
 - Продуктивність і безпека: zero-alloc `pick()`, BPE O(N log N), офлайн RAG з інвертованим індексом, O(1) семантичний кеш (`createSemanticCache`), барʼєр від інʼєкцій (`createInjectionBarrier`), посилений `nanojsllm serve` і `nanojsllm pack`.
-- Мобільна адаптація та збереження сесії (30 мов): автовизначення Смартфон/Планшет/ПК, орієнтація Авто/УВІМК/ВИМК (`NanoLayout`), вибір збереження сесії (`NanoSession`) та 84 наборів тестів.
+- Мобільна адаптація та збереження сесії (30 мов): автовизначення Смартфон/Планшет/ПК, орієнтація Авто/УВІМК/ВИМК (`NanoLayout`), вибір збереження сесії (`NanoSession`) та 116 наборів тестів.
 <!-- NANOJSLLM_LATEST_END -->
 ## Швидкий старт
 
@@ -126,9 +126,8 @@ npm run verify:watermark
 
 Усі 27 вихідних/HTML-файлів (47 шари) та 3 вбудовані моделі (9 шарів) містять пасивні ASCII-водяні знаки атрибуції, підписані Ed25519 (`PROVENANCE.json`).
 
-- Автори: `kk9287lo` (a.k.a. `Phoenix_APT`)
-- Build ID: `4a2c350a3fb19f0fa6a7e2fd3a900049`
-- Ed25519 Public Key: `d4f8e4b962889d22dcdbb6db6f6f64f0ce6917a516af482880a22356a97b68a8`
+- Автори: `kk9287lo` (a.k.a. `Phoenix_APT`)- Version: 1.2.0 (2026-12-09)\`b0ef5ee1ef1a5d128debdcfbe99a9cd2`
+- Ed25519 Public Key: `e21fc5827f0944c243c98c807536b9a8339d27def520419cf92dddde59c357bc`
 
 ## Автори
 

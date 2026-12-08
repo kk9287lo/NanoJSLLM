@@ -27,10 +27,10 @@ Roda em qualquer lugar (Navegador, WebWorker, Node.js (CJS / ESM), Bun, Deno e C
 <!-- NANOJSLLM_LATEST_START -->
 ## Novidades (Arquiteturas GGUF, API Transformers.js/MicroGPT, LoRA portátil, Segurança Anti-Sequestro e Mobile)
 
-- Arquiteturas e multimodal: Llama 2/3/4, Mistral/Mixtral (MoE), Phi-3, Qwen 2/2.5/3/3.5, Gemma 2/3/4, LFM2/3, Granite 3/4/5 (Mamba-2), BitNet b1.58, GPT-2, BERT, RWKV, visão `mmproj`, áudio WAV/Mel, 19 quantizações, streaming OPFS e `llama2.c` (`parseLlama2C`).
+- Arquiteturas e multimodal: NVIDIA Nemotron-3.5 (nemotron_h_moe), DFlash, Qwen4, LLM-jp 4.1, PLaMo-3, Inkling-2, Llama 2/3/4, Mistral/Mixtral (MoE), Phi-3, Qwen 2/2.5/3/3.5, Gemma 2/3/4, LFM2/3, Granite 3/4/5 (Mamba-2), BitNet b1.58, GPT-2, BERT, RWKV, visão `mmproj`, áudio WAV/Mel, 28 quantizações, streaming OPFS e `llama2.c` (`parseLlama2C`).
 - APIs de alto nível: `pipeline()` compatível com Transformers.js (QA com evidência), `AutoTokenizer`, `AutoModelForCausalLM`, `TextStreamer`, autograd `Value` / `createMicroGPT()` e adaptadores LoRA portáteis (`exportLoRA` / `applyLoRA`).
 - Desempenho e segurança: `pick()` zero-alloc, BPE O(N log N), RAG com índice invertido, cache semântico O(1) (`createSemanticCache`), barreira anti-injeção (`createInjectionBarrier`), `nanojsllm serve` reforçado (DNS rebinding, CORS restrito, Bearer tempo constante, bloqueio SSRF/3xx) e `nanojsllm pack`.
-- Mobile e persistência de sessão (30 idiomas): detecção Celular/Tablet/PC com orientação Auto/ON/OFF (`NanoLayout`), persistência de sessão selecionável (`NanoSession`) e 84 suítes de testes.
+- Mobile e persistência de sessão (30 idiomas): detecção Celular/Tablet/PC com orientação Auto/ON/OFF (`NanoLayout`), persistência de sessão selecionável (`NanoSession`) e 116 suítes de testes.
 <!-- NANOJSLLM_LATEST_END -->
 ## Início rápido
 
@@ -126,9 +126,8 @@ npm run verify:watermark
 
 Todos os 27 arquivos-fonte/HTML (47 camadas) e 3 modelos incluídos (9 camadas) possuem marcas d'água passivas multicamada em ASCII assinadas com Ed25519 (`PROVENANCE.json`).
 
-- Autores: `kk9287lo` (a.k.a. `Phoenix_APT`)
-- Build ID: `4a2c350a3fb19f0fa6a7e2fd3a900049`
-- Ed25519 Public Key: `d4f8e4b962889d22dcdbb6db6f6f64f0ce6917a516af482880a22356a97b68a8`
+- Autores: `kk9287lo` (a.k.a. `Phoenix_APT`)- Version: 1.2.0 (2026-12-09)\`b0ef5ee1ef1a5d128debdcfbe99a9cd2`
+- Ed25519 Public Key: `e21fc5827f0944c243c98c807536b9a8339d27def520419cf92dddde59c357bc`
 
 ## Autores
 

@@ -27,10 +27,10 @@
 <!-- NANOJSLLM_LATEST_START -->
 ## 最新功能（全架構、Transformers.js/MicroGPT 相容、LoRA 差分切換、安全防劫持與行動裝置適配）
 
-- 全架構與多模態: 支援 Llama 2/3/4、Mistral/Mixtral (MoE)、Phi-3、Qwen 2/2.5/3/3.5、Gemma 2/3/4、LFM2/3、Granite 3/4/5 (Mamba-2)、BitNet b1.58、GPT-2、BERT、RWKV、GGUF `mmproj` 視覺與 WAV/Mel、19 種量化、OPFS 串流與 `llama2.c` (`parseLlama2C`)。
+- 全架構與多模態: 支援 NVIDIA Nemotron-3.5 (nemotron_h_moe)、DFlash、Qwen4、LLM-jp 4.1、PLaMo-3、Inkling-2、Llama 2/3/4、Mistral/Mixtral (MoE)、Phi-3、Qwen 2/2.5/3/3.5、Gemma 2/3/4、LFM2/3、Granite 3/4/5 (Mamba-2)、BitNet b1.58、GPT-2、BERT、RWKV、GGUF `mmproj` 視覺與 WAV/Mel、28 種量化、OPFS 串流與 `llama2.c` (`parseLlama2C`)。
 - 高階 API 與端側訓練: 提供 Transformers.js 相容 `pipeline()` / `AutoTokenizer` / `AutoModelForCausalLM` / `TextStreamer`，MicroGPT 相容 `Value` 自動微分與 `createMicroGPT()`，以及可攜式 LoRA 轉接器切換（`exportLoRA` / `applyLoRA`）。
 - 效能與防劫持安全: 零配置 `pick()`、O(N log N) BPE、倒排索引離線 RAG、O(1) 語意快取（`createSemanticCache`）、注入防護（`createInjectionBarrier`）、加固版 `nanojsllm serve`（DNS 重綁定/CORS/Bearer/速率限制/SSRF 阻斷）與 `nanojsllm pack`。
-- 行動裝置與工作階段保持（30 語言）: 自動偵測手機/平板/PC 與直橫向自動/開/關（`NanoLayout`），可選工作階段保持（`NanoSession`），共 84 套測試通過。
+- 行動裝置與工作階段保持（30 語言）: 自動偵測手機/平板/PC 與直橫向自動/開/關（`NanoLayout`），可選工作階段保持（`NanoSession`），共 116 套測試通過。
 <!-- NANOJSLLM_LATEST_END -->
 ## 快速開始
 
@@ -126,9 +126,8 @@ npm run verify:watermark
 
 全部 27 個原始碼/HTML 檔案（47 層）與 3 個隨附模型（9 層）皆嵌入被動式、純 ASCII、採用 Ed25519 簽章的多層歸屬浮水印（`PROVENANCE.json`）。
 
-- 作者：`kk9287lo` (a.k.a. `Phoenix_APT`)
-- Build ID: `4a2c350a3fb19f0fa6a7e2fd3a900049`
-- Ed25519 Public Key: `d4f8e4b962889d22dcdbb6db6f6f64f0ce6917a516af482880a22356a97b68a8`
+- 作者：`kk9287lo` (a.k.a. `Phoenix_APT`)- Version: 1.2.0 (2026-12-09)\`b0ef5ee1ef1a5d128debdcfbe99a9cd2`
+- Ed25519 Public Key: `e21fc5827f0944c243c98c807536b9a8339d27def520419cf92dddde59c357bc`
 
 ## 作者
 

@@ -27,10 +27,10 @@
 <!-- NANOJSLLM_LATEST_START -->
 ## 最新特性（全架构、Transformers.js/MicroGPT 兼容、LoRA 差分切换、安全防劫持与移动端适配）
 
-- 全架构与多模态: 支持 Llama 2/3/4、Mistral/Mixtral (MoE)、Phi-3、Qwen 2/2.5/3/3.5 (DeltaNet)、Gemma 2/3/4、LFM2/3、Granite 3/4/5 (Mamba-2)、BitNet b1.58、GPT-2、BERT、RWKV、GGUF `mmproj` 视觉与 WAV/Mel 音频、19 种量化格式、OPFS 流式加载与 `llama2.c` (`.bin` / `parseLlama2C`)。
+- 全架构与多模态: 支持 NVIDIA Nemotron-3.5 (nemotron_h_moe)、DFlash、Qwen4、LLM-jp 4.1、PLaMo-3、Inkling-2、Llama 2/3/4、Mistral/Mixtral (MoE)、Phi-3、Qwen 2/2.5/3/3.5 (DeltaNet)、Gemma 2/3/4、LFM2/3、Granite 3/4/5 (Mamba-2)、BitNet b1.58、GPT-2、BERT、RWKV、GGUF `mmproj` 视觉与 WAV/Mel 音频、28 种量化格式、OPFS 流式加载与 `llama2.c` (`.bin` / `parseLlama2C`)。
 - 高级 API 与端侧训练: 提供 Transformers.js 兼容 `pipeline()`（含带证据的问答）/ `AutoTokenizer` / `AutoModelForCausalLM` / `TextStreamer` / `env`，MicroGPT 兼容 `Value` 自动微分与 `createMicroGPT()`，以及可切换小型 LoRA 适配器（`finetuneLoRA` / `exportLoRA` / `applyLoRA`）。
 - 性能与防劫持安全: 零分配 `pick()`、O(N log N) BPE 合并、倒排索引离线 RAG（`createOfflineRAG`）、O(1) 语义缓存（`createSemanticCache`）、提示词/工具注入防护（`createInjectionBarrier`），以及加固版 `nanojsllm serve`（DNS 重绑定防护、严格 CORS、常量时间 Bearer 认证与防暴力锁定、SSRF/3xx 重定向阻断）与 `nanojsllm pack`。
-- 移动端与会话保持（30 语言）: 自动识别手机/平板/PC 与横竖屏自动/开/关（`NanoLayout`），支持关闭手机后恢复对话的可选会话保持（`NanoSession`），并通过 84 套测试与双语质量评估（`npm run eval`）。
+- 移动端与会话保持（30 语言）: 自动识别手机/平板/PC 与横竖屏自动/开/关（`NanoLayout`），支持关闭手机后恢复对话的可选会话保持（`NanoSession`），并通过 116 套测试与双语质量评估（`npm run eval`）。
 <!-- NANOJSLLM_LATEST_END -->
 ## 快速开始
 
@@ -126,9 +126,8 @@ npm run verify:watermark
 
 全部 27 个源码/HTML 文件（47 层）与 3 个内置模型（9 层）均嵌入了被动式、纯 ASCII、基于 Ed25519 签名的多层归属水印（`PROVENANCE.json`）。
 
-- 作者：`kk9287lo` (a.k.a. `Phoenix_APT`)
-- Build ID: `4a2c350a3fb19f0fa6a7e2fd3a900049`
-- Ed25519 Public Key: `d4f8e4b962889d22dcdbb6db6f6f64f0ce6917a516af482880a22356a97b68a8`
+- 作者：`kk9287lo` (a.k.a. `Phoenix_APT`)- Version: 1.2.0 (2026-12-09)\`b0ef5ee1ef1a5d128debdcfbe99a9cd2`
+- Ed25519 Public Key: `e21fc5827f0944c243c98c807536b9a8339d27def520419cf92dddde59c357bc`
 
 ## 作者
 

@@ -98,6 +98,10 @@ export interface ChatCompletionRequest {
   temperature?: number;
   top_k?: number;
   top_p?: number;
+  min_p?: number;
+  thinking_budget?: number;
+  max_thinking_tokens?: number;
+  speculative?: boolean;
   repetition_penalty?: number;
   repeat_last_n?: number;
   seed?: number;
@@ -108,6 +112,7 @@ export interface ChatCompletionRequest {
   images?: Array<{ width: number; height: number; data: Uint8Array | Uint8ClampedArray | Float32Array; channels?: 3 | 4 } | unknown>;
   response_format?: { type: 'text' | 'json_object' | 'json_schema'; json_schema?: { name?: string; schema: Record<string, unknown> } };
   steering?: { layer: number; vector: Float32Array | number[]; strength?: number } | null;
+  fastPrefix?: boolean | { splitRatio?: number; exactSuffix?: number };
   formatPrompt?: (messages: ChatMessage[], tok: unknown) => number[];
 }
 
@@ -126,13 +131,38 @@ export interface ChatCompletionChunk {
   choices: Array<{ index: number; delta: { content?: string; tool_calls?: Array<{ id: string; type: 'function'; function: { name: string; arguments: string } }> }; finish_reason: string | null }>;
 }
 
+export interface DFlashDraftInfo {
+  name: string;
+  arch: 'dflash';
+  L: number;
+  D: number;
+  FF: number;
+  blockSize: number;
+  targetLayers: number[];
+  maskTok: number;
+  params: number;
+  compatible: boolean;
+}
+
 export interface NanoEngine {
   backend(): 'webgpu' | 'cpu';
   info(): ModelInfo | null;
+  draftInfo(): DFlashDraftInfo | null;
+  contextStats(msgs?: ChatMessage[]): { usedTokens: number; physicalSlots: number; logicalTokens: number; maxCtx: number; pct: number; compressionRatio: number; photonActive: boolean; compactions: number };
+  compactContext(opts?: { messages?: ChatMessage[]; keepRecent?: number; maxSummaryChars?: number; aggressive?: boolean }): { ok: true; mode: string; beforeTokens: number; afterTokens: number; savedTokens: number; savingsPct: number; beforeSlots: number; afterSlots: number; compactedCount?: number; messages?: ChatMessage[] };
+  trimMemory(opts?: { aggressive?: boolean; targetRamMB?: number; dropColdExperts?: boolean }): { ok: true; freedBytes: number; expRamBytes: number; cachedExperts: number; kvSlots: number; maxCtx: number; vramBytes: number; liveBuffers: number };
+  setVramReserve(reserveMB: number): { ok: true; reserveMB: number; maxExpVramBytes: number; expVramBytes: number; freedBytes: number; vramBytes: number };
+  saveTurnCheckpoint(tag?: string): { ok: true; tag: string; pos: number; bytes: number; slots: number } | { ok: false; why: string };
+  restoreTurnCheckpoint(tag: string): { ok: true; tag: string; pos: number; reusedTokens: number; bytes: number } | { ok: false; why: string };
+  listCheckpoints(): Array<{ tag: string; pos: number; tokens: number; bytes: number }>;
+  clearCheckpoints(): { ok: true };
   reset(): void;
   unload(): void;
   abort(): void;
-  load(srcOrUrl: string | Uint8Array | ArrayBuffer | ParsedModel, opts?: Record<string, unknown>): Promise<{ ok: true; info: ModelInfo; backend: 'webgpu' | 'cpu'; cached: boolean } | ErrorResult>;
+  loadDraft(srcOrUrl: string | Blob | Uint8Array | ArrayBuffer | ParsedModel | { byteLength: number; readSlice(offset: number, length: number): Promise<Uint8Array> }, opts?: Record<string, unknown>): Promise<{ ok: true; draft: DFlashDraftInfo | null } | ErrorResult>;
+  unloadDraft(): { ok: true };
+  proposeDraft(targetHiddens: Array<ArrayLike<number> | Array<ArrayLike<number>>>, seedTok: number, startPos: number): { ok: true; tokens: number[]; blockSize: number; ctxTokens: number } | ErrorResult;
+  load(srcOrUrl: string | Blob | Uint8Array | ArrayBuffer | ParsedModel | { byteLength: number; readSlice(offset: number, length: number): Promise<Uint8Array> }, opts?: Record<string, unknown>): Promise<{ ok: true; info: ModelInfo; backend: 'webgpu' | 'cpu'; cached: boolean } | ErrorResult>;
   chat: {
     completions: {
       create(req: ChatCompletionRequest & { stream: true }): AsyncIterable<ChatCompletionChunk>;
@@ -176,10 +206,12 @@ export declare function probe(opt?: { force?: boolean }): Promise<{ hw: Hardware
 export declare function detectViewport(win?: unknown): { formFactor: 'phone' | 'tablet' | 'desktop' | 'unknown'; orientation: 'portrait' | 'landscape' | 'unknown'; width: number; height: number; dpr: number; touch: boolean };
 export declare function limits(): Limits;
 export declare function edgeProfile(hw?: HardwareInfo): EdgeProfile;
-export declare function sniff(u8: Uint8Array): 'gguf' | 'ppuf' | 'safepensor' | 'code' | 'unknown';
-export declare function parse(src: Uint8Array | ArrayBuffer | ArrayBufferView, opts?: { maxBytes?: number }): ParsedModel | ErrorResult;
-export declare function parseStream(src: Blob | Uint8Array | ArrayBuffer | { byteLength: number; readSlice(offset: number, length: number): Promise<Uint8Array> }, opts?: { maxBytes?: number; headerBytes?: number }): Promise<(ParsedModel & { streaming: true; readTensor(name: string): Promise<Uint8Array | null>; readTensorF32(name: string): Promise<Float32Array | null> }) | ErrorResult>;
+export declare function sniff(u8: Uint8Array): 'gguf' | 'ppuf' | 'photon' | 'safepensor' | 'code' | 'unknown';
+export declare function parse(src: Uint8Array | ArrayBuffer | ArrayBufferView, opts?: { maxBytes?: number }): (ParsedModel & { photonContainer?: boolean; photonManifest?: Record<string, unknown>; hierarchyU8?: Uint8Array | null }) | ErrorResult;
+export declare function parseStream(src: Blob | Uint8Array | ArrayBuffer | { byteLength: number; readSlice(offset: number, length: number): Promise<Uint8Array> }, opts?: { maxBytes?: number; headerBytes?: number }): Promise<(ParsedModel & { streaming: true; photonContainer?: boolean; photonManifest?: Record<string, unknown>; openHierarchyStream?: (() => Promise<unknown>) | null; readTensor(name: string): Promise<Uint8Array | null>; readTensorF32(name: string): Promise<Float32Array | null> }) | ErrorResult>;
 export declare function parseSharded(shards: Array<Uint8Array | ArrayBuffer | ParsedModel>, opts?: { maxBytes?: number }): (ParsedModel & { sharded: true; shards: number }) | ErrorResult;
+export declare function resolveShardOrder<T>(shards: T[]): { ok: true; ordered: T[]; total: number; numbered: boolean } | ErrorResult;
+export declare function parseShardedStream(shards: Array<Blob | Uint8Array | ArrayBuffer | { name?: string; byteLength: number; readSlice(offset: number, length: number): Promise<Uint8Array> }>, opts?: { maxBytes?: number; headerBytes?: number }): Promise<(ParsedModel & { streaming: true; sharded: true; shards: number; shardGuardGap: number; readTensor(name: string): Promise<Uint8Array | null>; readTensorF32(name: string): Promise<Float32Array | null> }) | ErrorResult>;
 export declare function parseLlama2CTokenizer(src: Uint8Array | ArrayBuffer | ArrayBufferView, vocabSize?: number): { ok: true; maxTokenLength: number; vocabSize: number; tokens: string[]; scores: Float32Array } | ErrorResult;
 export declare function parseLlama2C(src: Uint8Array | ArrayBuffer | ArrayBufferView, tokSrc?: Uint8Array | ArrayBuffer | ArrayBufferView | { ok: true; tokens: string[]; scores: Float32Array }, opt?: { name?: string }): ParsedModel | ErrorResult;
 export type TapeScalarInput = Value | number;
@@ -195,8 +227,12 @@ export type Value = {
   backward(): void;
 } & Record<TapeBinaryOp, (other: TapeScalarInput) => Value> & Record<TapeUnaryOp, () => Value>;
 export declare const Value: {
-  new (initialValue: number): Value;
+  new (initialValue: number, tape?: unknown): Value;
   readonly prototype: Value;
+  resetTape(shrink?: boolean): number;
+  tapeSize(): number;
+  createTape(initCap?: number): { reset(shrink?: boolean): number; size(): number };
+  withTape<T>(fn: (V: (v: number) => Value, tape: { reset(shrink?: boolean): number; size(): number }) => T, initCap?: number): T;
 };
 export declare function encodeWav(pcm: Float32Array, sampleRate?: number): Uint8Array;
 export declare function detectVoiceActivity(pcm: Float32Array, threshold?: number): { active: boolean; rms: number; peak: number };
@@ -233,40 +269,73 @@ export declare function pretok(text: string): string[];
 export declare function utf8Soft(u8: Uint8Array): string;
 export declare function mv(w: Float32Array, x: Float32Array, r: number, c: number): Float32Array;
 export declare function rng32(seed: number): () => number;
-export declare function pick(logits: Float32Array, temp?: number, topk?: number, rand?: () => number, ban?: Record<number, number> | null, opts?: { topP?: number; repPenalty?: number; recentIds?: number[]; repWindow?: number }): number;
+export declare function pick(logits: Float32Array, temp?: number, topk?: number, rand?: () => number, ban?: Record<number, number> | Uint8Array | null, opts?: { topP?: number; minP?: number; repPenalty?: number; recentIds?: number[]; repWindow?: number }): number;
+export declare function pickFromTopK(idxArr: Int32Array | Uint32Array, valArr: Float32Array, count: number, temp?: number, topk?: number, rand?: () => number, opts?: { topP?: number; minP?: number }): number;
+export declare function addRms(x: Float32Array | Float64Array, delta: Float32Array | Float64Array, nw: Float32Array | Float64Array, eps: number, out: Float32Array | Float64Array, resSc?: number, lsc?: number, bias?: Float32Array | Float64Array | null): void;
+export declare function specLookupDraft(histIds: number[] | Int32Array, histLen: number, prevTok: number, draftOut: Int32Array, minGram?: number): number;
+export declare function loadDFlash(srcOrParsed: Blob | Uint8Array | ArrayBuffer | ParsedModel | { byteLength: number; readSlice(offset: number, length: number): Promise<Uint8Array> }, opts?: { maxBytes?: number; headerBytes?: number; ctx?: number }): Promise<(Record<string, unknown> & { ok: true; kind: 'dflash'; arch: 'dflash'; name: string; L: number; D: number; FF: number; H: number; H_kv: number; hd: number; blockSize: number; targetLayers: number[]; maskTok: number; params: number }) | ErrorResult>;
+export declare function dflashPropose(draft: Record<string, unknown>, targetM: Record<string, unknown>, targetHiddens: Array<ArrayLike<number> | Array<ArrayLike<number>>>, seedTok: number, startPos: number): { ok: true; tokens: number[]; blockSize: number; ctxTokens: number } | ErrorResult>;
 export declare function load(m: ParsedModel, opts?: { ctx?: number }): Record<string, unknown> & { ok: boolean; why?: string };
 export declare function loadStream(m: ParsedModel & { streaming?: boolean }, opts?: { ctx?: number; onProgress?: (p: { layer: number; totalLayers: number; pct: number }) => void }): Promise<Record<string, unknown> & { ok: boolean; why?: string }>;
 export declare function loadVision(src: Uint8Array | ArrayBuffer | ParsedModel): { ok: true; D: number; outDim: number; L: number; H: number; patchSize: number; imageSize: number; projectorType: string } | ErrorResult;
 export declare function encodeImage(V: unknown, img: { width: number; height: number; data: Uint8Array | Uint8ClampedArray | Float32Array; channels?: 3 | 4 } | unknown): { ok: true; embeddings: Float32Array[]; count: number; dim: number } | ErrorResult;
+export declare function encodeImageAsync(V: unknown, img: { width: number; height: number; data: Uint8Array | Uint8ClampedArray | Float32Array; channels?: 3 | 4 } | unknown, gpu?: unknown, isAborted?: () => boolean, onProg?: (p: Record<string, unknown>) => void): Promise<{ ok: true; embeddings: Float32Array[]; count: number; dim: number } | ErrorResult>;
 export declare function encodeBert(M: unknown, ids: number[]): { ok: true; embedding: Float32Array; tokens: number } | ErrorResult;
 export declare function parseWav(src: Uint8Array | ArrayBuffer): { ok: true; sampleRate: number; channels: number; bitsPerSample: number; durationSec: number; pcm: Float32Array } | ErrorResult;
 export declare function computeMelSpectrogram(pcm: Float32Array, sampleRate?: number, opts?: { nFft?: number; hopLength?: number; nMels?: number; maxFrames?: number }): { ok: true; frames: number; nMels: number; sampleRate: number; durationSec: number; data: Float32Array } | ErrorResult;
 export declare function prepareAttachment(input: { name?: string; type?: string; text?: string; data?: Uint8Array; buffer?: ArrayBuffer; image?: unknown; pcm?: Float32Array; sampleRate?: number }): { ok: true; kind: 'image' | 'audio' | 'document'; name: string; [key: string]: unknown } | ErrorResult;
 export declare function stepEmbed(S: unknown, vec: Float32Array | Float64Array | number[], want?: boolean): boolean;
 export declare function info(M: unknown): ModelInfo;
-export declare function session(M: unknown, opts?: { kvQuant?: 'f32' | 'f16' | 'q8'; attentionSink?: number; steering?: { layer: number; vector: Float32Array | number[]; strength?: number } | null }): Record<string, unknown>;
+export declare function session(M: unknown, opts?: { kvQuant?: 'f32' | 'f16' | 'q8' | 'k8v4'; attentionSink?: number; photonKv?: boolean | Record<string, unknown>; steering?: { layer: number; vector: Float32Array | number[]; strength?: number } | null }): Record<string, unknown>;
 export declare function zeroizeSession(S: unknown): void;
 export declare function isJsonPrefix(str: string, opts?: { maxDepth?: number }): { valid: boolean; complete: boolean; inStr?: boolean };
 export declare function validateJsonSchema(val: unknown, schema: Record<string, unknown>, path?: string): { ok: true } | { ok: false; error: string };
 export declare function parseToolCalls(text: string, tools?: Array<{ type?: string; name?: string; function?: { name: string; description?: string; parameters?: Record<string, unknown> } }>): Array<{ id: string; type: 'function'; function: { name: string; arguments: string } }>;
-export declare function logitLens(M: unknown, ids: number[], opts?: { topK?: number; kvQuant?: 'f32' | 'f16' | 'q8' }): { ok: true; promptLen: number; layers: Array<{ layer: number; top: Array<{ id: number; token: string; prob: number; logit: number }> }> } | ErrorResult;
+export declare function logitLens(M: unknown, ids: number[], opts?: { topK?: number; kvQuant?: 'f32' | 'f16' | 'q8' | 'k8v4' }): { ok: true; promptLen: number; layers: Array<{ layer: number; top: Array<{ id: number; token: string; prob: number; logit: number }> }> } | ErrorResult;
 export declare function extractSteeringVector(M: unknown, posInput: string | number[], negInput: string | number[], layer?: number): { ok: true; layer: number; vector: Float32Array; norm: number } | ErrorResult;
 export declare function encryptModel(src: Uint8Array | ArrayBuffer, passphrase: string, opts?: { iterations?: number }): Promise<{ ok: true; u8: Uint8Array; bytes: number; iterations: number } | ErrorResult>;
 export declare function decryptModel(src: Uint8Array | ArrayBuffer, passphrase: string): Promise<{ ok: true; u8: Uint8Array; bytes: number } | ErrorResult>;
 export declare function step(S: unknown, id: number, want?: boolean): boolean;
 export type GenNumericOpts = Partial<Record<'max' | 'temp' | 'topk' | 'top_p' | 'repetition_penalty' | 'repeat_last_n' | 'seed', number>>;
 export declare function gen(M: unknown, ids: number[], opts?: GenNumericOpts & { stop?: number[] }): { run(budgetMs?: number): unknown; stop(): void; out: number[]; done: boolean; why: string; ms: number; n: number };
+export declare function createEtaTracker(opts?: { downAlpha?: number; upAlpha?: number; paceAlpha?: number }): {
+  start(initDone: number, total: number, nowMs?: number): { done: number; total: number; pct: number; rate: number; etaSec: number };
+  step(addedUnits: number, nowMs?: number): { done: number; total: number; pct: number; rate: number; etaSec: number };
+  state(): { done: number; total: number; pct: number; rate: number; etaSec: number };
+};
+export declare function estimateResponseTokens(M: unknown, messages: ChatMessage[] | string, maxTok: number, opts?: { ctxRemaining?: number; thinkingBudget?: number; hasThinking?: boolean }): { estTokens: number; hardMaxTokens: number; explicitConstraint: boolean };
+export declare function createDecodeEtaEstimator(opts?: { hardMaxTokens?: number; estTokens?: number; initMsPerTok?: number; thinkingBudget?: number; startMs?: number }): {
+  step(tokCount: number, nowMs?: number, inThink?: boolean, inCodeBlock?: boolean, thinkToks?: number): { phase: 'decode'; tokens: number; maxTokens: number; estTotalTokens: number; estRemainingTokens: number; pct: number; tps: number; etaSec: number; etaMaxSec: number; ttftMs: number; decodeMs: number; elapsedMs: number; inThink: boolean; inCodeBlock: boolean };
+  finish(tokCount: number, nowMs?: number): { phase: 'decode'; tokens: number; maxTokens: number; estTotalTokens: number; estRemainingTokens: number; pct: number; tps: number; etaSec: number; etaMaxSec: number; ttftMs: number; decodeMs: number; elapsedMs: number; inThink: boolean; inCodeBlock: boolean };
+  paceMs(): number;
+  state(): Record<string, unknown>;
+};
 export declare function formatChat(M: unknown, messages: ChatMessage[], customFmt?: (messages: ChatMessage[], tok: unknown) => number[]): number[];
-export declare function fetchModel(url: string, opts?: { cache?: boolean; cacheName?: string; maxBytes?: number; maxRedirects?: number; allowLocal?: boolean; signal?: AbortSignal; onProgress?: (p: { loaded: number; total: number; pct: number | null; cached: boolean }) => void }): Promise<{ ok: true; buffer: ArrayBuffer; cached: boolean } | ErrorResult>;
+export declare function fetchModel(url: string, opts?: { cache?: boolean; cacheName?: string; maxBytes?: number; maxRedirects?: number; retries?: number; allowLocal?: boolean; signal?: AbortSignal; onProgress?: (p: { loaded: number; total: number; pct: number | null; resumed?: boolean; retries?: number; cached: boolean }) => void }): Promise<{ ok: true; buffer: ArrayBuffer; cached: boolean; resumed?: boolean; retries?: number } | ErrorResult>;
+export declare function estimateFootprint(parsed: ParsedModel, hw?: { vramMB?: number; ramMB?: number; maxStorageBufferBindingSize?: number; maxBufferSize?: number; kvQuant?: 'f32' | 'f16' | 'q8' | 'k8v4'; ctx?: number; webgpu?: boolean }): {
+  ok: true;
+  arch: string;
+  D: number;
+  L: number;
+  V: number;
+  ctx: number;
+  attnLayers: number;
+  ssmLayers: number;
+  weights: { denseBytes: number; expertBytes: number; embeddingBytes: number; headBytes: number; pleTableBytes: number; totalBytes: number; shardedTensors: number };
+  kvCache: { f32Bytes: number; f16Bytes: number; q8Bytes: number; k8v4Bytes: number; selectedQuant: string; selectedBytes: number };
+  recommendation: { mode: 'webgpu-resident' | 'webgpu-hybrid' | 'cpu-worker-simd'; residentLayers: number; totalLayers: number; kvQuant: string; workerExpertOffload: boolean; pleOnDemandCache: boolean; oomRisk: 'low' | 'medium' | 'high'; reasons: string[] };
+} | ErrorResult;
+export declare function simdInfo(): { supported: boolean; int8DotProduct?: boolean; kernels: string[]; moduleBytes: number; arenaUsed: number; arenaMax: number };
+export declare function runJsSandboxAsync(code: string, wsFiles?: Record<string, string>, opt?: { timeoutMs?: number }): Promise<{ ok: boolean; isolated?: boolean; blocked?: boolean; timedOut?: boolean; logs: string[]; result?: string; error?: string }>;
 export declare function createGpuBackend(): Promise<{ kind: 'webgpu'; mvMatAsync(W: Record<string, unknown>, x: Float32Array | Float64Array): Promise<Float32Array | null>; mvAsync(w: Float32Array, x: Float32Array, r: number, c: number): Promise<Float32Array>; clearCache(): void; destroy(): void } | null>;
-export declare function createEngine(opts?: { gpu?: boolean; kvQuant?: 'f32' | 'f16' | 'q8'; attentionSink?: number; steering?: { layer: number; vector: Float32Array | number[]; strength?: number } | null; formatPrompt?: (messages: ChatMessage[], tok: unknown) => number[] }): NanoEngine & { loadEncrypted(srcOrUrl: Uint8Array | ArrayBuffer | string, passphrase: string, opts?: Record<string, unknown>): Promise<unknown>; embeddings: { create(req: { input: string | string[] }): Promise<{ object: 'list'; data: Array<{ object: 'embedding'; index: number; embedding: number[] }>; model: string; usage: { prompt_tokens: number; total_tokens: number } }> } };
+export declare function createEngine(opts?: { gpu?: boolean; kvQuant?: 'f32' | 'f16' | 'q8' | 'k8v4'; attentionSink?: number; vramReserveMB?: number; minP?: number; thinkingBudget?: number; speculative?: boolean; moeTailSkip?: boolean | { cumProb?: number; minWeight?: number; minKeep?: number }; fastPrefix?: boolean | { splitRatio?: number; exactSuffix?: number }; checkpointSlots?: number; photonKv?: boolean | { c1?: number; c2?: number; sink?: number; localWindow?: number; dualSlot?: boolean; bgBias?: number }; steering?: { layer: number; vector: Float32Array | number[]; strength?: number } | null; formatPrompt?: (messages: ChatMessage[], tok: unknown) => number[] }): NanoEngine & { loadEncrypted(srcOrUrl: Uint8Array | ArrayBuffer | string, passphrase: string, opts?: Record<string, unknown>): Promise<unknown>; embeddings: { create(req: { input: string | string[] }): Promise<{ object: 'list'; data: Array<{ object: 'embedding'; index: number; embedding: number[] }>; model: string; usage: { prompt_tokens: number; total_tokens: number } }> } };
 export declare function openEditor(src: Uint8Array | ArrayBuffer | ParsedModel): ModelEditor & { appendLayersFrom(other: Uint8Array | ArrayBuffer | ParsedModel, layerIndices: number[]): { ok: true; addedLayers: number; totalLayers: number } | ErrorResult; finetuneLoRA(pairs: Array<{ user?: string; assistant?: string; q?: string; a?: string }>, opts?: { name?: string; merge?: boolean; rank?: number; alpha?: number; lr?: number; weightDecay?: number; epochs?: number; seed?: number; replayPairs?: Array<{ user?: string; assistant?: string; q?: string; a?: string }>; onStep?: (st: { epoch: number; epochs: number; loss: number; ms: number }) => void }): Promise<{ ok: true; initialLoss: number; finalLoss: number; epochs: number; rank: number; tokens: number; ms: number; adapter: Record<string, unknown>; adapterBytes: number } | ErrorResult>; exportLoRA(adapter?: Record<string, unknown>): { ok: true; u8: Uint8Array; json: string; bytes: number; name: string; rank: number } | ErrorResult; applyLoRA(adapter: Record<string, unknown> | Uint8Array | ArrayBuffer | string, opts?: { strength?: number }): { ok: true; name: string; rank: number; strength: number } | ErrorResult } | ErrorResult;
 export declare function createMultiLoader(opts?: { budgetBytes?: number; maxModels?: number; autoEvict?: boolean; gpu?: boolean }): Record<string, unknown>;
 export declare function createVirtualRuntime(opts?: { budgetBytes?: number; maxModels?: number; autoEvict?: boolean; gpu?: boolean }): Record<string, unknown>;
 export declare function createExternalProvider(cfg: { kind?: 'openai' | 'ollama' | 'gemini' | 'anthropic' | 'custom'; endpoint?: string; model?: string; apiKey?: string; headers?: Record<string, string>; timeoutMs?: number; allowLocal?: boolean; cbThreshold?: number; cbCooldownMs?: number; call?: (req: ChatCompletionRequest) => Promise<string> | string }): Record<string, unknown>;
 export declare function createMesh(): Record<string, unknown>;
 export declare function createPrivacyFirewall(opts?: { customTerms?: string[]; customRules?: Array<{ label: string; pattern: RegExp }> }): { makeCtx(): unknown; redact(text: string, ctx?: unknown): { text: string; count: number; ctx: unknown }; restore(text: string, ctx: unknown): string; wrapProvider(provider: Record<string, unknown>): Record<string, unknown> };
-export declare function createSpeculativeEngine(draftM: unknown, targetM: unknown, opts?: { gamma?: number; kvQuant?: 'f32' | 'f16' | 'q8' }): { generate(input: string | number[] | ChatMessage[], opts?: { max_tokens?: number; gamma?: number; stop_token_ids?: number[] }): { ok: true; text: string; out: number[]; drafted: number; accepted: number; rounds: number; acceptanceRate: number; ms: number; paramRatio: number; speedupRecommended: boolean }; draft(): unknown; target(): unknown };
+export declare function createSpeculativeEngine(draftM: unknown, targetM: unknown, opts?: { gamma?: number; kvQuant?: 'f32' | 'f16' | 'q8' | 'k8v4' }): { generate(input: string | number[] | ChatMessage[], opts?: { max_tokens?: number; gamma?: number; stop_token_ids?: number[] }): { ok: true; text: string; out: number[]; drafted: number; accepted: number; rounds: number; acceptanceRate: number; ms: number; paramRatio: number; speedupRecommended: boolean }; draft(): unknown; target(): unknown };
 export declare function createOfflineRAG(opts?: { chunkSize?: number; chunkOverlap?: number; embedFn?: (text: string) => Promise<number[] | Float32Array> | number[] | Float32Array; k1?: number; b?: number; rrfK?: number }): { addDocument(doc: string | { id?: string; title?: string; text: string; meta?: Record<string, unknown> }): Promise<{ ok: true; docId: string; chunksAdded: number; totalChunks: number }>; removeDocument(docId: string): { ok: true; removed: number; totalChunks: number }; query(q: string, opts?: { topK?: number }): Promise<Array<{ id: string; docId: string; text: string; score: number; bm25: number; cosine: number | null; meta: Record<string, unknown> }>>; ask(engine: NanoEngine, question: string, opts?: { topK?: number; max_tokens?: number; temperature?: number; system?: string }): Promise<{ answer: string; sources: unknown[]; response: unknown }>; clear(): void; stats(): { chunks: number; vocab: number; hasEmbeddings: boolean } };
 export declare function createInjectionBarrier(opts?: { maxInputChars?: number; blockOnHighRisk?: boolean; riskThreshold?: number }): {
   inspect(text: string): { safe: boolean; riskScore: number; findings: string[]; sanitized: string };
@@ -306,7 +375,7 @@ export interface PretrainedOptions {
   device?: 'webgpu' | 'cpu';
   gpu?: boolean;
   dtype?: 'fp32' | 'fp16' | 'q8';
-  kvQuant?: 'f32' | 'f16' | 'q8';
+  kvQuant?: 'f32' | 'f16' | 'q8' | 'k8v4';
   attentionSink?: number;
   ctx?: number;
   revision?: string;
@@ -344,4 +413,4 @@ export declare function f2bf(v: number): number;
 declare const NanoJSLLM: Record<string, unknown>;
 export default NanoJSLLM;
 
-/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiI4OWE2ZDc5YTI0Y2FhNjQ5OGI3NmU3MDMzMjExMmIzYyIsImNvbnRlbnRfc2hhMjU2IjoiOGMzOGJkOGQyNDJkOWE4YWU2Y2Y5YTcxMDJjMTIxZDQ2NGQ4OTRjM2U0YmRjNzIxNmZkNDM5NWJlMzAzN2RiMCIsImZpbGUiOiJpbmRleC5kLnRzIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiYTIwNmU2Y2YwMTkyMzg1YzcxYjIyMTc5MzZiN2E0NTE4ZTdmOTYxZTI0YTJjMzg3YzViZTMzODM5YjQ5NTk5YSIsInNpZ25hdHVyZSI6ImNjMTBlNDU3Y2ZiYWVlOTgyODc5NTRlMWZmYWM2ZmJiMjdjNzI5ZDUxZGZmYTIwMjY2ZmVjZjIwNGE5OGI4YmNkNTVlODMzOTdlOGU1OWVkOWU2MTZhODU0NjJjNTlkNmI0YmY4NWU3ODc1YWVhYjRhYjJjYjU5Y2EwYmJiNjBmIn0 */
+/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJiMGVmNWVlMWVmMWE1ZDEyOGRlYmRjZmJlOTlhOWNkMiIsImNvbnRlbnRfc2hhMjU2IjoiOTkwYjM5NzZiMDAyYjU5NDk1ZWE3N2MyOGE1M2IzZWZkOWU1ZjQyNjVjMGIzZDg5MWRmN2NmYzMyYWZkZjUyNiIsImZpbGUiOiJpbmRleC5kLnRzIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiZTIxZmM1ODI3ZjA5NDRjMjQzYzk4YzgwNzUzNmI5YTgzMzlkMjdkZWY1MjA0MTljZjkyZGRkZGU1OWMzNTdiYyIsInNpZ25hdHVyZSI6ImE1YjU4NDVmOGY4ZWE4NTljYWUwZTdjNTU2M2NlMDliNDI0ZjFmYjFlMTIwMDI2MTZkNjVhOWZhYTc5M2RmNzRiZjkxMmFjNTE4YmYwZTIyNThjZmNkOTdkODYzNTE1ZjFmYzZjODM3YzhjNjZlMDEzNTE1MDEwMzhkYTJiOTAxIn0 */

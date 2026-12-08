@@ -27,10 +27,10 @@
 <!-- NANOJSLLM_LATEST_START -->
 ## أحدث الميزات (بنى GGUF، توافق Transformers.js/MicroGPT، محولات LoRA، الحماية من الاختطاف، والهاتف المحمول)
 
-- البنى والوسائط المتعددة: Llama 2/3/4 وMistral/Mixtral (MoE) وPhi-3 وQwen 2/2.5/3/3.5 وGemma 2/3/4 وLFM2/3 وGranite 3/4/5 (Mamba-2) وBitNet b1.58 وGPT-2 وBERT وRWKV ورؤية `mmproj` وWAV/Mel و18 صيغة تكميم و`llama2.c` (`parseLlama2C`).
+- البنى والوسائط المتعددة: NVIDIA Nemotron-3.5 (nemotron_h_moe)، DFlash، Qwen4، LLM-jp 4.1، PLaMo-3، Inkling-2، Llama 2/3/4 وMistral/Mixtral (MoE) وPhi-3 وQwen 2/2.5/3/3.5 وGemma 2/3/4 وLFM2/3 وGranite 3/4/5 (Mamba-2) وBitNet b1.58 وGPT-2 وBERT وRWKV ورؤية `mmproj` وWAV/Mel و28 صيغة تكميم و`llama2.c` (`parseLlama2C`).
 - واجهات عالية المستوى: `pipeline()` متوافق مع Transformers.js و`AutoTokenizer` و`AutoModelForCausalLM` و`TextStreamer` و`Value` / `createMicroGPT()` وحفظ/تبديل محولات LoRA (`exportLoRA` / `applyLoRA`).
 - الأداء والأمان: `pick()` بدون تخصيص وBPE بزمن O(N log N) وRAG بفهرس معكوس وذاكرة تخزين دلالية O(1) (`createSemanticCache`) وحاجز ضد الحقن (`createInjectionBarrier`) وخادم `nanojsllm serve` محصّن و`nanojsllm pack`.
-- الهاتف وحفظ الجلسة (30 لغة): كشف تلقائي للهاتف/الجهاز اللوحي/الحاسوب مع تبديل الاتجاه تلقائي/تشغيل/إيقاف (`NanoLayout`) وحفظ الجلسة القابل للاختيار (`NanoSession`) و84 مجموعة اختبارات.
+- الهاتف وحفظ الجلسة (30 لغة): كشف تلقائي للهاتف/الجهاز اللوحي/الحاسوب مع تبديل الاتجاه تلقائي/تشغيل/إيقاف (`NanoLayout`) وحفظ الجلسة القابل للاختيار (`NanoSession`) و116 مجموعة اختبارات.
 <!-- NANOJSLLM_LATEST_END -->
 ## البداية السريعة
 
@@ -126,9 +126,8 @@ npm run verify:watermark
 
 تحمل جميع الملفات المصدرية/HTML الـ 27 (47 طبقة) والنماذج المرفقة الـ 3 (9 طبقات) علامات مائية سلبية متعددة الطبقات بصيغة ASCII وموقّعة بـ Ed25519 (`PROVENANCE.json`).
 
-- المؤلفون: `kk9287lo` (a.k.a. `Phoenix_APT`)
-- Build ID: `4a2c350a3fb19f0fa6a7e2fd3a900049`
-- Ed25519 Public Key: `d4f8e4b962889d22dcdbb6db6f6f64f0ce6917a516af482880a22356a97b68a8`
+- المؤلفون: `kk9287lo` (a.k.a. `Phoenix_APT`)- Version: 1.2.0 (2026-12-09)\`b0ef5ee1ef1a5d128debdcfbe99a9cd2`
+- Ed25519 Public Key: `e21fc5827f0944c243c98c807536b9a8339d27def520419cf92dddde59c357bc`
 
 ## المؤلفون
 

@@ -27,10 +27,10 @@ Toimii kaikkialla (Selain, WebWorker, Node.js (CJS / ESM), Bun, Deno ja Cloudfla
 <!-- NANOJSLLM_LATEST_START -->
 ## Uusimmat ominaisuudet (GGUF-arkkitehtuurit, Transformers.js/MicroGPT-API, Siirrettävä LoRA, Tietoturva & Mobiili)
 
-- Arkkitehtuurit & Multimodaalisuus: Llama 2/3/4, Mistral/Mixtral (MoE), Phi-3, Qwen 2/2.5/3/3.5, Gemma 2/3/4, LFM2/3, Granite 3/4/5 (Mamba-2), BitNet b1.58, GPT-2, BERT, RWKV, `mmproj`-näkö, WAV/Mel, 18 kvantisointia ja `llama2.c` (`parseLlama2C`).
+- Arkkitehtuurit & Multimodaalisuus: NVIDIA Nemotron-3.5 (nemotron_h_moe), DFlash, Qwen4, LLM-jp 4.1, PLaMo-3, Inkling-2, Llama 2/3/4, Mistral/Mixtral (MoE), Phi-3, Qwen 2/2.5/3/3.5, Gemma 2/3/4, LFM2/3, Granite 3/4/5 (Mamba-2), BitNet b1.58, GPT-2, BERT, RWKV, `mmproj`-näkö, WAV/Mel, 28 kvantisointia ja `llama2.c` (`parseLlama2C`).
 - Korkean tason API: Transformers.js-yhteensopiva `pipeline()`, `AutoTokenizer`, `AutoModelForCausalLM`, `TextStreamer`, `Value` autograd / `createMicroGPT()` ja siirrettävät LoRA-sovittimet (`exportLoRA` / `applyLoRA`).
 - Suorituskyky & Tietoturva: zero-alloc `pick()`, O(N log N) BPE, käänteisindeksi-RAG, O(1) semanttinen välimuisti (`createSemanticCache`), injektiosuoja (`createInjectionBarrier`), kovennettu `nanojsllm serve` ja `nanojsllm pack`.
-- Mobiili & Istunnon säilytys (30 kieltä): automaattinen Puhelin/Tabletti/PC-tunnistus, suunta Auto/PÄÄLLÄ/POIS (`NanoLayout`), valittava istunnon säilytys (`NanoSession`) ja 84 testisarjaa.
+- Mobiili & Istunnon säilytys (30 kieltä): automaattinen Puhelin/Tabletti/PC-tunnistus, suunta Auto/PÄÄLLÄ/POIS (`NanoLayout`), valittava istunnon säilytys (`NanoSession`) ja 116 testisarjaa.
 <!-- NANOJSLLM_LATEST_END -->
 ## Pika-aloitus
 
@@ -126,9 +126,8 @@ npm run verify:watermark
 
 Kaikki 27 lähde-/HTML-tiedostoa (47 kerrosta) ja 3 mukana tulevaa mallia (9 kerrosta) sisältävät passiiviset, ASCII-turvalliset, Ed25519-allekirjoitetut monikerrosvesileimat (`PROVENANCE.json`).
 
-- Tekijät: `kk9287lo` (a.k.a. `Phoenix_APT`)
-- Build ID: `4a2c350a3fb19f0fa6a7e2fd3a900049`
-- Ed25519 Public Key: `d4f8e4b962889d22dcdbb6db6f6f64f0ce6917a516af482880a22356a97b68a8`
+- Tekijät: `kk9287lo` (a.k.a. `Phoenix_APT`)- Version: 1.2.0 (2026-12-09)\`b0ef5ee1ef1a5d128debdcfbe99a9cd2`
+- Ed25519 Public Key: `e21fc5827f0944c243c98c807536b9a8339d27def520419cf92dddde59c357bc`
 
 ## Tekijät
 

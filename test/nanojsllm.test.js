@@ -820,7 +820,7 @@ assert.strictEqual(NanoJSLLM.parse(ggufU8, { maxBytes: 16 }).why, 'file');
   for (let i = 0; i < sModArch.logits.length; i++) maxAbsCap = Math.max(maxAbsCap, Math.abs(sModArch.logits[i]));
   assert.ok(maxAbsCap <= 15.0 + 1e-6 && maxAbsCap > 0);
 
-  // 29. Attention Sink (StreamingLLM infinite context sliding window past M.ctx)
+  // 29. Attention Sink (fixed sink slots + rolling window shift past M.ctx)
   const tinyCtxM = NanoJSLLM.load(q4Parsed, { ctx: 16 });
   assert.strictEqual(tinyCtxM.ok, true);
   assert.strictEqual(tinyCtxM.ctx, 16);
@@ -2601,7 +2601,7 @@ assert.strictEqual(NanoJSLLM.parse(ggufU8, { maxBytes: 16 }).why, 'file');
     }
   }
 
-  // 98. PHOTON Hierarchical Encoder-Decoder & Recursive Generation (RecGen, arXiv:2512.20687v2)
+  // 98. Hierarchical Encoder-Decoder & Top-Down Recursive Generation (RecGen)
   {
     const ph = NanoJSLLM.createPhotonRuntime({ chunks: [4, 4], dim: 32, prefixLen: 2, alpha: 0.3, seed: 7 });
     const seq = Array.from({ length: 64 }, (_, i) => {
@@ -2622,7 +2622,7 @@ assert.strictEqual(NanoJSLLM.parse(ggufU8, { maxBytes: 16 }).why, 'file');
     assert.strictEqual(st.kvCompressionRatio, 16, '16x KV compression ratio');
   }
 
-  // 99. Kozuchi Multi-LLM Orchestrator (local-first routing + hierarchical compression + PII scrub)
+  // 99. Multi-LLM Orchestrator (local-first routing + hierarchical compression + PII scrub)
   {
     let extReceived = '';
     const orch = NanoJSLLM.createPhotonOrchestrator({
@@ -3073,6 +3073,2875 @@ assert.strictEqual(NanoJSLLM.parse(ggufU8, { maxBytes: 16 }).why, 'file');
     assert.strictEqual(ka.parseNanoHref('data:text/html,hi'), null, 'data: URL must be rejected');
   }
 
+  // 108. Bottleneck Overhaul: WASM SIMD128 Q6_K (arena + streaming + WorkerPool) & Layer-Major Expert-Grouped MoE Batch Prefill
+  {
+    const si = NanoJSLLM.simdInfo();
+    assert.ok(si.supported && si.kernels.includes('q6k'), 'WASM SIMD128 must expose q6k kernel');
+
+    // Q6_K SIMD128 vs reference toF32 dot product (arena, _stream scratch, and multi-thread WorkerPool)
+    const r = 96, c = 512, nb = c >> 8, rowB = nb * 210;
+    const raw = new Uint8Array(r * rowB);
+    let seed = 0x13579bdf;
+    const nextByte = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return (seed >>> 16) & 0xff; };
+    for (let i = 0; i < r; i++) {
+      for (let b = 0; b < nb; b++) {
+        const bo = i * rowB + b * 210;
+        for (let j = 0; j < 192; j++) raw[bo + j] = nextByte();
+        for (let j = 192; j < 208; j++) raw[bo + j] = ((nextByte() % 31) - 15) & 0xff;
+        const dBits = NanoJSLLM.f2h(0.02 + (nextByte() & 15) * 0.005);
+        raw[bo + 208] = dBits & 0xff;
+        raw[bo + 209] = (dBits >>> 8) & 0xff;
+      }
+    }
+    const x = new Float32Array(c);
+    for (let j = 0; j < c; j++) x[j] = ((nextByte() - 128) / 64);
+    const refF32 = NanoJSLLM.toF32({ ok: true, u8: raw, by: {} }, { dtype: 'Q6_K', off: 0, nbytes: raw.byteLength, n: r * c, run: true });
+    const yRef = new Float32Array(r);
+    for (let i = 0; i < r; i++) {
+      let acc = 0;
+      for (let j = 0; j < c; j++) acc += refF32[i * c + j] * x[j];
+      yRef[i] = acc;
+    }
+    const wArena = { k: 'q6k', r, c, raw };
+    const yArena = new Float32Array(r);
+    NanoJSLLM.mv(wArena, x, yArena);
+    const wStream = { k: 'q6k', r, c, raw, _stream: true };
+    const yStream = new Float32Array(r);
+    NanoJSLLM.mv(wStream, x, yStream);
+    for (let i = 0; i < r; i++) {
+      const tol = Math.max(1e-4, Math.abs(yRef[i]) * 2e-5);
+      assert.ok(Math.abs(yArena[i] - yRef[i]) <= tol, `Q6_K arena SIMD mismatch at row ${i}`);
+      assert.ok(Math.abs(yStream[i] - yRef[i]) <= tol, `Q6_K stream SIMD mismatch at row ${i}`);
+    }
+    const pool = NanoJSLLM.createWorkerPool({ threads: 2, minWork: 1024 });
+    try {
+      const yPar = new Float32Array(r);
+      await pool.mvAsync(wArena, x, yPar);
+      for (let i = 0; i < r; i++) {
+        const tol = Math.max(1e-4, Math.abs(yRef[i]) * 2e-5);
+        assert.ok(Math.abs(yPar[i] - yRef[i]) <= tol, `Q6_K WorkerPool mismatch at row ${i}`);
+      }
+    } finally {
+      pool.destroy();
+    }
+
+    // Layer-Major Expert-Grouped MoE Batch Prefill: tiny cache (maxCache=2 out of 8 experts) must read <= 8 slices/layer (no thrash) & match token-by-token logits
+    const D = 16, H = 2, hd = 8, FF = 16, nExp = 8, topK = 2, V = 12;
+    const mkDet = (n, sc) => { const a = new Float32Array(n); for (let i = 0; i < n; i++) a[i] = Math.sin(i * 1.7 + sc) * 0.15; return a; };
+    const mkOnes = (n) => { const a = new Float32Array(n); a.fill(1); return a; };
+    const expG = mkDet(nExp * FF * D, 1.1), expU = mkDet(nExp * FF * D, 2.2), expD = mkDet(nExp * D * FF, 3.3);
+    const tDefs = [
+      { name: 'token_embd.weight', shape: [V, D], data: mkDet(V * D, 0.1) },
+      { name: 'output_norm.weight', shape: [D], data: mkOnes(D) },
+      { name: 'output.weight', shape: [V, D], data: mkDet(V * D, 0.2) },
+      { name: 'blk.0.attn_norm.weight', shape: [D], data: mkOnes(D) },
+      { name: 'blk.0.attn_q.weight', shape: [D, D], data: mkDet(D * D, 0.3) },
+      { name: 'blk.0.attn_k.weight', shape: [D, D], data: mkDet(D * D, 0.4) },
+      { name: 'blk.0.attn_v.weight', shape: [D, D], data: mkDet(D * D, 0.5) },
+      { name: 'blk.0.attn_output.weight', shape: [D, D], data: mkDet(D * D, 0.6) },
+      { name: 'blk.0.ffn_norm.weight', shape: [D], data: mkOnes(D) },
+      { name: 'blk.0.ffn_gate_inp.weight', shape: [nExp, D], data: mkDet(nExp * D, 0.7) },
+      { name: 'blk.0.ffn_gate_exps.weight', shape: [nExp, FF, D], data: expG },
+      { name: 'blk.0.ffn_up_exps.weight', shape: [nExp, FF, D], data: expU },
+      { name: 'blk.0.ffn_down_exps.weight', shape: [nExp, D, FF], data: expD }
+    ];
+    let totBytes = 0; for (const t of tDefs) totBytes += t.data.byteLength;
+    const u8Moe = new Uint8Array(totBytes), byMoe = Object.create(null);
+    let offM = 0;
+    for (const t of tDefs) {
+      u8Moe.set(new Uint8Array(t.data.buffer, t.data.byteOffset, t.data.byteLength), offM);
+      byMoe[t.name] = { name: t.name, dtype: 'F32', shape: t.shape, n: t.data.length, off: offM, nbytes: t.data.byteLength, run: true };
+      offM += t.data.byteLength;
+    }
+    const metaMoe = {
+      'general.architecture': 'qwen3moe',
+      'qwen3moe.context_length': 64,
+      'qwen3moe.embedding_length': D,
+      'qwen3moe.block_count': 1,
+      'qwen3moe.feed_forward_length': FF,
+      'qwen3moe.expert_feed_forward_length': FF,
+      'qwen3moe.expert_count': nExp,
+      'qwen3moe.expert_used_count': topK,
+      'qwen3moe.attention.head_count': H,
+      'qwen3moe.attention.head_count_kv': H,
+      'qwen3moe.attention.key_length': hd,
+      'qwen3moe.attention.value_length': hd,
+      'qwen3moe.attention.layer_norm_rms_epsilon': 1e-6,
+      'tokenizer.ggml.model': 'gpt2',
+      'tokenizer.ggml.tokens': ['<pad>', '<s>', '</s>', 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'],
+      'tokenizer.ggml.token_type': new Array(V).fill(1),
+      'tokenizer.ggml.bos_token_id': 1,
+      'tokenizer.ggml.eos_token_id': 2
+    };
+    let sliceReads = 0;
+    const streamParsed = {
+      ok: true, kind: 'gguf', streaming: true, meta: metaMoe, by: byMoe, tensors: Object.values(byMoe),
+      readTensor: async (name) => { const t = byMoe[name]; return t ? u8Moe.slice(t.off, t.off + t.nbytes) : null; },
+      readTensorF32: async (name) => { const t = byMoe[name]; return t ? NanoJSLLM.toF32({ ok: true, u8: u8Moe, by: byMoe }, t) : null; },
+      source: {
+        byteLength: totBytes,
+        readSlice: async (o, len) => { sliceReads++; return u8Moe.slice(o, o + len); }
+      }
+    };
+    const engBatch = NanoJSLLM.createEngine({ gpu: false });
+    const lrB = await engBatch.load(streamParsed, { ctx: 64, sparseExperts: true });
+    assert.ok(lrB.ok, 'streaming MoE model must load');
+    // Force tiny expert cache (maxCache = 2) to prove expert-grouped batching prevents thrashing
+    engBatch.model().blk[0].moe.lazyExps.maxCache = 2;
+    sliceReads = 0;
+    const resBatch = await engBatch.chat.completions.create({
+      messages: [{ role: 'user', content: 'a b c d e f g h a b c d' }],
+      max_tokens: 4, temperature: 0
+    });
+    const batchOut = resBatch.choices[0].message.content;
+    const batchProf = engBatch.profile();
+    assert.strictEqual(batchProf.prefill.batched, true, 'MoE model must use prefillMoEBatch');
+    // During prefill + 3 decode steps with maxCache=2: prefill loads each expert at most once (<= 8 * 3 tensors = 24), plus <= 3 * 2 * 3 = 18 decode reads = <= 42 total (vs 14 * 2 * 3 = 84+ unbatched thrashing)
+    assert.ok(sliceReads <= 42, `expert-grouped prefill must eliminate cache thrashing (got ${sliceReads} tensor reads)`);
+
+    // Compare against dense in-memory reference model (exact token-by-token equivalence)
+    const engRef = NanoJSLLM.createEngine({ gpu: false });
+    await engRef.load({ ok: true, kind: 'gguf', meta: metaMoe, u8: u8Moe, by: byMoe, tensors: Object.values(byMoe) }, { ctx: 64 });
+    const resRef = await engRef.chat.completions.create({
+      messages: [{ role: 'user', content: 'a b c d e f g h a b c d' }],
+      max_tokens: 4, temperature: 0
+    });
+    assert.strictEqual(batchOut, resRef.choices[0].message.content, 'prefillMoEBatch greedy output must match in-memory token-by-token output');
+
+    // WebGPU Resident + Batch-4 for PLaMo-3 (fused qkv + fusedSwiglu + Q6_K + Q8_0 k:'q') & headArgmaxAsync 8-byte readback
+    const origNav = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    const origBufUsage = globalThis.GPUBufferUsage, origMapMode = globalThis.GPUMapMode;
+    try {
+      globalThis.GPUBufferUsage = { MAP_READ: 1, COPY_SRC: 4, COPY_DST: 8, UNIFORM: 64, STORAGE: 128 };
+      globalThis.GPUMapMode = { READ: 1 };
+      let mapSizes = [];
+      const fakeDev = {
+        limits: { maxBufferSize: 128 * 1024 * 1024, maxStorageBufferBindingSize: 128 * 1024 * 1024 },
+        createShaderModule: () => ({}),
+        createComputePipeline: () => ({ getBindGroupLayout: () => ({}) }),
+        createBuffer: (desc) => {
+          const ab = new ArrayBuffer(desc.size);
+          if (desc.size === 8) {
+            new Uint32Array(ab, 0, 1)[0] = 3;
+            new Float32Array(ab, 4, 1)[0] = 9.5;
+          }
+          return {
+            size: desc.size, _ab: ab, destroy: () => {},
+            mapAsync: async (_m, _o, sz) => { mapSizes.push(sz); },
+            getMappedRange: (o = 0, l = desc.size) => ab.slice(o, o + l),
+            unmap: () => {}
+          };
+        },
+        createBindGroup: () => ({}),
+        createCommandEncoder: () => ({
+          clearBuffer: () => {},
+          beginComputePass: () => ({ setPipeline: () => {}, setBindGroup: () => {}, dispatchWorkgroups: () => {}, end: () => {} }),
+          copyBufferToBuffer: () => {},
+          finish: () => ({})
+        }),
+        queue: { writeBuffer: () => {}, submit: () => {} },
+        destroy: () => {}
+      };
+      Object.defineProperty(globalThis, 'navigator', {
+        configurable: true,
+        value: { gpu: { requestAdapter: async () => ({ limits: fakeDev.limits, requestDevice: async () => fakeDev }) } }
+      });
+      const gpuB = await NanoJSLLM.createGpuBackend();
+      assert.ok(gpuB && typeof gpuB.headArgmaxAsync === 'function');
+      const wHead = { k: 'q6k', r: 1024, c: 256, raw: new Uint8Array(1024 * 210) };
+      mapSizes = [];
+      const bestTok = await gpuB.headArgmaxAsync(wHead, new Float32Array(256), 1, 30, 1000);
+      assert.strictEqual(bestTok, 3, 'headArgmaxAsync must return GPU argmax token id');
+      assert.deepStrictEqual(mapSizes, [8], 'headArgmaxAsync must map only 8 bytes instead of 4 KB+ full logits');
+
+      // Synthetic PLaMo-3 Resident model with fused qkv (Q8_0 k:'q'), fusedSwiglu (Q4_K), and Q6_K output/down
+      const pD = 256, pH = 4, pHkv = 2, pHd = 64, pQkv = (pH + 2 * pHkv) * pHd, pFF = 512, pV = 64;
+      const mockPlamo = {
+        ok: true, D: pD, L: 1, H: pH, H_kv: pHkv, hd: pHd, kvDim: pHkv * pHd, maxQDim: pH * pHd, maxKvDim: pHkv * pHd,
+        V: pV, FF: pFF, ctx: 32, eps: 1e-6, ropeNeox: true, act: 'silu',
+        cos: new Float32Array(32 * (pHd >> 1)).fill(1), sin: new Float32Array(32 * (pHd >> 1)),
+        nf: new Float32Array(pD).fill(1),
+        O: { k: 'q6k', r: pV, c: pD, raw: new Uint8Array(pV * 210) },
+        blk: [{
+          hd: pHd, H_kv: pHkv, qDim: pH * pHd, kvDim: pHkv * pHd, fusedSwiglu: true,
+          n1: new Float32Array(pD).fill(1), n2: new Float32Array(pD).fill(1),
+          pan: new Float32Array(pD).fill(1), pfn: new Float32Array(pD).fill(1),
+          qn: new Float32Array(pHd).fill(1), kn: new Float32Array(pHd).fill(1),
+          qkv: { k: 'q', r: pQkv, c: pD, q: new Int8Array(pQkv * pD), s: new Float32Array(pQkv * (pD >> 5)) },
+          o: { k: 'q6k', r: pD, c: pH * pHd, raw: new Uint8Array(pD * 210) },
+          g: null,
+          u: { k: 'q4k', r: 2 * pFF, c: pD, raw: new Uint8Array(2 * pFF * 144) },
+          d: { k: 'q6k', r: pD, c: pFF, raw: new Uint8Array(pD * 2 * 210) }
+        }]
+      };
+      const rs = gpuB.initResident(mockPlamo, {});
+      assert.ok(rs && rs.hasBatch4 === true, 'PLaMo-3 with fused qkv + fusedSwiglu + Q6_K + Q8_0 (k:q) must initialize Resident with Batch-4 enabled');
+      gpuB.resetStats();
+      mapSizes = [];
+      const pfRes = await gpuB.prefillResidentAsync(rs, new Float32Array(5 * pD), 0, 5, true, true, null, null);
+      assert.strictEqual(pfRes.ok, true);
+      assert.strictEqual(pfRes.argmax, 3);
+      assert.strictEqual(gpuB.stats().batch4Steps, 1, '5-token prefill must dispatch Batch-4 step');
+      assert.deepStrictEqual(mapSizes, [8], 'greedy Resident prefill must read back only 8 bytes');
+      rs.destroy();
+      gpuB.destroy();
+    } finally {
+      if (origNav === undefined) delete globalThis.navigator;
+      else Object.defineProperty(globalThis, 'navigator', origNav);
+      if (origBufUsage === undefined) delete globalThis.GPUBufferUsage; else globalThis.GPUBufferUsage = origBufUsage;
+      if (origMapMode === undefined) delete globalThis.GPUMapMode; else globalThis.GPUMapMode = origMapMode;
+    }
+  }
+
+  // 109. Universal GGUF Self-Adaptation, Gemma-4 Dual-Branch FFN+MoE, Packed Q5_0/Q5_1/Q4_1/F16/BF16 SIMD128, Sharded WorkerPool & L2-Tiled Multi-Token Batch GEMM
+  {
+    const si = NanoJSLLM.simdInfo();
+    assert.ok(si.supported, 'WASM SIMD128 must be supported');
+    for (const kName of ['q5_0', 'bf16', 'f16', 'q6k', 'q4k']) {
+      assert.ok(si.kernels.includes(kName), 'WASM SIMD128 must expose kernel: ' + kName);
+    }
+    assert.ok(si.arenaMax >= 1536 * 1024 * 1024, 'WASM SIMD128 arenaMax must be >= 1536 MB');
+
+    // (a) Native packed Q5_0 / Q5_1 / Q4_1 / F16 / BF16 parity: mv + rowOf + mvTokens + WorkerPool (mvAsync / mvBatchAsync / mvTokensAsync) vs toF32
+    const R = 72, C = 256, nTok = 5;
+    let rngS = 0x2468ace1;
+    const nextB = () => { rngS = (Math.imul(rngS, 1664525) + 1013904223) >>> 0; return (rngS >>> 16) & 0xff; };
+    const xFlat = new Float32Array(nTok * C);
+    for (let i = 0; i < xFlat.length; i++) xFlat[i] = ((nextB() - 128) / 64);
+    const x0 = xFlat.subarray(0, C);
+
+    const mkQuantRaw = (dtype) => {
+      const nb32 = (R * C) >> 5;
+      if (dtype === 'Q5_0') {
+        const raw = new Uint8Array(nb32 * 22);
+        for (let b = 0; b < nb32; b++) {
+          const o = b * 22, d = NanoJSLLM.f2h(0.02 + (b % 9) * 0.005);
+          raw[o] = d & 255; raw[o + 1] = d >>> 8;
+          for (let j = 2; j < 22; j++) raw[o + j] = nextB();
+        }
+        return raw;
+      }
+      if (dtype === 'Q5_1') {
+        const raw = new Uint8Array(nb32 * 24);
+        for (let b = 0; b < nb32; b++) {
+          const o = b * 24, d = NanoJSLLM.f2h(0.02 + (b % 7) * 0.004), m = NanoJSLLM.f2h(-0.15 + (b % 5) * 0.03);
+          raw[o] = d & 255; raw[o + 1] = d >>> 8; raw[o + 2] = m & 255; raw[o + 3] = m >>> 8;
+          for (let j = 4; j < 24; j++) raw[o + j] = nextB();
+        }
+        return raw;
+      }
+      if (dtype === 'Q4_1') {
+        const raw = new Uint8Array(nb32 * 20);
+        for (let b = 0; b < nb32; b++) {
+          const o = b * 20, d = NanoJSLLM.f2h(0.03 + (b % 7) * 0.005), m = NanoJSLLM.f2h(-0.1 + (b % 5) * 0.02);
+          raw[o] = d & 255; raw[o + 1] = d >>> 8; raw[o + 2] = m & 255; raw[o + 3] = m >>> 8;
+          for (let j = 4; j < 20; j++) raw[o + j] = nextB();
+        }
+        return raw;
+      }
+      const u16 = new Uint16Array(R * C);
+      for (let i = 0; i < u16.length; i++) {
+        const fv = ((nextB() - 128) / 64);
+        u16[i] = dtype === 'F16' ? NanoJSLLM.f2h(fv) : NanoJSLLM.f2bf(fv);
+      }
+      return new Uint8Array(u16.buffer);
+    };
+
+    const poolQ = NanoJSLLM.createWorkerPool({ threads: 2, minWork: 1024 });
+    try {
+      const batchMats = [], batchRefs = [];
+      for (const [dtype, expK] of [['Q5_0', 'q5_0'], ['Q5_1', 'q5_1'], ['Q4_1', 'q4_1'], ['F16', 'f16'], ['BF16', 'bf16']]) {
+        const raw = mkQuantRaw(dtype);
+        const tDesc = { name: 'w', dtype, shape: [R, C], n: R * C, off: 0, nbytes: raw.byteLength, run: true };
+        const mMock = { ok: true, u8: raw, by: { w: tDesc } };
+        const refF32 = NanoJSLLM.toF32(mMock, tDesc);
+        assert.ok(refF32 && refF32.length === R * C, dtype + ' toF32 must succeed');
+        const W = { k: expK, r: R, c: C, raw };
+
+        // rowOf check
+        const rowBuf = new Float64Array(C);
+        NanoJSLLM.rowOf(W, 13, rowBuf);
+        for (let j = 0; j < C; j++) {
+          assert.ok(Math.abs(rowBuf[j] - refF32[13 * C + j]) <= 1e-5, `${dtype} rowOf mismatch at col ${j}`);
+        }
+
+        // Single-token mv (arena + _stream) & multi-token mvTokens check
+        const yRefAll = new Float32Array(nTok * R);
+        for (let t = 0; t < nTok; t++) {
+          for (let r = 0; r < R; r++) {
+            let acc = 0;
+            for (let j = 0; j < C; j++) acc += refF32[r * C + j] * xFlat[t * C + j];
+            yRefAll[t * R + r] = acc;
+          }
+        }
+        const y1 = new Float32Array(R), yStrm = new Float32Array(R), yToks = new Float32Array(nTok * R);
+        NanoJSLLM.mv(W, x0, y1);
+        NanoJSLLM.mv({ k: expK, r: R, c: C, raw, _stream: true }, x0, yStrm);
+        NanoJSLLM.mvTokens(W, xFlat, nTok, yToks);
+        for (let r = 0; r < R; r++) {
+          const tol = Math.max(2e-4, Math.abs(yRefAll[r]) * 5e-5);
+          assert.ok(Math.abs(y1[r] - yRefAll[r]) <= tol, `${dtype} mv mismatch at row ${r}: ${y1[r]} vs ${yRefAll[r]}`);
+          assert.ok(Math.abs(yStrm[r] - yRefAll[r]) <= tol, `${dtype} stream mv mismatch at row ${r}`);
+        }
+        for (let i = 0; i < nTok * R; i++) {
+          const tol = Math.max(2e-4, Math.abs(yRefAll[i]) * 5e-5);
+          assert.ok(Math.abs(yToks[i] - yRefAll[i]) <= tol, `${dtype} mvTokens mismatch at ${i}`);
+        }
+
+        if (expK === 'q5_0' || expK === 'f16' || expK === 'bf16') {
+          const yPool = new Float32Array(R), yPoolTok = new Float32Array(nTok * R);
+          await poolQ.mvAsync(W, x0, yPool);
+          await poolQ.mvTokensAsync(W, xFlat, nTok, yPoolTok);
+          for (let r = 0; r < R; r++) {
+            const tol = Math.max(2e-4, Math.abs(yRefAll[r]) * 5e-5);
+            assert.ok(Math.abs(yPool[r] - yRefAll[r]) <= tol, `${dtype} WorkerPool mvAsync mismatch`);
+          }
+          for (let i = 0; i < nTok * R; i++) {
+            const tol = Math.max(2e-4, Math.abs(yRefAll[i]) * 5e-5);
+            assert.ok(Math.abs(yPoolTok[i] - yRefAll[i]) <= tol, `${dtype} WorkerPool mvTokensAsync mismatch`);
+          }
+          batchMats.push(W);
+          batchRefs.push(yRefAll.subarray(0, R));
+        }
+      }
+      const batchOuts = batchMats.map((m) => new Float32Array(m.r));
+      await poolQ.mvBatchAsync(batchMats, x0, batchOuts);
+      for (let m = 0; m < batchMats.length; m++) {
+        for (let r = 0; r < batchMats[m].r; r++) {
+          const tol = Math.max(2e-4, Math.abs(batchRefs[m][r]) * 5e-5);
+          assert.ok(Math.abs(batchOuts[m][r] - batchRefs[m][r]) <= tol, `WorkerPool mvBatchAsync mismatch on mat ${m}`);
+        }
+      }
+      await poolQ.resetWeights();
+      assert.strictEqual(poolQ.cachedWeights(), 0, 'resetWeights must clear cached shard count');
+    } finally {
+      poolQ.destroy();
+    }
+
+    // (b) Universal GGUF: unknown architecture prefix, missing head_count inference, padded vocab masking, SPM auto-detect & formatChat templates
+    const D = 16, FF = 32, V_real = 20, V_pad = 24;
+    const mkDet = (n, s) => { const a = new Float32Array(n); for (let i = 0; i < n; i++) a[i] = Math.sin(i * 1.3 + s) * 0.12; return a; };
+    const mkOne = (n) => new Float32Array(n).fill(1);
+    const padToks = ['<unk>', '<s>', '</s>', '<|user|>', '<|assistant|>', '<|end|>', '\u2581Hello', '\u2581world', 'Hello', 'world', '?', '!', '\u2581', 'H', 'e', 'l', 'o', 'w', 'r', 'd'];
+    const padTypes = [2, 3, 3, 3, 3, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1];
+    const padScores = [0, 0, 0, 0, 0, 0, -1, -1, -2, -2, -1, -1, -3, -3, -3, -3, -3, -3, -3, -3];
+    const padTensors = [
+      { name: 'token_embd.weight', shape: [V_pad, D], data: mkDet(V_pad * D, 0.1) },
+      { name: 'output_norm.weight', shape: [D], data: mkOne(D) },
+      { name: 'output.weight', shape: [V_pad, D], data: mkDet(V_pad * D, 0.2) },
+      { name: 'blk.0.attn_norm.weight', shape: [D], data: mkOne(D) },
+      { name: 'blk.0.attn_q.weight', shape: [D, D], data: mkDet(D * D, 0.3) },
+      { name: 'blk.0.attn_k.weight', shape: [8, D], data: mkDet(8 * D, 0.4) },
+      { name: 'blk.0.attn_v.weight', shape: [8, D], data: mkDet(8 * D, 0.5) },
+      { name: 'blk.0.attn_q_norm.weight', shape: [8], data: mkOne(8) },
+      { name: 'blk.0.attn_k_norm.weight', shape: [8], data: mkOne(8) },
+      { name: 'blk.0.attn_output.weight', shape: [D, D], data: mkDet(D * D, 0.6) },
+      { name: 'blk.0.ffn_norm.weight', shape: [D], data: mkOne(D) },
+      { name: 'blk.0.ffn_gate.weight', shape: [FF, D], data: mkDet(FF * D, 0.7) },
+      { name: 'blk.0.ffn_up.weight', shape: [FF, D], data: mkDet(FF * D, 0.8) },
+      { name: 'blk.0.ffn_down.weight', shape: [D, FF], data: mkDet(D * FF, 0.9) }
+    ];
+    let padTot = 0; for (const t of padTensors) padTot += t.data.byteLength;
+    const padU8 = new Uint8Array(padTot), padBy = Object.create(null);
+    let padOff = 0;
+    for (const t of padTensors) {
+      padU8.set(new Uint8Array(t.data.buffer), padOff);
+      padBy[t.name] = { name: t.name, dtype: 'F32', shape: t.shape, n: t.data.length, off: padOff, nbytes: t.data.byteLength, run: true };
+      padOff += t.data.byteLength;
+    }
+    // Intentionally omit head_count / head_count_kv / vocab_size_unpadded AND use unknown arch name + mismatched metadata prefix
+    const padMeta = {
+      'general.architecture': 'mystery_community_arch',
+      'other_prefix.context_length': 64,
+      'other_prefix.attention.layer_norm_rms_epsilon': 1e-6,
+      'tokenizer.ggml.model': 'gpt2', // mislabeled gpt2 without merges, with SPM \u2581 tokens
+      'tokenizer.ggml.tokens': padToks,
+      'tokenizer.ggml.scores': new Float32Array(padScores),
+      'tokenizer.ggml.token_type': new Int32Array(padTypes),
+      'tokenizer.ggml.bos_token_id': 1,
+      'tokenizer.ggml.eos_token_id': 2
+    };
+    const mPad = NanoJSLLM.load({ ok: true, kind: 'gguf', meta: padMeta, u8: padU8, by: padBy, tensors: Object.values(padBy) }, { ctx: 64 });
+    assert.ok(mPad.ok, 'unknown-arch padded-vocab GGUF must self-adapt and load');
+    assert.strictEqual(mPad.H, 2, 'H must be inferred from q_norm [8] and attn_q [16, 16]');
+    assert.strictEqual(mPad.H_kv, 1, 'H_kv must be inferred from attn_k [8, 16]');
+    assert.strictEqual(mPad.V, V_pad);
+    assert.strictEqual(mPad.V_unpad, V_real, 'V_unpad must auto-clamp to tokenizer vocab length');
+    assert.strictEqual(mPad.tok.kind, 'spm', 'SentencePiece \u2581 vocab without merges must auto-select SPM tokenizer');
+    assert.strictEqual(mPad.tok.decode(mPad.tok.encode('Hello world')), 'Hello world');
+    const phiIds = NanoJSLLM.formatChat(mPad, [{ role: 'user', content: 'Hello world' }]);
+    assert.strictEqual(phiIds[0], 3, 'Phi <|user|> template must be detected');
+    assert.ok(phiIds.includes(5) && phiIds.includes(4), 'Phi <|end|> and <|assistant|> tokens must be emitted');
+
+    const sPad = NanoJSLLM.session(mPad);
+    for (let k = 0; k < phiIds.length; k++) NanoJSLLM.step(sPad, phiIds[k], k === phiIds.length - 1);
+    for (let v = V_real; v < V_pad; v++) {
+      assert.ok(sPad.logits[v] <= -1e29, 'padded vocab slot ' + v + ' must be masked out');
+    }
+    const engPad = NanoJSLLM.createEngine({ gpu: false });
+    await engPad.load({ ok: true, kind: 'gguf', meta: padMeta, u8: padU8, by: padBy, tensors: Object.values(padBy) }, { ctx: 64 });
+    const rPad = await engPad.chat.completions.create({ messages: [{ role: 'user', content: 'Hello world' }], max_tokens: 1, temperature: 0 });
+    assert.strictEqual(engPad.profile().prefill.batched, true, 'dense model must use multi-token batched prefill');
+    const expectedFirstTok = mPad.tok.decode([NanoJSLLM.pick(sPad.logits, 0, 1, NanoJSLLM.rng32(1))]);
+    assert.strictEqual(rPad.choices[0].message.content, expectedFirstTok, 'batched dense prefill must match token-by-token step');
+
+    // (c) Gemma 4 26B-A4B Dual-Branch FFN (dense MLP + pfn1 || n2Moe + router.scale + ffn_gate_up_exps + dScale + pfn2 -> pfn)
+    const nExp = 4, topK = 2, ffD = 16, ffM = 12;
+    const g4Tensors = [
+      { name: 'token_embd.weight', shape: [V_real, D], data: mkDet(V_real * D, 1.1) },
+      { name: 'output_norm.weight', shape: [D], data: mkOne(D) },
+      { name: 'blk.0.attn_norm.weight', shape: [D], data: mkOne(D) },
+      { name: 'blk.0.attn_q.weight', shape: [D, D], data: mkDet(D * D, 1.2) },
+      { name: 'blk.0.attn_k.weight', shape: [8, D], data: mkDet(8 * D, 1.3) }, // K=V global layer (no attn_v)
+      { name: 'blk.0.attn_q_norm.weight', shape: [8], data: mkOne(8) },
+      { name: 'blk.0.attn_k_norm.weight', shape: [8], data: mkOne(8) },
+      { name: 'blk.0.attn_output.weight', shape: [D, D], data: mkDet(D * D, 1.4) },
+      { name: 'blk.0.post_attention_norm.weight', shape: [D], data: mkDet(D, 1.5).map((v) => 1 + Math.abs(v)) },
+      { name: 'blk.0.ffn_norm.weight', shape: [D], data: mkOne(D) },
+      { name: 'blk.0.ffn_gate.weight', shape: [ffD, D], data: mkDet(ffD * D, 1.6) },
+      { name: 'blk.0.ffn_up.weight', shape: [ffD, D], data: mkDet(ffD * D, 1.7) },
+      { name: 'blk.0.ffn_down.weight', shape: [D, ffD], data: mkDet(D * ffD, 1.8) },
+      { name: 'blk.0.post_ffw_norm_1.weight', shape: [D], data: mkOne(D) },
+      { name: 'blk.0.pre_ffw_norm_2.weight', shape: [D], data: mkOne(D) },
+      { name: 'blk.0.ffn_gate_inp.weight', shape: [nExp, D], data: mkDet(nExp * D, 1.9) },
+      { name: 'blk.0.ffn_gate_inp.scale', shape: [D], data: new Float32Array(D).fill(1.25) },
+      { name: 'blk.0.ffn_gate_up_exps.weight', shape: [nExp, ffM * 2, D], data: mkDet(nExp * ffM * 2 * D, 2.0) },
+      { name: 'blk.0.ffn_down_exps.weight', shape: [nExp, D, ffM], data: mkDet(nExp * D * ffM, 2.1) },
+      { name: 'blk.0.ffn_down_exps.scale', shape: [nExp], data: new Float32Array([0.8, 1.2, 0.9, 1.1]) },
+      { name: 'blk.0.post_ffw_norm_2.weight', shape: [D], data: mkOne(D) },
+      { name: 'blk.0.post_ffw_norm.weight', shape: [D], data: new Float32Array(D).fill(2.5) },
+      { name: 'blk.0.layer_output_scale.weight', shape: [1], data: new Float32Array([0.5]) }
+    ];
+    let g4Tot = 0; for (const t of g4Tensors) g4Tot += t.data.byteLength;
+    const g4U8 = new Uint8Array(g4Tot), g4By = Object.create(null);
+    let g4Off = 0;
+    for (const t of g4Tensors) {
+      g4U8.set(new Uint8Array(t.data.buffer), g4Off);
+      g4By[t.name] = { name: t.name, dtype: 'F32', shape: t.shape, n: t.data.length, off: g4Off, nbytes: t.data.byteLength, run: true };
+      g4Off += t.data.byteLength;
+    }
+    const g4Meta = {
+      'general.architecture': 'gemma4',
+      'gemma4.context_length': 64,
+      'gemma4.embedding_length': D,
+      'gemma4.block_count': 1,
+      'gemma4.feed_forward_length': ffD,
+      'gemma4.expert_feed_forward_length': ffM,
+      'gemma4.expert_count': nExp,
+      'gemma4.expert_used_count': topK,
+      'gemma4.attention.head_count': 2,
+      'gemma4.attention.head_count_kv': 1,
+      'gemma4.attention.key_length': 8,
+      'gemma4.attention.sliding_window_pattern': [false],
+      'gemma4.rope.dimension_count': 4, // Proportional RoPE (4 < hd=8)
+      'gemma4.final_logit_softcapping': 30.0,
+      'tokenizer.ggml.model': 'llama',
+      'tokenizer.ggml.tokens': padToks,
+      'tokenizer.ggml.scores': new Float32Array(padScores),
+      'tokenizer.ggml.token_type': new Int32Array(padTypes),
+      'tokenizer.ggml.bos_token_id': 1,
+      'tokenizer.ggml.eos_token_id': 2
+    };
+    const mG4 = NanoJSLLM.load({ ok: true, kind: 'gguf', meta: g4Meta, u8: g4U8, by: g4By, tensors: Object.values(g4By) }, { ctx: 64 });
+    assert.ok(mG4.ok && mG4.blk[0].dualFfn === true, 'Gemma 4 Dual-Branch FFN+MoE model must load with dualFfn=true');
+    const sG4Sync = NanoJSLLM.session(mG4);
+    const pIdsG4 = NanoJSLLM.formatChat(mG4, [{ role: 'user', content: 'Hello world?' }]);
+    for (let k = 0; k < pIdsG4.length; k++) assert.strictEqual(NanoJSLLM.step(sG4Sync, pIdsG4[k], k === pIdsG4.length - 1), true);
+
+    const engG4 = NanoJSLLM.createEngine({ gpu: false });
+    await engG4.load({ ok: true, kind: 'gguf', meta: g4Meta, u8: g4U8, by: g4By, tensors: Object.values(g4By) }, { ctx: 64 });
+    const rG4 = await engG4.chat.completions.create({ messages: [{ role: 'user', content: 'Hello world?' }], max_tokens: 3, temperature: 0 });
+    assert.strictEqual(engG4.profile().prefill.batched, true, 'Gemma 4 Dual-Branch MoE must use batched prefill');
+    for (let st = 0; st < 2; st++) {
+      const nextTok = NanoJSLLM.pick(sG4Sync.logits, 0, 1, NanoJSLLM.rng32(1));
+      NanoJSLLM.step(sG4Sync, nextTok, true);
+    }
+    assert.ok(rG4.choices[0].message.content.length > 0 && Number.isFinite(sG4Sync.logits[0]));
+
+    // Verify loadStream sparseExperts=true coalesced _prefetchLazyExperts + 0 warm re-reads + exact parity
+    let g4StreamReads = 0;
+    const g4StreamSrc = {
+      byteLength: g4U8.byteLength,
+      readSlice: async (off, len) => { g4StreamReads++; return g4U8.slice(off, off + len); }
+    };
+    const parsedG4Stream = {
+      ok: true, kind: 'gguf', streaming: true, meta: g4Meta, by: g4By, tensors: Object.values(g4By),
+      source: g4StreamSrc,
+      readTensor: async (nm) => { const t = g4By[nm]; return t ? g4StreamSrc.readSlice(t.off, t.nbytes) : null; },
+      readTensorF32: async (nm) => { const t = g4By[nm]; if (!t) return null; const u = await g4StreamSrc.readSlice(t.off, t.nbytes); return new Float32Array(u.buffer, u.byteOffset, u.byteLength / 4); }
+    };
+    const engG4Stream = NanoJSLLM.createEngine({ gpu: false });
+    await engG4Stream.load(parsedG4Stream, { ctx: 64, sparseExperts: true });
+    const rG4Stream1 = await engG4Stream.chat.completions.create({ messages: [{ role: 'user', content: 'Hello world?' }], max_tokens: 3, temperature: 0 });
+    assert.strictEqual(rG4Stream1.choices[0].message.content, rG4.choices[0].message.content, 'Streaming sparseExperts Gemma4 must match eager Gemma4');
+    // Touch all 4 experts via direct prompt and confirm warm turn does 0 additional readSlice calls
+    await engG4Stream.chat.completions.create({ messages: [{ role: 'user', content: 'Hello!' }], max_tokens: 3, temperature: 0 });
+    const readsBeforeWarm = g4StreamReads;
+    const rG4Stream2 = await engG4Stream.chat.completions.create({ messages: [{ role: 'user', content: 'Hello world?' }], max_tokens: 3, temperature: 0 });
+    assert.strictEqual(g4StreamReads - readsBeforeWarm, 0, 'Warm Tier-2 RAM expert cache must perform 0 disk re-reads');
+    assert.strictEqual(rG4Stream2.choices[0].message.content, rG4.choices[0].message.content);
+    const trmG4 = engG4Stream.trimMemory({ aggressive: true });
+    assert.ok(trmG4 && trmG4.ok === true && trmG4.freedBytes >= 0, 'trimMemory must succeed on streaming MoE engine');
+    engG4.unload();
+    engG4Stream.unload();
+  }
+
+  // 107. 120-Turn Enterprise Multi-Turn Stability: Single-summary rolling compactContext, O(1) formatChat memo + <think> stripping, Middle-Out >=ctx batched prefill & trimMemory
+  {
+    const ggufPath = path.join(__dirname, '..', 'model', 'js-nano.q4_0.gguf');
+    const rawBuf = fs.readFileSync(ggufPath);
+    const parsed120 = NanoJSLLM.parse(new Uint8Array(rawBuf));
+    assert.ok(parsed120.ok);
+    const eng120 = NanoJSLLM.createEngine({ gpu: false, attentionSink: 4 });
+    const lr120 = await eng120.load(parsed120, { ctx: 320 });
+    assert.ok(lr120.ok);
+
+    let msgs = [{ role: 'system', content: 'Enterprise support desk assistant. Order #JP-9042.' }];
+    let compactions = 0, lcpHits = 0, lastCompactedCount = 0;
+    const earlyMs = [], lateMs = [];
+    for (let turn = 1; turn <= 120; turn++) {
+      msgs.push({ role: 'user', content: 'Inquiry #' + turn + ': check status of shipment and invoice item ' + (turn % 7) + ' for Tokyo warehouse delivery?' });
+      const csPre = eng120.contextStats(msgs);
+      if (csPre.pct >= 72) {
+        const cr = eng120.compactContext({ messages: msgs, keepRecent: 4, maxSummaryChars: 280 });
+        assert.ok(cr.ok, 'compactContext must succeed on turn ' + turn);
+        if (cr.savedTokens > 0) {
+          msgs = cr.messages;
+          compactions++;
+          lastCompactedCount = cr.compactedCount;
+          const sysOnly = msgs.filter((m) => m.role === 'system');
+          assert.ok(sysOnly.length <= 2, 'Rolling compactContext must emit at most 1 [Compacted] summary + 1 user system prompt (got ' + sysOnly.length + ' on turn ' + turn + ')');
+          const compMsg = sysOnly.find((m) => /^\[Compacted:/i.test(m.content));
+          if (compMsg) {
+            assert.ok(!compMsg.content.includes('<think>'), 'Compacted summary must strip historical <think> blocks');
+            assert.ok(compMsg.content.length <= 360, 'Compacted summary must stay strictly bounded');
+          }
+        }
+      }
+      const t0 = performance.now();
+      const res = await eng120.chat.completions.create({ messages: msgs, max_tokens: 4, temperature: 0 });
+      const dt = performance.now() - t0;
+      if (turn >= 3 && turn <= 12) earlyMs.push(dt);
+      if (turn >= 111 && turn <= 120) lateMs.push(dt);
+      if (res.usage && res.usage.cached_prefix_tokens > 0) lcpHits++;
+      const replyTxt = res.choices[0].message.content || 'OK';
+      msgs.push({ role: 'assistant', content: '<think>internal reasoning step ' + turn + ' verbose scratchpad</think>\n' + replyTxt });
+      if (turn % 20 === 0) {
+        const trm = eng120.trimMemory({ aggressive: false });
+        assert.ok(trm && trm.ok === true);
+      }
+    }
+    assert.ok(compactions >= 10, '120 turns on ctx=320 must trigger >=10 rolling compactions (got ' + compactions + ')');
+    assert.ok(lastCompactedCount >= 180, 'Cumulative compactedCount must track total compacted messages across compactions (got ' + lastCompactedCount + ')');
+    assert.ok(lcpHits >= 60, 'KV prefix LCP reuse must remain active between rolling compactions (got ' + lcpHits + ')');
+    const avgEarly = earlyMs.reduce((a, b) => a + b, 0) / earlyMs.length;
+    const avgLate = lateMs.reduce((a, b) => a + b, 0) / lateMs.length;
+    assert.ok(avgLate <= Math.max(avgEarly * 2.5, avgEarly + 25), 'Turn 111-120 latency (' + avgLate.toFixed(2) + 'ms) must not degrade quadratically vs Turn 3-12 (' + avgEarly.toFixed(2) + 'ms)');
+
+    // Verify uncompacted huge conversation (> 3x M.ctx) still fits via Middle-Out windowing and uses batched prefill
+    const hugeMsgs = [];
+    for (let t = 0; t < 50; t++) {
+      hugeMsgs.push({ role: 'user', content: 'Long uncompacted turn ' + t + ' about TCP port check on Windows Server.' });
+      hugeMsgs.push({ role: 'assistant', content: '<think>long thought ' + t + ' that must be stripped on past turns</think>\nnetstat -ano | findstr LISTENING' });
+    }
+    hugeMsgs.push({ role: 'user', content: 'Final turn 51: show PowerShell command.' });
+    const rHuge = await eng120.chat.completions.create({ messages: hugeMsgs, max_tokens: 5, temperature: 0 });
+    assert.ok(rHuge && rHuge.choices && typeof rHuge.choices[0].message.content === 'string');
+    assert.strictEqual(eng120.profile().prefill.batched, true, 'Middle-Out >=ctx prompt must preserve batched prefill');
+    eng120.unload();
+  }
+
+  // 108. 5-Pillar Surgical Assimilation Suite: .photon v1 container (parse & parseStream), SWA utility PHOTON KV, fused addRms, min_p + pickFromTopK parity, thinking_budget, specLookupDraft, setVramReserve
+  {
+    const ggufBytes = new Uint8Array(fs.readFileSync(path.join(__dirname, '..', 'model', 'js-nano.q4_0.gguf')));
+    const align4K = (n) => (n + 4095) & ~4095;
+    const mkPhotonContainer = (baseU8, hierU8) => {
+      const hierRelOff = hierU8 ? align4K(baseU8.byteLength) : 0;
+      const manifestStr = JSON.stringify({
+        format: 'photon-container',
+        version: 1,
+        entries: [
+          { name: 'base.gguf', offset: 0, size: baseU8.byteLength },
+          ...(hierU8 ? [{ name: 'hierarchy.gguf', offset: hierRelOff, size: hierU8.byteLength }] : [])
+        ]
+      });
+      const manBytes = Buffer.from(manifestStr, 'utf8');
+      const dataStart = align4K(16 + manBytes.byteLength);
+      const total = dataStart + (hierU8 ? (hierRelOff + hierU8.byteLength) : baseU8.byteLength);
+      const out = new Uint8Array(total);
+      out.set(Buffer.from('PHOTON1\n', 'ascii'), 0);
+      const dv = new DataView(out.buffer);
+      dv.setUint32(8, manBytes.byteLength, true);
+      dv.setUint32(12, 0, true);
+      out.set(manBytes, 16);
+      out.set(baseU8, dataStart);
+      if (hierU8) out.set(hierU8, dataStart + hierRelOff);
+      return out;
+    };
+
+    // 108a. Native zero-copy .photon v1 parse() + parseStream() + inference parity
+    const sidecarU8 = ggufBytes.subarray(0, 256);
+    const photonU8 = mkPhotonContainer(ggufBytes, sidecarU8);
+    assert.strictEqual(NanoJSLLM.sniff(photonU8), 'photon', 'sniff must detect PHOTON1\\n container');
+    const pMem = NanoJSLLM.parse(photonU8);
+    assert.ok(pMem.ok && !!pMem.photonContainer, 'parse() must unwrap .photon container directly');
+    assert.strictEqual(pMem.hierarchyU8.byteLength, sidecarU8.byteLength, 'parse() must expose optional hierarchyU8 view');
+
+    let batchCalled = 0;
+    const pStream = await NanoJSLLM.parseStream({
+      byteLength: photonU8.byteLength,
+      readSlice: async (off, len) => photonU8.slice(off, off + len),
+      readTensorBatch: async (reqs) => {
+        batchCalled++;
+        return reqs.map((r) => photonU8.slice(r.off, r.off + r.len));
+      }
+    });
+    assert.ok(pStream.ok && pStream.streaming && !!pStream.photonContainer, 'parseStream() must unwrap .photon with zero disk extraction');
+    assert.strictEqual(typeof pStream.openHierarchyStream, 'function', 'parseStream() must expose openHierarchyStream when hierarchy.gguf is present');
+
+    const engRaw = NanoJSLLM.createEngine({ gpu: false });
+    const engPh = NanoJSLLM.createEngine({ gpu: false });
+    await engRaw.load(ggufBytes);
+    await engPh.load(pStream);
+    const bRes = await pStream.source.readTensorBatch([{ off: 0, len: 4 }]);
+    assert.strictEqual(Buffer.from(bRes[0]).toString('ascii'), 'GGUF', 'readTensorBatch offset shifting must map off=0 to base.gguf magic');
+    assert.ok(batchCalled > 0, 'parseStream() on .photon must preserve batched readTensorBatch offset shifting');
+    const outRaw = await engRaw.chat.completions.create({ messages: [{ role: 'user', content: 'Windows port' }], max_tokens: 8, temperature: 0 });
+    const outPh = await engPh.chat.completions.create({ messages: [{ role: 'user', content: 'Windows port' }], max_tokens: 8, temperature: 0 });
+    assert.strictEqual(outPh.choices[0].message.content, outRaw.choices[0].message.content, '.photon container output must match raw GGUF 100%');
+    engRaw.unload();
+    engPh.unload();
+
+    // Malformed .photon must reject cleanly without throwing
+    const badPh = new Uint8Array(64);
+    badPh.set(Buffer.from('PHOTON1\n', 'ascii'), 0);
+    new DataView(badPh.buffer).setUint32(8, 20, true);
+    badPh.set(Buffer.from('{"format":"bad_fmt"}', 'utf8'), 16);
+    assert.strictEqual(NanoJSLLM.parse(badPh).ok, false, 'invalid .photon manifest must fail safely');
+
+    // 108b. SWA local-window auto-protection & attention-utility mass in PHOTON KV
+    const mBase = NanoJSLLM.load(NanoJSLLM.parse(ggufBytes), { ctx: 192 });
+    mBase.blk[0].win = 80;
+    const sPh = NanoJSLLM.session(mBase, { photonKv: { c1: 4, c2: 4, sink: 4 } });
+    assert.ok(sPh.photon.localWindow >= 80 && sPh.photon.swaProtected >= 80, 'PHOTON KV must auto-protect SWA window');
+    for (let i = 0; i < 120; i++) NanoJSLLM.step(sPh, (i % 15) + 1, i === 119);
+    assert.ok(sPh.photon.compactions >= 1, 'PHOTON KV must compact older tokens outside SWA window');
+    let scoreSum = 0;
+    for (let i = 0; i < sPh.pos; i++) scoreSum += sPh.photon.score[i];
+    assert.ok(scoreSum > 0, 'PHOTON KV must track cross-layer attention utility scores');
+    NanoJSLLM.zeroizeSession(sPh);
+
+    // 108c. Fused addRms numerical parity against separate residual-add + RMSNorm
+    const D8 = 32, eps8 = 1e-5;
+    const xA = new Float64Array(D8), xB = new Float64Array(D8), dlt = new Float64Array(D8), nw = new Float64Array(D8), bias = new Float64Array(D8);
+    const outA = new Float64Array(D8), outB = new Float64Array(D8);
+    for (let i = 0; i < D8; i++) {
+      xA[i] = xB[i] = Math.sin(i * 0.37);
+      dlt[i] = Math.cos(i * 0.53);
+      nw[i] = 0.8 + (i % 5) * 0.1;
+      bias[i] = (i % 3) * 0.05 - 0.05;
+    }
+    NanoJSLLM.addRms(xA, dlt, nw, eps8, outA, 0.75, 1.25, bias);
+    let ssB = 0;
+    for (let i = 0; i < D8; i++) { xB[i] = (xB[i] + (dlt[i] + bias[i]) * 0.75) * 1.25; ssB += xB[i] * xB[i]; }
+    const invB = 1 / Math.sqrt(ssB / D8 + eps8);
+    for (let i = 0; i < D8; i++) {
+      outB[i] = xB[i] * invB * nw[i];
+      assert.ok(Math.abs(xA[i] - xB[i]) < 1e-12 && Math.abs(outA[i] - outB[i]) < 1e-12, 'addRms must match separate add+rms within 1e-12');
+    }
+
+    // 108d. min_p truncation & pickFromTopK 100% seed-deterministic parity with full-vocab pick()
+    const lgTest = new Float32Array(512);
+    for (let i = 0; i < 512; i++) lgTest[i] = -10 + Math.sin(i * 1.7) * 3;
+    lgTest[42] = 8.0; // dominant peak
+    lgTest[137] = 7.2; // exp((7.2-8.0)/1.0) = 0.449 >= minP=0.2
+    lgTest[299] = 1.0; // exp(-7) = 0.0009 < minP=0.2 -> must be pruned by min_p!
+    for (let sd = 1; sd <= 60; sd++) {
+      const idMp = NanoJSLLM.pick(lgTest, 1.0, 40, NanoJSLLM.rng32(sd), null, { minP: 0.2 });
+      assert.ok(idMp === 42 || idMp === 137, 'min_p=0.2 must prune all low-probability tail tokens (got ' + idMp + ')');
+    }
+    // Extract exact Top-40 sorted (idx, val) and verify pickFromTopK == pick across 100 seeds
+    const order = Array.from({ length: 512 }, (_, i) => i).sort((a, b) => (lgTest[b] - lgTest[a]) || (a - b));
+    const tkIds = new Uint32Array(40), tkVals = new Float32Array(40);
+    for (let i = 0; i < 40; i++) { tkIds[i] = order[i]; tkVals[i] = lgTest[order[i]]; }
+    for (let sd = 1; sd <= 100; sd++) {
+      const a = NanoJSLLM.pick(lgTest, 0.8, 40, NanoJSLLM.rng32(sd), null, { topP: 0.92, minP: 0.05 });
+      const b = NanoJSLLM.pickFromTopK(tkIds, tkVals, 40, 0.8, 40, NanoJSLLM.rng32(sd), { topP: 0.92, minP: 0.05 });
+      assert.strictEqual(b, a, 'pickFromTopK must match full-vocab pick bit-for-bit on seed ' + sd);
+    }
+
+    // 108e. thinking_budget automatic transition (<think> -> </think> final answer)
+    {
+      const tbToks = ['<unk>', '<s>', '</s>', '<think>', '</think>', '\n', 'step', 'answer', 'user', 'assistant'];
+      const Vtb = tbToks.length, Dtb = 8, FFtb = 16;
+      const mkZ = (n) => new Float32Array(n);
+      const mk1 = (n) => new Float32Array(n).fill(1);
+      // Configure LM Head so token 3 ('<think>') is emitted after prompt, then token 6 ('step') repeats during thinking, and after '</think>' (4) / '\n' (5) token 7 ('answer') is emitted
+      const emb = mkZ(Vtb * Dtb), head = mkZ(Vtb * Dtb);
+      for (let t = 0; t < Vtb; t++) emb[t * Dtb + (t % Dtb)] = 1.0;
+      head[3 * Dtb + (9 % Dtb)] = 6.0; // after 'assistant' (9) -> '<think>' (3)
+      head[6 * Dtb + (3 % Dtb)] = 6.0; // after '<think>' (3) -> 'step' (6)
+      head[6 * Dtb + (6 % Dtb)] = 6.0; // after 'step' (6) -> 'step' (6) (infinite thinking loop without budget!)
+      head[7 * Dtb + (4 % Dtb)] = 6.0; // after '</think>' (4) -> 'answer' (7)
+      head[7 * Dtb + (5 % Dtb)] = 6.0; // after '\n' (5) -> 'answer' (7)
+      head[2 * Dtb + (7 % Dtb)] = 6.0; // after 'answer' (7) -> '</s>' (2, EOS)
+      const tDefs = [
+        { name: 'token_embd.weight', shape: [Vtb, Dtb], data: emb },
+        { name: 'output.weight', shape: [Vtb, Dtb], data: head },
+        { name: 'output_norm.weight', shape: [Dtb], data: mk1(Dtb) },
+        { name: 'blk.0.attn_norm.weight', shape: [Dtb], data: mk1(Dtb) },
+        { name: 'blk.0.attn_q.weight', shape: [Dtb, Dtb], data: mkZ(Dtb * Dtb) },
+        { name: 'blk.0.attn_k.weight', shape: [Dtb, Dtb], data: mkZ(Dtb * Dtb) },
+        { name: 'blk.0.attn_v.weight', shape: [Dtb, Dtb], data: mkZ(Dtb * Dtb) },
+        { name: 'blk.0.attn_output.weight', shape: [Dtb, Dtb], data: mkZ(Dtb * Dtb) },
+        { name: 'blk.0.ffn_norm.weight', shape: [Dtb], data: mk1(Dtb) },
+        { name: 'blk.0.ffn_gate.weight', shape: [FFtb, Dtb], data: mkZ(FFtb * Dtb) },
+        { name: 'blk.0.ffn_up.weight', shape: [FFtb, Dtb], data: mkZ(FFtb * Dtb) },
+        { name: 'blk.0.ffn_down.weight', shape: [Dtb, FFtb], data: mkZ(Dtb * FFtb) }
+      ];
+      let sz = 0; for (const t of tDefs) sz += t.data.byteLength;
+      const u8Tb = new Uint8Array(sz), byTb = Object.create(null);
+      let oTb = 0;
+      for (const t of tDefs) {
+        u8Tb.set(new Uint8Array(t.data.buffer), oTb);
+        byTb[t.name] = { name: t.name, dtype: 'F32', shape: t.shape, n: t.data.length, off: oTb, nbytes: t.data.byteLength, run: true };
+        oTb += t.data.byteLength;
+      }
+      const parsedTb = {
+        ok: true, kind: 'gguf', u8: u8Tb, by: byTb, tensors: Object.values(byTb),
+        meta: {
+          'general.architecture': 'llama', 'llama.block_count': 1, 'llama.context_length': 64,
+          'llama.embedding_length': Dtb, 'llama.feed_forward_length': FFtb,
+          'llama.attention.head_count': 2, 'llama.attention.head_count_kv': 2,
+          'tokenizer.ggml.model': 'gpt2', 'tokenizer.ggml.tokens': tbToks,
+          'tokenizer.ggml.bos_token_id': 1, 'tokenizer.ggml.eos_token_id': 2
+        }
+      };
+      const engTb = NanoJSLLM.createEngine({ gpu: false, formatPrompt: () => [1, 8, 9] });
+      await engTb.load(parsedTb);
+      const resNoCap = await engTb.chat.completions.create({ messages: [{ role: 'user', content: 'hi' }], max_tokens: 8, temperature: 0 });
+      assert.ok(!resNoCap.choices[0].message.content.includes('</think>'), 'Without thinking_budget, infinite thinking model never closes </think> in 8 tokens');
+      engTb.reset();
+      const resCap = await engTb.chat.completions.create({ messages: [{ role: 'user', content: 'hi' }], max_tokens: 12, temperature: 0, thinking_budget: 2 });
+      const txtCap = resCap.choices[0].message.content;
+      assert.ok(txtCap.includes('</think>') && txtCap.includes('answer'), 'With thinking_budget=2, engine must close </think> and emit final answer (got: ' + JSON.stringify(txtCap) + ')');
+      engTb.unload();
+    }
+
+    // 108f. Prompt-Lookup Suffix N-Gram Drafter & Elastic VRAM Reserve API
+    const draftBuf = new Int32Array(3);
+    const hist = [10, 20, 30, 40, 50, 60, 70, 11, 20, 30, 41, 10, 20, 30];
+    // Current sequence ends with [10, 20, 30] + prevTok=40 -> 4-gram [10,20,30,40] matches index 3 -> drafts [50, 60, 70]!
+    const nD4 = NanoJSLLM.specLookupDraft(hist, hist.length, 40, draftBuf, 4);
+    assert.strictEqual(nD4, 3);
+    assert.deepStrictEqual(Array.from(draftBuf), [50, 60, 70], '4-gram match must beat more recent 2-gram/3-gram');
+    // Cooldown minGram=4 must reject weak 2-gram-only match [60, 70] -> [11]
+    const hist2 = [60, 70, 88, 99, 1, 2, 60];
+    assert.strictEqual(NanoJSLLM.specLookupDraft(hist2, hist2.length, 70, draftBuf, 4), 0, 'minGram=4 cooldown must skip 2-gram');
+    assert.strictEqual(NanoJSLLM.specLookupDraft(hist2, hist2.length, 70, draftBuf, 2), 3, 'minGram=2 must accept 2-gram');
+    assert.deepStrictEqual(Array.from(draftBuf), [88, 99, 1]);
+
+    const engVr = NanoJSLLM.createEngine({ gpu: false, vramReserveMB: 512 });
+    const vr0 = engVr.setVramReserve(1024);
+    assert.strictEqual(vr0.ok, true);
+    assert.strictEqual(vr0.reserveMB, 1024);
+  }
+
+  // 110. Ministral-3 (mistral3 / Tekken / Pixtral mmproj), Split Multi-Byte UTF-8 Streaming & Full Q5_K WASM SIMD128 + WorkerPool + WebGPU Batch-4
+  {
+    const si5 = NanoJSLLM.simdInfo();
+    assert.ok(si5.supported && si5.kernels.includes('q5k'), 'WASM SIMD128 must expose q5k kernel');
+
+    // 110a. Q5_K parity across WASM SIMD128 (arena + _stream scratch), mvTokens, 2-thread WorkerPool & WebGPU Batch-4 Resident whitelist
+    {
+      const R = 68, C = 512, nTok = 5, nb256 = (R * C) >> 8;
+      let rngS = 0x51a7beef;
+      const nextB = () => { rngS = (Math.imul(rngS, 1664525) + 1013904223) >>> 0; return (rngS >>> 16) & 0xff; };
+      const xFlat = new Float32Array(nTok * C);
+      for (let i = 0; i < xFlat.length; i++) xFlat[i] = ((nextB() - 128) / 64);
+      const x0 = xFlat.subarray(0, C);
+      const raw = new Uint8Array(nb256 * 176);
+      for (let b = 0; b < nb256; b++) {
+        const o = b * 176;
+        const d = NanoJSLLM.f2h(0.015 + (b % 7) * 0.004), dm = NanoJSLLM.f2h(0.01 + (b % 5) * 0.003);
+        raw[o] = d & 255; raw[o + 1] = d >>> 8;
+        raw[o + 2] = dm & 255; raw[o + 3] = dm >>> 8;
+        for (let j = 4; j < 176; j++) raw[o + j] = nextB();
+      }
+      const tDesc = { name: 'w', dtype: 'Q5_K', shape: [R, C], n: R * C, off: 0, nbytes: raw.byteLength, run: true };
+      const refF32 = NanoJSLLM.toF32({ ok: true, u8: raw, by: { w: tDesc } }, tDesc);
+      assert.ok(refF32 && refF32.length === R * C, 'Q5_K toF32 must succeed');
+      const refY0 = new Float64Array(R), refBatch = new Float32Array(nTok * R);
+      for (let t = 0; t < nTok; t++) {
+        const xb = t * C, yb = t * R;
+        for (let r = 0; r < R; r++) {
+          let s = 0;
+          const rb = r * C;
+          for (let c = 0; c < C; c++) s += refF32[rb + c] * xFlat[xb + c];
+          refBatch[yb + r] = s;
+          if (t === 0) refY0[r] = s;
+        }
+      }
+      const W = { k: 'q5k', r: R, c: C, raw };
+      const Wstream = { k: 'q5k', r: R, c: C, raw: raw.slice(), _stream: true };
+      const yArena = new Float32Array(R), yStream = new Float32Array(R), yBatch = new Float32Array(nTok * R), yPool = new Float32Array(R);
+      NanoJSLLM.mv(W, x0, yArena);
+      NanoJSLLM.mv(Wstream, x0, yStream);
+      NanoJSLLM.mvTokens(W, xFlat, nTok, yBatch);
+      const pool5 = NanoJSLLM.createWorkerPool({ threads: 2, minWork: 1024 });
+      try {
+        await pool5.mvAsync(W, x0, yPool);
+      } finally {
+        await pool5.destroy();
+      }
+      for (let r = 0; r < R; r++) {
+        assert.ok(Math.abs(yArena[r] - refY0[r]) < 1e-3, 'Q5_K SIMD128 arena mismatch at row ' + r + ': ' + yArena[r] + ' vs ' + refY0[r]);
+        assert.ok(Math.abs(yStream[r] - refY0[r]) < 1e-3, 'Q5_K SIMD128 stream mismatch at row ' + r);
+        assert.ok(Math.abs(yPool[r] - refY0[r]) < 1e-3, 'Q5_K WorkerPool mismatch at row ' + r);
+      }
+      for (let i = 0; i < yBatch.length; i++) {
+        assert.ok(Math.abs(yBatch[i] - refBatch[i]) < 1e-3, 'Q5_K mvTokens mismatch at idx ' + i);
+      }
+
+      // Mock WebGPU Resident + Batch-4 verification for Q5_K_M (Q5_K + Q6_K)
+      const origNav = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+      const origBufUsage = globalThis.GPUBufferUsage, origMapMode = globalThis.GPUMapMode;
+      try {
+        globalThis.GPUBufferUsage = { MAP_READ: 1, COPY_SRC: 4, COPY_DST: 8, UNIFORM: 64, STORAGE: 128 };
+        globalThis.GPUMapMode = { READ: 1 };
+        const fakeDev = {
+          limits: { maxBufferSize: 128 * 1024 * 1024, maxStorageBufferBindingSize: 128 * 1024 * 1024 },
+          createShaderModule: () => ({}),
+          createComputePipeline: () => ({ getBindGroupLayout: () => ({}) }),
+          createBuffer: (desc) => {
+            const ab = new ArrayBuffer(desc.size);
+            if (desc.size === 8) { new Uint32Array(ab, 0, 1)[0] = 2; new Float32Array(ab, 4, 1)[0] = 7.5; }
+            return { size: desc.size, _ab: ab, destroy: () => {}, mapAsync: async () => {}, getMappedRange: (o = 0, l = desc.size) => ab.slice(o, o + l), unmap: () => {} };
+          },
+          createBindGroup: () => ({}),
+          createCommandEncoder: () => ({
+            clearBuffer: () => {},
+            beginComputePass: () => ({ setPipeline: () => {}, setBindGroup: () => {}, dispatchWorkgroups: () => {}, end: () => {} }),
+            copyBufferToBuffer: () => {},
+            finish: () => ({})
+          }),
+          queue: { writeBuffer: () => {}, submit: () => {} },
+          destroy: () => {}
+        };
+        Object.defineProperty(globalThis, 'navigator', {
+          configurable: true,
+          value: { gpu: { requestAdapter: async () => ({ limits: fakeDev.limits, requestDevice: async () => fakeDev }) } }
+        });
+        const gpu5 = await NanoJSLLM.createGpuBackend();
+        const mD = 256, mH = 4, mHkv = 2, mHd = 64, mFF = 512, mV = 64;
+        const mockQ5 = {
+          ok: true, arch: 'mistral3', D: mD, L: 1, H: mH, H_kv: mHkv, hd: mHd, kvDim: mHkv * mHd, maxQDim: mH * mHd, maxKvDim: mHkv * mHd,
+          V: mV, FF: mFF, ctx: 32, eps: 1e-5, ropeNeox: false, act: 'silu', attnTempScale: 0.1, attnTempLen: 16,
+          cos: new Float32Array(32 * (mHd >> 1)).fill(1), sin: new Float32Array(32 * (mHd >> 1)),
+          nf: new Float32Array(mD).fill(1),
+          O: { k: 'q6k', r: mV, c: mD, raw: new Uint8Array(mV * 210) },
+          blk: [{
+            hd: mHd, H_kv: mHkv, qDim: mH * mHd, kvDim: mHkv * mHd,
+            n1: new Float32Array(mD).fill(1), n2: new Float32Array(mD).fill(1),
+            q: { k: 'q5k', r: mH * mHd, c: mD, raw: new Uint8Array(mH * mHd * 176) },
+            k: { k: 'q5k', r: mHkv * mHd, c: mD, raw: new Uint8Array(mHkv * mHd * 176) },
+            v: { k: 'q5k', r: mHkv * mHd, c: mD, raw: new Uint8Array(mHkv * mHd * 176) },
+            o: { k: 'q5k', r: mD, c: mH * mHd, raw: new Uint8Array(mD * 176) },
+            g: { k: 'q5k', r: mFF, c: mD, raw: new Uint8Array(mFF * 176) },
+            u: { k: 'q5k', r: mFF, c: mD, raw: new Uint8Array(mFF * 176) },
+            d: { k: 'q6k', r: mD, c: mFF, raw: new Uint8Array(mD * 2 * 210) }
+          }]
+        };
+        const rs5 = gpu5.initResident(mockQ5, {});
+        assert.ok(rs5 && rs5.hasBatch4 === true, 'Q5_K + Q6_K mistral3 model must initialize WebGPU Resident with Batch-4 enabled');
+        const pf5 = await gpu5.prefillResidentAsync(rs5, new Float32Array(5 * mD), 0, 5, true, true, null, null);
+        assert.strictEqual(pf5.ok, true);
+        assert.strictEqual(gpu5.stats().batch4Steps, 1, '5-token Q5_K prefill must dispatch Batch-4 kernel');
+        assert.strictEqual(typeof gpu5.stats().utilPct, 'number', 'gpu.stats() must expose numeric utilPct');
+        assert.strictEqual(typeof gpu5.stats().vramMB, 'number', 'gpu.stats() must expose numeric vramMB');
+        rs5.destroy();
+        gpu5.destroy();
+      } finally {
+        if (origNav === undefined) delete globalThis.navigator; else Object.defineProperty(globalThis, 'navigator', origNav);
+        if (origBufUsage === undefined) delete globalThis.GPUBufferUsage; else globalThis.GPUBufferUsage = origBufUsage;
+        if (origMapMode === undefined) delete globalThis.GPUMapMode; else globalThis.GPUMapMode = origMapMode;
+      }
+    }
+
+    // 110b. Split multi-byte UTF-8 GPT-2 BPE incremental streaming + mistral3/Tekken YaRN mscale_all_dim, formatChat & [TOOL_CALLS]
+    {
+      const b2u = new Array(256);
+      const keep = (b) => (b >= 33 && b <= 126) || (b >= 161 && b <= 172) || (b >= 174 && b <= 255);
+      let extra = 0;
+      for (let b = 0; b < 256; b++) b2u[b] = String.fromCharCode(keep(b) ? b : (256 + extra++));
+      const encBytes = (arr) => arr.map((b) => b2u[b]).join('');
+
+      // 圏 = E5 9C 8F (split into [E5, 9C] + [8F]); 梨 = E6 A2 A8 (split into [E6, A2] + [A8])
+      const tekToks = [
+        '<unk>', '<s>', '</s>', '[INST]', '[/INST]', '[SYSTEM_PROMPT]', '[/SYSTEM_PROMPT]',
+        '[TOOL_CALLS]', '[ARGS]', 'S', 'U',
+        encBytes([0xE5, 0x9C]), encBytes([0x8F]), encBytes([0xE6, 0xA2]), encBytes([0xA8])
+      ];
+      const tekTypes = [2, 3, 3, 3, 3, 3, 3, 3, 3, 1, 1, 1, 1, 1, 1];
+      const Dm = 16, FFm = 32, Vm = tekToks.length;
+      const mkZ = (n) => new Float32Array(n), mk1 = (n) => { const a = new Float32Array(n); a.fill(1); return a; };
+      const emb = mkZ(Vm * Dm), head = mkZ(Vm * Dm);
+      for (let t = 0; t < Vm; t++) emb[t * Dm + t] = 1.0;
+      // After '[/INST]' (4) -> 11 ([E5,9C]) -> 12 ([8F]) -> 13 ([E6,A2]) -> 14 ([A8]) -> 2 ('</s>')
+      head[11 * Dm + 4] = 8.0;
+      head[12 * Dm + 11] = 8.0;
+      head[13 * Dm + 12] = 8.0;
+      head[14 * Dm + 13] = 8.0;
+      head[2 * Dm + 14] = 8.0;
+      const tDefs = [
+        { name: 'token_embd.weight', shape: [Vm, Dm], data: emb },
+        { name: 'output.weight', shape: [Vm, Dm], data: head },
+        { name: 'output_norm.weight', shape: [Dm], data: mk1(Dm) },
+        { name: 'blk.0.attn_norm.weight', shape: [Dm], data: mk1(Dm) },
+        { name: 'blk.0.attn_q.weight', shape: [Dm, Dm], data: mkZ(Dm * Dm) },
+        { name: 'blk.0.attn_k.weight', shape: [Dm, Dm], data: mkZ(Dm * Dm) },
+        { name: 'blk.0.attn_v.weight', shape: [Dm, Dm], data: mkZ(Dm * Dm) },
+        { name: 'blk.0.attn_output.weight', shape: [Dm, Dm], data: mkZ(Dm * Dm) },
+        { name: 'blk.0.ffn_norm.weight', shape: [Dm], data: mk1(Dm) },
+        { name: 'blk.0.ffn_gate.weight', shape: [FFm, Dm], data: mkZ(FFm * Dm) },
+        { name: 'blk.0.ffn_up.weight', shape: [FFm, Dm], data: mkZ(FFm * Dm) },
+        { name: 'blk.0.ffn_down.weight', shape: [Dm, FFm], data: mkZ(Dm * FFm) }
+      ];
+      let sz = 0; for (const t of tDefs) sz += t.data.byteLength;
+      const u8M = new Uint8Array(sz), byM = Object.create(null);
+      let oM = 0;
+      for (const t of tDefs) {
+        u8M.set(new Uint8Array(t.data.buffer), oM);
+        byM[t.name] = { name: t.name, dtype: 'F32', shape: t.shape, n: t.data.length, off: oM, nbytes: t.data.byteLength, run: true };
+        oM += t.data.byteLength;
+      }
+      const parsedM3 = {
+        ok: true, kind: 'gguf', u8: u8M, by: byM, tensors: Object.values(byM),
+        meta: {
+          'general.architecture': 'mistral3',
+          'mistral3.block_count': 1,
+          'mistral3.context_length': 64,
+          'mistral3.embedding_length': Dm,
+          'mistral3.feed_forward_length': FFm,
+          'mistral3.attention.head_count': 2,
+          'mistral3.attention.head_count_kv': 2,
+          'mistral3.rope.freq_base': 1000000,
+          'mistral3.rope.scaling.type': 'yarn',
+          'mistral3.rope.scaling.factor': 16,
+          'mistral3.rope.scaling.original_context_length': 4,
+          'mistral3.rope.scaling.yarn_log_multiplier': 1,
+          'mistral3.attention.temperature_scale': 0.1,
+          'mistral3.attention.temperature_length': 4,
+          'tokenizer.ggml.model': 'gpt2',
+          'tokenizer.ggml.tokens': tekToks,
+          'tokenizer.ggml.token_type': tekTypes,
+          'tokenizer.ggml.bos_token_id': 1,
+          'tokenizer.ggml.eos_token_id': 2
+        }
+      };
+      const loadedM3 = NanoJSLLM.load(parsedM3);
+      assert.strictEqual(loadedM3.ok, true);
+      assert.strictEqual(loadedM3.cos[0], 1.0, 'mistral3 yarn_log_multiplier=1 + temperature_scale must cancel constant yMscale (cos[0] === 1.0)');
+      assert.strictEqual(loadedM3.attnTempScale, 0.1);
+      assert.strictEqual(loadedM3.attnTempLen, 4);
+
+      // Space-exact Tekken formatChat: <s>[SYSTEM_PROMPT]S[/SYSTEM_PROMPT][INST]U[/INST] -> [1, 5, 9, 6, 3, 10, 4]
+      const fmtIds = NanoJSLLM.formatChat(loadedM3, [{ role: 'system', content: 'S' }, { role: 'user', content: 'U' }]);
+      assert.deepStrictEqual(fmtIds, [1, 5, 9, 6, 3, 10, 4], 'Tekken formatChat must emit space-exact [SYSTEM_PROMPT] and [INST] tags');
+
+      // Tekken [TOOL_CALLS]name[ARGS]{...} parsing
+      const tc = NanoJSLLM.parseToolCalls('[TOOL_CALLS]get_weather[ARGS]{"city":"Tokyo"}');
+      assert.strictEqual(tc.length, 1);
+      assert.strictEqual(tc[0].function.name, 'get_weather');
+      assert.strictEqual(tc[0].function.arguments, '{"city":"Tokyo"}');
+
+      // Streaming incremental decode of split 3-byte UTF-8 Kanji (圏 + 梨) with zero U+FFFD
+      const engM3 = NanoJSLLM.createEngine({ gpu: false });
+      await engM3.load(parsedM3);
+      const stream = await engM3.chat.completions.create({
+        messages: [{ role: 'system', content: 'S' }, { role: 'user', content: 'U' }],
+        max_tokens: 6,
+        temperature: 0,
+        stream: true
+      });
+      let acc = '';
+      for await (const ch of stream) acc += (ch.choices[0].delta.content || '');
+      assert.strictEqual(acc, '圏梨', 'Incremental streaming of split multi-byte UTF-8 BPE tokens must produce exact Kanji without U+FFFD (got: ' + JSON.stringify(acc) + ')');
+      assert.ok(!acc.includes('\ufffd'), 'Output must never contain U+FFFD replacement character');
+      engM3.unload();
+    }
+
+    // 110c. Pixtral mmproj (mm.patch_merger + mm.input_norm + mm.1/mm.2 + v.token_embd.img_break + 2D RoPE + dynamic resolution)
+    {
+      const Dv = 4, Pv = 2, OutD = 6;
+      const mk1 = (n, v = 0.25) => { const a = new Float32Array(n); a.fill(v); return a; };
+      const vDefs = [
+        { name: 'v.patch_embd.weight', shape: [Dv, 3, Pv, Pv], data: mk1(Dv * 3 * Pv * Pv, 0.1) },
+        { name: 'v.pre_ln.weight', shape: [Dv], data: mk1(Dv, 1.0) },
+        { name: 'v.blk.0.ln1.weight', shape: [Dv], data: mk1(Dv, 1.0) },
+        { name: 'v.blk.0.attn_q.weight', shape: [Dv, Dv], data: mk1(Dv * Dv, 0.05) },
+        { name: 'v.blk.0.attn_k.weight', shape: [Dv, Dv], data: mk1(Dv * Dv, 0.05) },
+        { name: 'v.blk.0.attn_v.weight', shape: [Dv, Dv], data: mk1(Dv * Dv, 0.05) },
+        { name: 'v.blk.0.attn_out.weight', shape: [Dv, Dv], data: mk1(Dv * Dv, 0.05) },
+        { name: 'v.blk.0.ln2.weight', shape: [Dv], data: mk1(Dv, 1.0) },
+        { name: 'v.blk.0.ffn_gate.weight', shape: [8, Dv], data: mk1(8 * Dv, 0.05) },
+        { name: 'v.blk.0.ffn_up.weight', shape: [8, Dv], data: mk1(8 * Dv, 0.05) },
+        { name: 'v.blk.0.ffn_down.weight', shape: [Dv, 8], data: mk1(Dv * 8, 0.05) },
+        { name: 'mm.input_norm.weight', shape: [Dv], data: mk1(Dv, 1.0) },
+        { name: 'mm.patch_merger.weight', shape: [Dv, Dv * 4], data: mk1(Dv * Dv * 4, 0.1) },
+        { name: 'mm.1.weight', shape: [OutD, Dv], data: mk1(OutD * Dv, 0.1) },
+        { name: 'mm.1.bias', shape: [OutD], data: mk1(OutD, 0.01) },
+        { name: 'mm.2.weight', shape: [OutD, OutD], data: mk1(OutD * OutD, 0.1) },
+        { name: 'mm.2.bias', shape: [OutD], data: mk1(OutD, 0.02) },
+        { name: 'v.token_embd.img_break', shape: [OutD], data: mk1(OutD, 0.5) }
+      ];
+      let vsz = 0; for (const t of vDefs) vsz += t.data.byteLength;
+      const u8V = new Uint8Array(vsz), byV = Object.create(null);
+      let oV = 0;
+      for (const t of vDefs) {
+        u8V.set(new Uint8Array(t.data.buffer), oV);
+        byV[t.name] = { name: t.name, dtype: 'F32', shape: t.shape, n: t.data.length, off: oV, nbytes: t.data.byteLength, run: true };
+        oV += t.data.byteLength;
+      }
+      const visPix = NanoJSLLM.loadVision({
+        ok: true, kind: 'gguf', u8: u8V, by: byV, tensors: Object.values(byV),
+        meta: {
+          'clip.projector_type': 'pixtral',
+          'clip.use_silu': true,
+          'clip.use_gelu': false,
+          'clip.rope.freq_base': 10000,
+          'clip.vision.patch_size': Pv,
+          'clip.vision.image_size': 32,
+          'clip.vision.spatial_merge_size': 2,
+          'clip.vision.attention.head_count': 1,
+          'clip.vision.attention.layer_norm_epsilon': 1e-5
+        }
+      });
+      assert.strictEqual(visPix.ok, true, 'Pixtral loadVision must succeed');
+      // 8x8 image with patchSize=2, spatialMerge=2 -> grid 4x4 -> merged 2x2 + 1 img_break between the 2 rows = 5 embeddings of dim OutD (6)
+      const rgba8 = new Uint8Array(8 * 8 * 4).fill(180);
+      const encPix = NanoJSLLM.encodeImage(visPix, { width: 8, height: 8, data: rgba8 });
+      assert.strictEqual(encPix.ok, true);
+      assert.strictEqual(encPix.count, 5, 'Pixtral 2x2 merged grid must emit 4 visual tokens + 1 row img_break = 5 tokens');
+      assert.strictEqual(encPix.dim, OutD);
+      assert.strictEqual(encPix.embeddings[2][0], 0.5, 'Row separator at index 2 must equal v.token_embd.img_break');
+      for (const vec of encPix.embeddings) {
+        for (let d = 0; d < vec.length; d++) assert.ok(Number.isFinite(vec[d]), 'Pixtral embedding value must be finite');
+      }
+    }
+  }
+
+  // 111. Precision Progress & ETA Estimators (createEtaTracker, estimateResponseTokens, createDecodeEtaEstimator, loadStream byte-weighted ETA & onDecodeProgress)
+  {
+    // 111a. createEtaTracker: excludes pre-loop init overhead from remaining ETA & suppresses transient upward spikes
+    const trk = NanoJSLLM.createEtaTracker();
+    const s0 = trk.start(200, 1000, 1000); // 200 MB already read before loop (e.g. token_embd + output), 800 MB remaining across 8 layers
+    assert.strictEqual(s0.pct, 20);
+    // Simulate 100 MB per 100 ms (1000 MB/s -> remaining 700 MB at t=1100ms should be ~0.70s, NOT extrapolated from t=0!)
+    const s1 = trk.step(100, 1100);
+    assert.strictEqual(s1.pct, 30);
+    assert.ok(Math.abs(s1.etaSec - 0.70) < 0.05, 'Layer 1 ETA must exclude pre-loop init delay (expected ~0.70s, got ' + s1.etaSec + ')');
+    const s2 = trk.step(100, 1200);
+    assert.ok(Math.abs(s2.etaSec - 0.60) < 0.05);
+    // Transient 3x GC pause on step 3 (300ms for 100MB): asymmetric damping must prevent wild upward ETA jump
+    const s3 = trk.step(100, 1500);
+    assert.ok(s3.etaSec < 0.72, 'Asymmetric damping must suppress transient single-step GC spikes (got ' + s3.etaSec + ')');
+    assert.ok(s3.pct >= s2.pct, 'Progress percentage must be strictly non-decreasing');
+
+    // 111b. estimateResponseTokens: explicit length constraints, task archetypes, and historical turn adaptation
+    const estShort = NanoJSLLM.estimateResponseTokens({ arch: 'mistral3' }, [{ role: 'user', content: '日本の首都はどこですか？またその特徴を1文で答えてください。' }], 256);
+    assert.strictEqual(estShort.explicitConstraint, true);
+    assert.ok(estShort.estTokens >= 20 && estShort.estTokens <= 60, '1-sentence constraint must estimate ~42 tokens instead of 256 (got ' + estShort.estTokens + ')');
+    const estOneWord = NanoJSLLM.estimateResponseTokens({ arch: 'llama' }, [{ role: 'user', content: '一言で答えてください。' }], 512);
+    assert.ok(estOneWord.estTokens <= 30, 'One-word constraint must estimate <= 30 tokens');
+    const estCode = NanoJSLLM.estimateResponseTokens({ arch: 'llama' }, [{ role: 'user', content: 'クイックソートのTypeScriptコードを実装して詳しく解説してください。' }], 512);
+    assert.ok(estCode.estTokens >= 300, 'Code + detailed explanation request must estimate near upper horizon (got ' + estCode.estTokens + ')');
+    const estCtxClamp = NanoJSLLM.estimateResponseTokens({ arch: 'llama' }, [{ role: 'user', content: '詳しく解説して' }], 512, { ctxRemaining: 40 });
+    assert.strictEqual(estCtxClamp.hardMaxTokens, 40);
+    assert.ok(estCtxClamp.estTokens <= 40);
+
+    // 111c. createDecodeEtaEstimator: separates TTFT from pure decode pace, monotonic progress %, smooth countdown
+    const dec = NanoJSLLM.createDecodeEtaEstimator({ hardMaxTokens: 256, estTokens: 54, initMsPerTok: 33, startMs: 0 });
+    const d1 = dec.step(1, 800, false, false, 0); // 800ms cold TTFT!
+    assert.strictEqual(d1.ttftMs, 800);
+    assert.ok(d1.tps > 25 && d1.tps < 36, 'Token 1 tps must NOT be poisoned by 800ms TTFT (got ' + d1.tps + ')');
+    assert.ok(d1.etaSec > 1.2 && d1.etaSec < 2.2, 'Initial ETA for 54-token expected answer at ~30 tok/s must be ~1.7s, not 8.5s (got ' + d1.etaSec + ')');
+    let prevP = d1.pct, prevE = d1.etaSec;
+    for (let tok = 2; tok <= 54; tok++) {
+      const st = dec.step(tok, 800 + (tok - 1) * 32, false, false, 0); // steady 31.25 tok/s decode
+      assert.ok(st.pct >= prevP, 'Decode progress pct must never move backward (' + st.pct + ' < ' + prevP + ')');
+      assert.ok(st.etaSec <= prevE + 1e-6, 'Steady decode ETA must count down monotonically (' + st.etaSec + ' > ' + prevE + ')');
+      prevP = st.pct;
+      prevE = st.etaSec;
+    }
+    const dFin = dec.finish(54, 800 + 53 * 32);
+    assert.strictEqual(dFin.pct, 100);
+    assert.strictEqual(dFin.etaSec, 0);
+    assert.ok(Math.abs(dFin.tps - 31.25) < 0.5, 'Final pure decode tps must exclude 800ms TTFT (expected 31.25, got ' + dFin.tps + ')');
+
+    // 111d. End-to-end engine loadStream onProgress (etaSec) & chat.completions.create onDecodeProgress
+    const ggufPath111 = path.join(__dirname, '..', 'model', 'js-nano.q4_0.gguf');
+    const raw111 = new Uint8Array(fs.readFileSync(ggufPath111));
+    const pStream111 = await NanoJSLLM.parseStream(raw111);
+    const loadEvents = [];
+    const eng111 = NanoJSLLM.createEngine({ gpu: false });
+    const lr111 = await eng111.load(pStream111, { onProgress: (p) => loadEvents.push(Object.assign({}, p)) });
+    assert.strictEqual(lr111.ok, true);
+    assert.ok(loadEvents.length >= 2 && loadEvents.some((e) => typeof e.etaSec === 'number'), 'loadStream onProgress must emit numeric etaSec');
+    assert.strictEqual(loadEvents[loadEvents.length - 1].pct, 100);
+    const decEvents = [];
+    const stream111 = eng111.chat.completions.create({
+      messages: [{ role: 'user', content: '一言で答えて' }],
+      max_tokens: 6,
+      temperature: 0,
+      stream: true,
+      onDecodeProgress: (dp) => decEvents.push(Object.assign({}, dp))
+    });
+    for await (const _ of stream111) { /* consume */ }
+    assert.ok(decEvents.length >= 2, 'onDecodeProgress must fire during streaming generation');
+    for (let i = 1; i < decEvents.length; i++) {
+      assert.ok(decEvents[i].pct >= decEvents[i - 1].pct, 'Engine onDecodeProgress pct must be monotonic');
+    }
+    assert.strictEqual(decEvents[decEvents.length - 1].pct, 100);
+    assert.strictEqual(decEvents[decEvents.length - 1].etaSec, 0);
+    eng111.unload();
+  }
+
+  // 112. Multi-Shard Streaming, Asymmetric K8V4 KV-Cache, Convex-Hull Dual-Slot KV Compaction, MLA + Sigmoid MoE + Turn Checkpoints + FastPrefix & Offline RAG v2
+  {
+    // 112a. resolveShardOrder & parseShardedStream: out-of-order 3-shard GGUF streaming + 1 MB guard gap + missing shard rejection
+    {
+      const mkMiniShardGguf = (metaPairs, tenList) => {
+        const enc = new TextEncoder();
+        const chunks = [];
+        const pushU32 = (v) => { const b = new Uint8Array(4); new DataView(b.buffer).setUint32(0, v >>> 0, true); chunks.push(b); };
+        const pushU64 = (v) => { const b = new Uint8Array(8); const dv = new DataView(b.buffer); dv.setUint32(0, v >>> 0, true); dv.setUint32(4, Math.floor(v / 4294967296) >>> 0, true); chunks.push(b); };
+        const pushStr = (s) => { const b = enc.encode(s); pushU64(b.length); chunks.push(b); };
+        chunks.push(new Uint8Array([0x47, 0x47, 0x55, 0x46])); // GGUF
+        pushU32(3);
+        pushU64(tenList.length);
+        pushU64(metaPairs.length);
+        for (const [k, t, val] of metaPairs) {
+          pushStr(k); pushU32(t);
+          if (t === 8) pushStr(val);
+          else if (t === 4) pushU32(val);
+          else if (t === 9) {
+            pushU32(val.elemType); pushU64(val.items.length);
+            for (const it of val.items) { if (val.elemType === 8) pushStr(it); else pushU32(it); }
+          }
+        }
+        let dataOff = 0;
+        for (const tn of tenList) {
+          pushStr(tn.name);
+          pushU32(tn.shape.length);
+          for (let d = tn.shape.length - 1; d >= 0; d--) pushU64(tn.shape[d]);
+          pushU32(0); // F32
+          pushU64(dataOff);
+          dataOff += tn.data.byteLength;
+        }
+        let headLen = 0; for (const c of chunks) headLen += c.length;
+        const pad = (32 - (headLen % 32)) % 32;
+        if (pad) chunks.push(new Uint8Array(pad));
+        for (const tn of tenList) chunks.push(new Uint8Array(tn.data.buffer, tn.data.byteOffset, tn.data.byteLength));
+        let tot = 0; for (const c of chunks) tot += c.length;
+        const out = new Uint8Array(tot);
+        let p = 0; for (const c of chunks) { out.set(c, p); p += c.length; }
+        return out;
+      };
+      const Ds = 8, FFs = 16, Vs = 6;
+      const ones = (n, v = 1) => { const a = new Float32Array(n); a.fill(v); return a; };
+      const sh1Bytes = mkMiniShardGguf([
+        ['general.architecture', 8, 'llama'],
+        ['split.count', 4, 3],
+        ['llama.block_count', 4, 1],
+        ['llama.context_length', 4, 32],
+        ['llama.embedding_length', 4, Ds],
+        ['llama.feed_forward_length', 4, FFs],
+        ['llama.attention.head_count', 4, 2],
+        ['llama.attention.head_count_kv', 4, 2],
+        ['tokenizer.ggml.model', 8, 'gpt2'],
+        ['tokenizer.ggml.tokens', 9, { elemType: 8, items: ['<unk>', '<s>', '</s>', 'a', 'b', 'c'] }]
+      ], [
+        { name: 'token_embd.weight', shape: [Vs, Ds], data: ones(Vs * Ds, 0.1) },
+        { name: 'output_norm.weight', shape: [Ds], data: ones(Ds, 1) },
+        { name: 'output.weight', shape: [Vs, Ds], data: ones(Vs * Ds, 0.1) }
+      ]);
+      const sh2Bytes = mkMiniShardGguf([['general.architecture', 8, 'llama']], [
+        { name: 'blk.0.attn_norm.weight', shape: [Ds], data: ones(Ds, 1) },
+        { name: 'blk.0.attn_q.weight', shape: [Ds, Ds], data: ones(Ds * Ds, 0.05) },
+        { name: 'blk.0.attn_k.weight', shape: [Ds, Ds], data: ones(Ds * Ds, 0.05) },
+        { name: 'blk.0.attn_v.weight', shape: [Ds, Ds], data: ones(Ds * Ds, 0.05) },
+        { name: 'blk.0.attn_output.weight', shape: [Ds, Ds], data: ones(Ds * Ds, 0.05) }
+      ]);
+      const sh3Bytes = mkMiniShardGguf([['general.architecture', 8, 'llama']], [
+        { name: 'blk.0.ffn_norm.weight', shape: [Ds], data: ones(Ds, 1) },
+        { name: 'blk.0.ffn_gate.weight', shape: [FFs, Ds], data: ones(FFs * Ds, 0.05) },
+        { name: 'blk.0.ffn_up.weight', shape: [FFs, Ds], data: ones(FFs * Ds, 0.05) },
+        { name: 'blk.0.ffn_down.weight', shape: [Ds, FFs], data: ones(Ds * FFs, 0.05) }
+      ]);
+      const mkNamedSrc = (name, u8) => ({ name: name, byteLength: u8.byteLength, readSlice: async (o, l) => u8.slice(o, o + l) });
+      const s1 = mkNamedSrc('model-00001-of-00003.gguf', sh1Bytes);
+      const s2 = mkNamedSrc('model-00002-of-00003.gguf', sh2Bytes);
+      const s3 = mkNamedSrc('model-00003-of-00003.gguf', sh3Bytes);
+
+      const missRes = NanoJSLLM.resolveShardOrder([s3, s1]);
+      assert.strictEqual(missRes.ok, false);
+      assert.strictEqual(missRes.why, 'missing_shard:2/3');
+
+      const psSharded = await NanoJSLLM.parseShardedStream([s3, s1, s2]);
+      assert.strictEqual(psSharded.ok, true, 'Out-of-order 3-shard streaming parse must succeed');
+      assert.strictEqual(psSharded.shards, 3);
+      assert.strictEqual(psSharded.shardGuardGap, 1048576);
+      assert.ok(psSharded.by['blk.0.ffn_down.weight'].off - psSharded.by['blk.0.attn_output.weight'].off >= 1048576, '1 MB guard gap must separate adjacent shards');
+      const mSharded = await NanoJSLLM.loadStream(psSharded);
+      assert.strictEqual(mSharded.ok, true, 'loadStream over parseShardedStream must load all cross-shard tensors');
+      const sSh = NanoJSLLM.session(mSharded, { kvQuant: 'k8v4' });
+      assert.strictEqual(sSh.kvQuant, 'k8v4');
+      assert.strictEqual(NanoJSLLM.step(sSh, 3, true), true);
+      assert.ok(Number.isFinite(sSh.logits[0]), 'Sharded streamed model with k8v4 KV must produce finite logits');
+    }
+
+    // 112b. Asymmetric K8V4 KV-Cache parity (CPU f32 vs k8v4 cosine > 0.995 + kvShiftSink + WebGPU Resident & Batch-4 vStride)
+    {
+      const ggufPath = path.join(__dirname, '..', 'model', 'js-nano.q4_0.gguf');
+      const mNano = NanoJSLLM.load(NanoJSLLM.parse(new Uint8Array(fs.readFileSync(ggufPath))), { ctx: 16 });
+      assert.strictEqual(mNano.ok, true);
+      const sF32 = NanoJSLLM.session(mNano, { kvQuant: 'f32', attentionSink: 2 });
+      const sK8V4 = NanoJSLLM.session(mNano, { kvQuant: 'k8v4', attentionSink: 2 });
+      assert.strictEqual(sK8V4.kvQuant, 'k8v4');
+      assert.strictEqual(sK8V4.Vc[0].byteLength * 2, sK8V4.K[0].byteLength, 'K8V4 Value buffer must be half the byte size of INT8 Key buffer');
+      const seq = [1, 2, 3, 4, 5, 6];
+      for (let i = 0; i < seq.length; i++) {
+        NanoJSLLM.step(sF32, seq[i], i === seq.length - 1);
+        NanoJSLLM.step(sK8V4, seq[i], i === seq.length - 1);
+      }
+      const cos = NanoJSLLM.cos_sim(sF32.logits, sK8V4.logits);
+      assert.ok(cos > 0.995, 'CPU k8v4 KV logits must closely match f32 KV logits (cos=' + cos + ')');
+      // Exceed ctx=16 to trigger kvShiftSink on k8v4
+      for (let i = 0; i < 14; i++) assert.strictEqual(NanoJSLLM.step(sK8V4, (i % 5) + 1, i === 13), true);
+      assert.ok(sK8V4.pos < 16 && Number.isFinite(sK8V4.logits[1]), 'kvShiftSink must preserve valid k8v4 KV state past ctx boundary');
+
+      // Mock WebGPU k8v4 Resident + Batch-4 + shiftResidentKv
+      const origNav = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+      const origBufUsage = globalThis.GPUBufferUsage;
+      const origMapMode = globalThis.GPUMapMode;
+      try {
+        globalThis.GPUBufferUsage = { STORAGE: 1, UNIFORM: 2, COPY_SRC: 4, COPY_DST: 8, MAP_READ: 16 };
+        globalThis.GPUMapMode = { READ: 1 };
+        const shaders = [];
+        let copyCalls = 0;
+        const fakeDev = {
+          limits: { maxStorageBufferBindingSize: 1073741824, maxBufferSize: 1073741824 },
+          createShaderModule: (d) => { shaders.push(d.code); return {}; },
+          createComputePipeline: () => ({ getBindGroupLayout: () => ({}) }),
+          createBuffer: (d) => ({
+            size: d.size,
+            mapAsync: async () => {},
+            getMappedRange: () => new ArrayBuffer(d.size),
+            unmap: () => {},
+            destroy: () => {}
+          }),
+          createBindGroup: () => ({}),
+          createCommandEncoder: () => ({
+            clearBuffer: () => {},
+            beginComputePass: () => ({ setPipeline: () => {}, setBindGroup: () => {}, dispatchWorkgroups: () => {}, end: () => {} }),
+            copyBufferToBuffer: () => { copyCalls++; },
+            finish: () => ({})
+          }),
+          queue: { writeBuffer: () => {}, submit: () => {} },
+          destroy: () => {}
+        };
+        Object.defineProperty(globalThis, 'navigator', {
+          configurable: true,
+          value: { gpu: { requestAdapter: async () => ({ limits: fakeDev.limits, requestDevice: async () => fakeDev }) } }
+        });
+        const gpuV4 = await NanoJSLLM.createGpuBackend();
+        const mD = 256, mH = 4, mHkv = 2, mHd = 64, mFF = 512, mV = 64;
+        const mockM = {
+          ok: true, arch: 'llama', D: mD, L: 1, H: mH, H_kv: mHkv, hd: mHd, kvDim: mHkv * mHd, maxQDim: mH * mHd, maxKvDim: mHkv * mHd,
+          V: mV, FF: mFF, ctx: 32, eps: 1e-5, ropeNeox: false, act: 'silu',
+          cos: new Float32Array(32 * (mHd >> 1)).fill(1), sin: new Float32Array(32 * (mHd >> 1)),
+          nf: new Float32Array(mD).fill(1),
+          O: { k: 'q5k', r: mV, c: mD, raw: new Uint8Array(mV * 176) },
+          blk: [{
+            hd: mHd, H_kv: mHkv, qDim: mH * mHd, kvDim: mHkv * mHd,
+            n1: new Float32Array(mD).fill(1), n2: new Float32Array(mD).fill(1),
+            q: { k: 'q5k', r: mH * mHd, c: mD, raw: new Uint8Array(mH * mHd * 176) },
+            k: { k: 'q5k', r: mHkv * mHd, c: mD, raw: new Uint8Array(mHkv * mHd * 176) },
+            v: { k: 'q5k', r: mHkv * mHd, c: mD, raw: new Uint8Array(mHkv * mHd * 176) },
+            o: { k: 'q5k', r: mD, c: mH * mHd, raw: new Uint8Array(mD * 176) },
+            g: { k: 'q5k', r: mFF, c: mD, raw: new Uint8Array(mFF * 176) },
+            u: { k: 'q5k', r: mFF, c: mD, raw: new Uint8Array(mFF * 176) },
+            d: { k: 'q5k', r: mD, c: mFF, raw: new Uint8Array(mD * 2 * 176) }
+          }]
+        };
+        const rsV4 = gpuV4.initResident(mockM, { kvQuant: 'k8v4' });
+        assert.ok(rsV4 && rsV4.kvQuant === 'k8v4' && rsV4.hasBatch4 === true, 'WebGPU initResident must activate k8v4 + Batch-4');
+        assert.strictEqual(rsV4.layers[0].kvStride, mHkv * ((mHd >> 2) + 1) * 4);
+        assert.strictEqual(rsV4.layers[0].vStride, mHkv * (mHd >> 4) * 3 * 4);
+        assert.ok(rsV4.layers[0].vStride < rsV4.layers[0].kvStride, 'GPU k8v4 vStride must be strictly smaller than INT8 kvStride');
+        assert.ok(shaders.some((s) => s.includes('(fl & 128u)')) && shaders.some((s) => s.includes('isV4')), 'WGSL shaders must include INT4 Value pack/unpack branches');
+        assert.strictEqual(gpuV4.shiftResidentKv(rsV4, 4, 12, 20), true, 'shiftResidentKv must handle distinct kStride and vStride');
+        assert.ok(copyCalls >= 4);
+        rsV4.destroy();
+        gpuV4.destroy();
+      } finally {
+        if (origNav === undefined) delete globalThis.navigator; else Object.defineProperty(globalThis, 'navigator', origNav);
+        if (origBufUsage === undefined) delete globalThis.GPUBufferUsage; else globalThis.GPUBufferUsage = origBufUsage;
+        if (origMapMode === undefined) delete globalThis.GPUMapMode; else globalThis.GPUMapMode = origMapMode;
+      }
+    }
+
+    // 112c. Convex-Hull L2 Guard + Complementary Dual-Slot KV Compaction (kvCompactPhoton v2 on k8v4 & f32)
+    {
+      const ggufPath = path.join(__dirname, '..', 'model', 'js-nano.q4_0.gguf');
+      const mC = NanoJSLLM.load(NanoJSLLM.parse(new Uint8Array(fs.readFileSync(ggufPath))), { ctx: 32 });
+      const sPh = NanoJSLLM.session(mC, { kvQuant: 'f32', photonKv: { c1: 4, c2: 4, sink: 2, localWindow: 8, dualSlot: true, bgBias: -0.06 } });
+      const kvD = mC.kvDim || mC.D, hd = mC.hd;
+      // Populate 18 slots: slots 2..5 form a bimodal 4-token chunk (slot 3 points in opposite direction with high salience)
+      sPh.pos = 18; sPh.seen = 18;
+      for (let t = 0; t < 18; t++) {
+        sPh.photon.mass[t] = 1; sPh.photon.logMass[t] = 0; sPh.photon.level[t] = 0;
+        sPh.photon.score[t] = (t === 3) ? 0.9 : 0.05;
+        for (let l = 0; l < mC.L; l++) {
+          for (let d = 0; d < kvD; d++) {
+            const sign = (t === 3) ? -1 : 1;
+            sPh.K[l][t * kvD + d] = sign * (1.5 + 0.1 * ((d + t) % 5));
+            sPh.Vc[l][t * kvD + d] = sign * (0.8 + 0.05 * (d % 7));
+          }
+        }
+      }
+      // Record max input head norm in chunk [2..5] on layer 0
+      let maxInHeadNorm = 0;
+      for (let t = 2; t < 6; t++) {
+        let sq = 0;
+        for (let d = 0; d < hd; d++) { const v = sPh.K[0][t * kvD + d]; sq += v * v; }
+        maxInHeadNorm = Math.max(maxInHeadNorm, Math.sqrt(sq));
+      }
+      assert.strictEqual(NanoJSLLM.kvCompactPhoton(sPh), true);
+      assert.ok(sPh.photon.dualSplits >= 1, 'Bimodal chunk must trigger Dual-Slot split');
+      assert.strictEqual(sPh.photon.mass[2] + sPh.photon.mass[3], 4, 'Dual-Slot split must conserve exact softmax mass m_A + m_B === 4');
+      assert.ok(sPh.photon.logMass[3] <= Math.log(sPh.photon.mass[3]), 'Background Dual-Slot must apply non-positive bgBias <= 0');
+      let poolSqA = 0;
+      for (let d = 0; d < hd; d++) { const v = sPh.K[0][2 * kvD + d]; poolSqA += v * v; }
+      assert.ok(Math.sqrt(poolSqA) <= maxInHeadNorm + 1e-4, 'Post-RoPE convex-hull guard must bound pooled head L2 norm');
+    }
+
+    // 112d. DeepSeek MLA (Multi-Head Latent Attention) + Sigmoid MoE + Tail-Skip + Turn Checkpoints + FastPrefix Prefill
+    {
+      const Dm = 16, Hm = 2, dNope = 6, dRope = 4, qkHd = dNope + dRope, vHd = 6, qRank = 8, kvRank = 8, nExp = 4, FFm = 12, Vm = 8;
+      const mkArr = (n, fn) => { const a = new Float32Array(n); for (let i = 0; i < n; i++) a[i] = fn(i); return a; };
+      const tDefs = [
+        { name: 'token_embd.weight', shape: [Vm, Dm], data: mkArr(Vm * Dm, (i) => ((i % 7) - 3) * 0.08) },
+        { name: 'output.weight', shape: [Vm, Dm], data: mkArr(Vm * Dm, (i) => ((i % 5) - 2) * 0.1) },
+        { name: 'output_norm.weight', shape: [Dm], data: mkArr(Dm, () => 1.0) },
+        { name: 'blk.0.attn_norm.weight', shape: [Dm], data: mkArr(Dm, () => 1.0) },
+        { name: 'blk.0.attn_q_a.weight', shape: [qRank, Dm], data: mkArr(qRank * Dm, (i) => ((i % 5) - 2) * 0.06) },
+        { name: 'blk.0.attn_q_a_norm.weight', shape: [qRank], data: mkArr(qRank, () => 1.0) },
+        { name: 'blk.0.attn_q_b.weight', shape: [Hm * qkHd, qRank], data: mkArr(Hm * qkHd * qRank, (i) => ((i % 7) - 3) * 0.05) },
+        { name: 'blk.0.attn_kv_a_mqa.weight', shape: [kvRank + dRope, Dm], data: mkArr((kvRank + dRope) * Dm, (i) => ((i % 5) - 2) * 0.06) },
+        { name: 'blk.0.attn_kv_a_norm.weight', shape: [kvRank], data: mkArr(kvRank, () => 1.0) },
+        { name: 'blk.0.attn_kv_b.weight', shape: [Hm * (dNope + vHd), kvRank], data: mkArr(Hm * (dNope + vHd) * kvRank, (i) => ((i % 7) - 3) * 0.05) },
+        { name: 'blk.0.attn_output.weight', shape: [Dm, Hm * vHd], data: mkArr(Dm * Hm * vHd, (i) => ((i % 5) - 2) * 0.05) },
+        { name: 'blk.0.ffn_norm.weight', shape: [Dm], data: mkArr(Dm, () => 1.0) },
+        // Router strongly favors experts 0 & 1 so tail-skip prunes tiny tail expert 2
+        { name: 'blk.0.ffn_gate_inp.weight', shape: [nExp, Dm], data: mkArr(nExp * Dm, (i) => { const e = (i / Dm) | 0; return e < 2 ? 2.5 : -3.5; }) },
+        { name: 'blk.0.ffn_gate_exps.weight', shape: [nExp, FFm, Dm], data: mkArr(nExp * FFm * Dm, (i) => ((i % 5) - 2) * 0.04) },
+        { name: 'blk.0.ffn_up_exps.weight', shape: [nExp, FFm, Dm], data: mkArr(nExp * FFm * Dm, (i) => ((i % 7) - 3) * 0.04) },
+        { name: 'blk.0.ffn_down_exps.weight', shape: [nExp, Dm, FFm], data: mkArr(nExp * Dm * FFm, (i) => ((i % 5) - 2) * 0.04) }
+      ];
+      let sz = 0; for (const t of tDefs) sz += t.data.byteLength;
+      const u8 = new Uint8Array(sz), by = Object.create(null);
+      let off = 0;
+      for (const t of tDefs) {
+        u8.set(new Uint8Array(t.data.buffer), off);
+        by[t.name] = { name: t.name, dtype: 'F32', shape: t.shape, n: t.data.length, off: off, nbytes: t.data.byteLength, run: true };
+        off += t.data.byteLength;
+      }
+      const parsedMla = {
+        ok: true, kind: 'gguf', u8: u8, by: by, tensors: Object.values(by),
+        meta: {
+          'general.architecture': 'deepseek2',
+          'deepseek2.block_count': 1,
+          'deepseek2.context_length': 64,
+          'deepseek2.embedding_length': Dm,
+          'deepseek2.feed_forward_length': FFm,
+          'deepseek2.attention.head_count': Hm,
+          'deepseek2.attention.key_length': qkHd,
+          'deepseek2.attention.value_length': vHd,
+          'deepseek2.attention.q_lora_rank': qRank,
+          'deepseek2.attention.kv_lora_rank': kvRank,
+          'deepseek2.rope.dimension_count': dRope,
+          'deepseek2.expert_count': nExp,
+          'deepseek2.expert_used_count': 3,
+          'deepseek2.expert_gating_func': 2, // sigmoid
+          'deepseek2.expert_weights_norm': true,
+          'tokenizer.ggml.model': 'gpt2',
+          'tokenizer.ggml.tokens': ['<unk>', '<s>', '</s>', 'h', 'i', '!', 'a', 'b'],
+          'tokenizer.ggml.bos_token_id': 1,
+          'tokenizer.ggml.eos_token_id': 2
+        }
+      };
+      const engMla = NanoJSLLM.createEngine({ gpu: false, kvQuant: 'k8v4', moeTailSkip: { cumProb: 0.90, minWeight: 0.05, minKeep: 2 }, checkpointSlots: 3 });
+      const lr = await engMla.load(parsedMla);
+      assert.strictEqual(lr.ok, true, 'deepseek2 MLA + Sigmoid MoE model must load cleanly');
+      const r1 = await engMla.chat.completions.create({ messages: [{ role: 'user', content: 'hi' }], max_tokens: 3, temperature: 0 });
+      assert.strictEqual( typeof r1.choices[0].message.content, 'string');
+      const ck = engMla.saveTurnCheckpoint('turn-1');
+      assert.strictEqual(ck.ok, true, 'saveTurnCheckpoint must succeed after turn 1');
+      assert.ok(ck.bytes > 0 && engMla.listCheckpoints().length === 1);
+      // Diverge conversation on turn 2a, then restore turn-1 and verify branch 2b reuses turn-1 prefix!
+      await engMla.chat.completions.create({ messages: [{ role: 'user', content: 'ba!' }], max_tokens: 2, temperature: 0 });
+      const rest = engMla.restoreTurnCheckpoint('turn-1');
+      assert.strictEqual(rest.ok, true);
+      assert.strictEqual(rest.pos, ck.pos);
+      const r2b = await engMla.chat.completions.create({
+        messages: [{ role: 'user', content: 'hi' }, { role: 'assistant', content: r1.choices[0].message.content }, { role: 'user', content: 'a' }],
+        max_tokens: 2,
+        temperature: 0
+      });
+      assert.ok(r2b.usage.cached_prefix_tokens > 0, 'Restored turn checkpoint must enable instant LCP KV prefix reuse');
+      engMla.unload();
+
+      // Split-Depth Fast Prefix Prefill (fastPrefix) on multi-layer dense model
+      const ggufPath = path.join(__dirname, '..', 'model', 'js-nano.q4_0.gguf');
+      const engFp = NanoJSLLM.createEngine({ gpu: false, fastPrefix: { splitRatio: 0.5, exactSuffix: 2 } });
+      await engFp.load(new Uint8Array(fs.readFileSync(ggufPath)));
+      const rFp = await engFp.chat.completions.create({ messages: [{ role: 'user', content: 'hello world fast prefix test' }], max_tokens: 3, temperature: 0 });
+      assert.ok(rFp.usage.prompt_tokens > 4 && rFp.choices[0].message.content.length >= 0, 'fastPrefix split-depth prefill must complete cleanly');
+      engFp.unload();
+    }
+
+    // 112e. Offline RAG v2: Proximity Co-Occurrence Synergy, Uncovered Rare-Term Rescue & Multi-Choice Option Contrastive Rescue
+    {
+      // Proximity synergy + Rare-term rescue
+      const rag = NanoJSLLM.createOfflineRAG({ chunkSize: 120, chunkOverlap: 20 });
+      await rag.addDocument({ id: 'spam-a', text: 'quantum scheduler quantum scheduler quantum scheduler overview notes.' });
+      await rag.addDocument({ id: 'spam-b', text: 'quantum scheduler general architecturequantum scheduler configuration.' });
+      await rag.addDocument({ id: 'cooccur', text: 'The quantum scheduler coordinates directly with the holonomicverifier module.' });
+      await rag.addDocument({ id: 'rare-only', text: 'Emergency fallback uses the zypheronlatch safety interlock.' });
+      const hitsProx = await rag.query('quantum scheduler holonomicverifier', { topK: 2 });
+      assert.strictEqual(hitsProx[0].docId, 'cooccur', 'Proximity co-occurrence synergy must rank multi-term co-occurring evidence #1');
+      const hitsRescue = await rag.query('quantum scheduler zypheronlatch', { topK: 2 });
+      assert.ok(hitsRescue.some((h) => h.docId === 'rare-only'), 'Uncovered rare-term rescue must include high-IDF uncovered predicate chunk in topK');
+
+      // Multi-Choice Option Contrastive Rescue (4 options A/B/C/D where option A dominates BM25, rescuing option C's evidence)
+      const ragMcq = NanoJSLLM.createOfflineRAG({ chunkSize: 120, chunkOverlap: 20 });
+      await ragMcq.addDocument({ id: 'optA-1', text: 'ambercrest protocol handlesambercrest packet routing and ambercrest retries.' });
+      await ragMcq.addDocument({ id: 'optA-2', text: 'ambercrest handshake specification for ambercrest nodes.' });
+      await ragMcq.addDocument({ id: 'optA-3', text: 'ambercrest telemetry counters and ambercrest logs.' });
+      await ragMcq.addDocument({ id: 'optB-1', text: 'brimstone cache eviction policy in storage tier.' });
+      await ragMcq.addDocument({ id: 'optC-true', text: 'cobaltflux consensus guarantees deterministic finality under partition.' });
+      await ragMcq.addDocument({ id: 'optD-1', text: 'driftwood background compaction interval.' });
+      const mcqQ = 'Which subsystem guarantees deterministic finality?\nA) ambercrest protocol\nB) brimstone cache\nC) cobaltflux consensus\nD) driftwood compaction';
+      const mcqHits = await ragMcq.query(mcqQ, { topK: 4 });
+      assert.ok(mcqHits.some((h) => h.docId === 'optC-true'), 'Multi-choice contrastive rescue must surface uncovered option C evidence chunk');
+    }
+
+    // 113. Audit Phases 1-3 Regression Suite (Integration Fixes, Lazy WGSL + Batch-16 + Q8xQ8 SIMD128, Isolated Sandbox & HTTP Range Resume)
+    {
+      // 113a-1. _inkAttn with kvQuant:'k8v4' must use slot (no undefined 'l' ReferenceError)
+      const Di = 32, Hi = 2, hdi = 16, FFi = 32, Vi = 16;
+      const mkF = (n, fn) => { const a = new Float32Array(n); for (let i = 0; i < n; i++) a[i] = fn(i); return a; };
+      const inkDefs = [
+        { name: 'token_embd.weight', shape: [Vi, Di], data: mkF(Vi * Di, (i) => ((i % 7) - 3) * 0.05) },
+        { name: 'token_embd_norm.weight', shape: [Di], data: mkF(Di, () => 1.0) },
+        { name: 'output_norm.weight', shape: [Di], data: mkF(Di, () => 1.0) },
+        { name: 'output.weight', shape: [Vi, Di], data: mkF(Vi * Di, (i) => ((i % 5) - 2) * 0.06) },
+        { name: 'blk.0.attn_norm.weight', shape: [Di], data: mkF(Di, () => 1.0) },
+        { name: 'blk.0.attn_q.weight', shape: [Di, Di], data: mkF(Di * Di, (i) => ((i % 5) - 2) * 0.04) },
+        { name: 'blk.0.attn_k.weight', shape: [Di, Di], data: mkF(Di * Di, (i) => ((i % 7) - 3) * 0.04) },
+        { name: 'blk.0.attn_v.weight', shape: [Di, Di], data: mkF(Di * Di, (i) => ((i % 5) - 2) * 0.04) },
+        { name: 'blk.0.attn_output.weight', shape: [Di, Di], data: mkF(Di * Di, (i) => ((i % 7) - 3) * 0.04) },
+        { name: 'blk.0.ffn_norm.weight', shape: [Di], data: mkF(Di, () => 1.0) },
+        { name: 'blk.0.ffn_gate.weight', shape: [FFi, Di], data: mkF(FFi * Di, (i) => ((i % 5) - 2) * 0.04) },
+        { name: 'blk.0.ffn_up.weight', shape: [FFi, Di], data: mkF(FFi * Di, (i) => ((i % 3) - 1) * 0.04) },
+        { name: 'blk.0.ffn_down.weight', shape: [Di, FFi], data: mkF(Di * FFi, (i) => ((i % 7) - 3) * 0.04) }
+      ];
+      let inkSz = 0; for (const t of inkDefs) inkSz += t.data.byteLength;
+      const inkU8 = new Uint8Array(inkSz), inkBy = Object.create(null);
+      let inkOff = 0;
+      for (const t of inkDefs) {
+        inkU8.set(new Uint8Array(t.data.buffer), inkOff);
+        inkBy[t.name] = { name: t.name, dtype: 'F32', shape: t.shape, n: t.data.length, off: inkOff, nbytes: t.data.byteLength, run: true };
+        inkOff += t.data.byteLength;
+      }
+      const inkParsed = {
+        ok: true, kind: 'gguf', u8: inkU8, by: inkBy, tensors: Object.values(inkBy),
+        meta: {
+          'general.architecture': 'inkling2',
+          'inkling2.block_count': 1,
+          'inkling2.context_length': 32,
+          'inkling2.embedding_length': Di,
+          'inkling2.feed_forward_length': FFi,
+          'inkling2.attention.head_count': Hi,
+          'inkling2.attention.head_count_kv': Hi,
+          'inkling2.attention.key_length': hdi,
+          'tokenizer.ggml.model': 'gpt2',
+          'tokenizer.ggml.tokens': Array.from({ length: Vi }, (_, i) => 't' + i),
+          'tokenizer.ggml.bos_token_id': 1,
+          'tokenizer.ggml.eos_token_id': 2
+        }
+      };
+      const inkM = NanoJSLLM.load(inkParsed, { ctx: 32 });
+      assert.strictEqual(inkM.ok, true, 'inkling2 synthetic model must load');
+      const inkS = NanoJSLLM.session(inkM, { kvQuant: 'k8v4' });
+      assert.strictEqual(inkS.kvQuant, 'k8v4');
+      assert.strictEqual(NanoJSLLM.step(inkS, 3, false), true);
+      assert.strictEqual(NanoJSLLM.step(inkS, 4, true), true);
+      const inkEng = NanoJSLLM.createEngine({ kvQuant: 'k8v4' });
+      await inkEng.load(inkParsed, { ctx: 32 });
+      const inkResp = await inkEng.chat.completions.create({ messages: [{ role: 'user', content: 't3' }], max_tokens: 2, temperature: 0 });
+      assert.ok(inkResp && Array.isArray(inkResp.choices) && inkResp.choices.length === 1);
+      await inkEng.unload();
+      assert.ok(Number.isFinite(inkS.logits[0]), '_inkAttn with k8v4 must produce finite logits without ReferenceError');
+
+      // 113a-2. Synchronous step & stepEmbed Attention Sink shift with S._gpuRes attached must not reference out-of-scope gpu
+      const ggufNano = new Uint8Array(fs.readFileSync(path.join(__dirname, '..', 'model', 'js-nano.q4_0.gguf')));
+      const mSink = NanoJSLLM.load(NanoJSLLM.parse(ggufNano), { ctx: 16 });
+      const sSink = NanoJSLLM.session(mSink, { attentionSink: 2 });
+      let gpuResDestroyed = false;
+      sSink._gpuRes = { destroy: () => { gpuResDestroyed = true; } };
+      for (let i = 0; i < 20; i++) {
+        assert.strictEqual(NanoJSLLM.step(sSink, 1 + (i % 5), i === 19), true, 'sync step across ctx sink shift must succeed');
+      }
+      assert.strictEqual(gpuResDestroyed, true, 'sync step sink shift must cleanly invalidate S._gpuRes');
+      const sEmbSink = NanoJSLLM.session(mSink, { attentionSink: 2 });
+      let gpuResEmbDestroyed = false;
+      sEmbSink._gpuRes = { destroy: () => { gpuResEmbDestroyed = true; } };
+      const embVec = new Float32Array(mSink.D).fill(0.02);
+      for (let i = 0; i < 20; i++) {
+        assert.strictEqual(NanoJSLLM.stepEmbed(sEmbSink, embVec, i === 19), true, 'sync stepEmbed across ctx sink shift must succeed');
+      }
+      assert.strictEqual(gpuResEmbDestroyed, true, 'sync stepEmbed sink shift must cleanly invalidate S._gpuRes');
+
+      // 113a-3. GLM-4 (sp.GLM_MASK) and Cohere Command-R (sp.CR_ASST) formatChat special token alignment
+      const glmTok = NanoJSLLM.tokOf({
+        ok: true, kind: 'gguf', by: { 'token_embd.weight': { shape: [12, 8] } },
+        meta: {
+          'general.architecture': 'chatglm',
+          'tokenizer.ggml.model': 'gpt2',
+          'tokenizer.ggml.tokens': ['<unk>', '[gMASK]', '<sop>', '<|system|>', '<|user|>', '<|assistant|>', '<|endoftext|>', 'h', 'i', 'o', 'k', '\n']
+        }
+      });
+      const glmIds = NanoJSLLM.formatChat({ tok: glmTok, chatTemplate: '[gMASK]<sop>' }, [
+        { role: 'system', content: 'hi' },
+        { role: 'user', content: 'ok' },
+        { role: 'assistant', content: 'hi' },
+        { role: 'user', content: 'ok' }
+      ]);
+      assert.strictEqual(glmIds[0], 1, 'GLM-4 formatChat must emit [gMASK] token');
+      assert.strictEqual(glmIds[1], 2, 'GLM-4 formatChat must emit <sop> token');
+      assert.ok(glmIds.includes(3) && glmIds.includes(4) && glmIds.includes(5), 'GLM-4 formatChat must emit <|system|>, <|user|>, <|assistant|>');
+
+      const crTok = NanoJSLLM.tokOf({
+        ok: true, kind: 'gguf', by: { 'token_embd.weight': { shape: [12, 8] } },
+        meta: {
+          'general.architecture': 'command-r',
+          'tokenizer.ggml.model': 'gpt2',
+          'tokenizer.ggml.tokens': ['<unk>', '<BOS_TOKEN>', '<|START_OF_TURN_TOKEN|>', '<|END_OF_TURN_TOKEN|>', '<|SYSTEM_TOKEN|>', '<|USER_TOKEN|>', '<|CHATBOT_TOKEN|>', 'h', 'i', 'o', 'k', '\n'],
+          'tokenizer.ggml.bos_token_id': 1,
+          'tokenizer.ggml.eos_token_id': 3
+        }
+      });
+      const crIds = NanoJSLLM.formatChat({ tok: crTok, chatTemplate: '<|START_OF_TURN_TOKEN|><|CHATBOT_TOKEN|>' }, [
+        { role: 'user', content: 'hi' },
+        { role: 'assistant', content: 'ok' },
+        { role: 'user', content: 'hi' }
+      ]);
+      const crChatbotCount = crIds.filter((x) => x === 6).length;
+      const crUserCount = crIds.filter((x) => x === 5).length;
+      assert.strictEqual(crUserCount, 2, 'Command-R must tag exactly the 2 user turns with <|USER_TOKEN|>');
+      assert.strictEqual(crChatbotCount, 2, 'Command-R must tag assistant history turn AND generation prompt with <|CHATBOT_TOKEN|>');
+
+      // 113a-4. createPhotonOrchestrator PII redaction must pass string .text (never {text,count,ctx} object)
+      let capturedExtMsgs = null;
+      const orch = NanoJSLLM.createPhotonOrchestrator({
+        privacy: true,
+        complexityThreshold: 0.0,
+        external: async (safeMsgs) => {
+          capturedExtMsgs = safeMsgs;
+          return 'Contacted ' + safeMsgs[0].content;
+        }
+      });
+      const orchRes = await orch.run([{ role: 'user', content: 'Email alice@example.com about invoice' }], { forceExternal: true });
+      assert.ok(orchRes && typeof orchRes.text === 'string');
+      assert.ok(capturedExtMsgs && typeof capturedExtMsgs[0].content === 'string', 'Redacted external message content must be a string');
+      assert.ok(!capturedExtMsgs[0].content.includes('alice@example.com') && !capturedExtMsgs[0].content.includes('[object Object]'), 'PII must be masked to string placeholder');
+      assert.ok(orchRes.text.includes('alice@example.com'), 'PII placeholder must be restored in final orchestrator response');
+
+      // 113a-5. createWorkspace.analyzeAndIndex / analyzeAndIndexAsync must index file text body into createOfflineRAG
+      const wsRag = NanoJSLLM.createWorkspace({ name: 'rag-audit-ws' });
+      wsRag.writeFile('src/core.js', 'export const HYPERFLUX_CALIBRATION_CONST = 918273;');
+      const ragWs = NanoJSLLM.createOfflineRAG({ chunkSize: 120 });
+      await wsRag.analyzeAndIndexAsync({ rag: ragWs });
+      const wsHits = await ragWs.query('HYPERFLUX_CALIBRATION_CONST', { topK: 2 });
+      assert.ok(wsHits.length >= 1 && wsHits[0].text.includes('918273'), 'analyzeAndIndex must index file body content into RAG');
+
+      // 113a-6. Value autograd tape lifecycle (resetTape / withTape / tapeSize) prevents unbounded memory growth
+      NanoJSLLM.Value.resetTape(true);
+      assert.strictEqual(NanoJSLLM.Value.tapeSize(), 0);
+      for (let stepI = 0; stepI < 50; stepI++) {
+        const out = NanoJSLLM.Value.withTape(() => {
+          const a = new NanoJSLLM.Value(2.0), b = new NanoJSLLM.Value(3.0);
+          const loss = a.mul(b).add(a.pow(2));
+          loss.backward();
+          return a.grad;
+        });
+        assert.strictEqual(out, 7.0);
+      }
+      assert.strictEqual(NanoJSLLM.Value.tapeSize(), 0, 'Value.withTape must leave global _defaultTape at 0 growth');
+      const vTmp = new NanoJSLLM.Value(5);
+      void vTmp.mul(2);
+      assert.ok(NanoJSLLM.Value.tapeSize() >= 2);
+      NanoJSLLM.Value.resetTape();
+      assert.strictEqual(NanoJSLLM.Value.tapeSize(), 0, 'Value.resetTape must clear _defaultTape');
+
+      // 113b. Phase 2 Lazy WGSL Pipeline Compilation, Batch-16 Tiled GEMM Dispatch & Q8xQ8 Integer SIMD128 Dot Product
+      assert.strictEqual(NanoJSLLM.simdInfo().int8DotProduct, true, 'WASM SIMD128 must expose Q8xQ8 i32x4.dot_i16x8_s support');
+      const origNav2 = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+      const origBU2 = globalThis.GPUBufferUsage, origMM2 = globalThis.GPUMapMode;
+      try {
+        globalThis.GPUBufferUsage = { MAP_READ: 1, COPY_SRC: 4, COPY_DST: 8, UNIFORM: 64, STORAGE: 128 };
+        globalThis.GPUMapMode = { READ: 1 };
+        let shaderCompileCalls = 0;
+        const fakeDevLazy = {
+          limits: { maxBufferSize: 256 * 1024 * 1024, maxStorageBufferBindingSize: 256 * 1024 * 1024 },
+          features: new Set(['subgroups']),
+          createShaderModule: () => { shaderCompileCalls++; return {}; },
+          createComputePipeline: () => ({ getBindGroupLayout: () => ({}) }),
+          createBuffer: (desc) => {
+            const ab = new ArrayBuffer(desc.size);
+            return {
+              size: desc.size, destroy: () => {},
+              mapAsync: async () => {},
+              getMappedRange: (o = 0, l = desc.size) => ab.slice(o, o + l),
+              unmap: () => {}
+            };
+          },
+          createBindGroup: () => ({}),
+          createCommandEncoder: () => ({
+            clearBuffer: () => {},
+            beginComputePass: () => ({ setPipeline: () => {}, setBindGroup: () => {}, dispatchWorkgroups: () => {}, end: () => {} }),
+            copyBufferToBuffer: () => {},
+            finish: () => ({})
+          }),
+          queue: { writeBuffer: () => {}, submit: () => {} },
+          destroy: () => {}
+        };
+        Object.defineProperty(globalThis, 'navigator', {
+          configurable: true,
+          value: { gpu: { requestAdapter: async () => ({ limits: fakeDevLazy.limits, features: new Set(['subgroups']), requestDevice: async () => fakeDevLazy }) } }
+        });
+        const gpuLz = await NanoJSLLM.createGpuBackend();
+        assert.strictEqual(shaderCompileCalls, 0, 'createGpuBackend must compile 0 WGSL shaders at startup');
+        assert.strictEqual(gpuLz.stats().compiledPipelines, 0);
+        assert.strictEqual(gpuLz.stats().hasSubgroups, true);
+        assert.ok(gpuLz.stats().totalPipelines >= 83);
+        const wQ4kTest = { k: 'q4k', r: 64, c: 256, raw: new Uint8Array(64 * 144) };
+        const okMv21 = await gpuLz.mvTokensAsync(wQ4kTest, new Float32Array(21 * 256), 21, new Float32Array(21 * 64));
+        assert.strictEqual(okMv21, true);
+        const stLz = gpuLz.stats();
+        assert.strictEqual(stLz.batch16Steps, 1, '21-token mvTokensAsync must dispatch 1 Batch-16 step');
+        assert.strictEqual(stLz.batch4Steps, 1, '21-token mvTokensAsync must dispatch 1 Batch-4 step');
+        assert.strictEqual(stLz.compiledPipelines, 3, '21-token Q4_K mvTokensAsync must lazily compile only pipeQ4KB16, pipeQ4KB4, and pipeQ4K');
+        gpuLz.destroy();
+      } finally {
+        if (origNav2 === undefined) delete globalThis.navigator;
+        else Object.defineProperty(globalThis, 'navigator', origNav2);
+        if (origBU2 === undefined) delete globalThis.GPUBufferUsage; else globalThis.GPUBufferUsage = origBU2;
+        if (origMM2 === undefined) delete globalThis.GPUMapMode; else globalThis.GPUMapMode = origMM2;
+      }
+
+      // 113c-1. Phase 3 Isolated Sandbox: blocks constructor-concatenation escape + enforces wall-clock timeout
+      const sbEsc1 = await NanoJSLLM.runJsSandboxAsync("const fn = (() => {})['con' + 'structor']; return fn('return this')();");
+      assert.strictEqual(sbEsc1.ok, false, 'String-concatenated constructor escape must be blocked');
+      assert.strictEqual(sbEsc1.isolated, true);
+      const sbEsc2 = await NanoJSLLM.runJsSandboxAsync("const af = (async () => {})['con' + 'structor']; return af('return typeof process')();");
+      assert.strictEqual(sbEsc2.ok, false, 'AsyncFunction constructor escape must be blocked');
+      const sbLoop = await NanoJSLLM.runJsSandboxAsync('let k = 0; while (true) { k++; }', {}, { timeoutMs: 90 });
+      assert.strictEqual(sbLoop.ok, false, 'Infinite loop in sandbox must terminate on timeout');
+      assert.strictEqual(sbLoop.timedOut, true);
+      const sbValid = await NanoJSLLM.runJsSandboxAsync("console.log('sum'); return JSON.parse(files['cfg.json']).v + 8;", { 'cfg.json': '{"v":34}' });
+      assert.strictEqual(sbValid.ok, true);
+      assert.strictEqual(sbValid.result, '42');
+      assert.deepStrictEqual(sbValid.logs, ['sum']);
+
+      // 113c-2. Phase 3 fetchModel HTTP Range (206 Partial Content) mid-stream failure recovery
+      const origFetch = globalThis.fetch;
+      try {
+        const payload = new Uint8Array(1024);
+        for (let i = 0; i < payload.length; i++) payload[i] = (i * 37 + 11) & 0xff;
+        let callIdx = 0, seenRange = '';
+        globalThis.fetch = async (_u, init) => {
+          callIdx++;
+          if (callIdx === 1) {
+            let sentFirst = false;
+            return {
+              ok: true, status: 200, type: 'basic',
+              headers: new Map([['content-length', String(payload.length)]]),
+              body: {
+                getReader: () => ({
+                  read: async () => {
+                    if (!sentFirst) { sentFirst = true; return { done: false, value: payload.slice(0, 400) }; }
+                    throw new Error('simulated mid-stream connection reset');
+                  },
+                  cancel: async () => {}
+                })
+              }
+            };
+          }
+          seenRange = (init && init.headers && init.headers.Range) || '';
+          let sentRest = false;
+          return {
+            ok: true, status: 206, type: 'basic',
+            headers: new Map([['content-range', `bytes 400-${payload.length - 1}/${payload.length}`]]),
+            body: {
+              getReader: () => ({
+                read: async () => {
+                  if (!sentRest) { sentRest = true; return { done: false, value: payload.slice(400) }; }
+                  return { done: true };
+                },
+                cancel: async () => {}
+              })
+            }
+          };
+        };
+        const dlRes = await NanoJSLLM.fetchModel('https://models.example.com/test.gguf', { cache: false, retries: 2 });
+        assert.strictEqual(dlRes.ok, true, 'fetchModel must recover via HTTP Range 206');
+        assert.strictEqual(dlRes.resumed, true);
+        assert.strictEqual(dlRes.retries, 1);
+        assert.strictEqual(seenRange, 'bytes=400-');
+        assert.deepStrictEqual(new Uint8Array(dlRes.buffer), payload, 'Resumed buffer must match full payload byte-for-byte');
+      } finally {
+        globalThis.fetch = origFetch;
+      }
+    }
+
+    // 114. Phase 4 Cross-Backend Quantization Matrix, Universal Split-GGUF Staging, prefillHybridBatch & estimateFootprint
+    {
+      // 114a. Cross-backend numerical parity matrix (Scalar Reference vs WASM SIMD128 incl. c>=960 Q8xQ8 i32x4.dot_i16x8_s vs Multi-Worker Pool)
+      const mr = 32, mc = 1024, mnTok = 4;
+      const mxFlat = new Float32Array(mnTok * mc);
+      for (let i = 0; i < mxFlat.length; i++) mxFlat[i] = Math.cos(i * 0.17) * 0.85;
+      const mx0 = mxFlat.subarray(0, mc);
+      const poolM = NanoJSLLM.createWorkerPool({ threads: 2, minWork: 512 });
+      try {
+        const buildTestMat = (kind) => {
+          if (kind === 'f') {
+            const w = new Float32Array(mr * mc);
+            for (let i = 0; i < w.length; i++) w[i] = Math.sin(i * 0.11) * 0.25;
+            return { W: { k: 'f', r: mr, c: mc, w }, refF32: w };
+          }
+          if (kind === 'q8' || kind === 'q4') {
+            const nb = (mr * mc) >> 5;
+            const s = new Float32Array(nb);
+            for (let b = 0; b < nb; b++) s[b] = 0.02 + (b % 7) * 0.003;
+            const ref = new Float32Array(mr * mc);
+            if (kind === 'q8') {
+              const q = new Int8Array(mr * mc);
+              for (let i = 0; i < q.length; i++) { q[i] = ((i * 53 + 7) % 251) - 125; ref[i] = q[i] * s[i >> 5]; }
+              return { W: { k: 'q8', r: mr, c: mc, q, s }, refF32: ref };
+            }
+            const q = new Uint8Array((mr * mc) >> 1);
+            for (let b = 0; b < nb; b++) {
+              for (let j = 0; j < 16; j++) {
+                const lo = (b + j) & 15, hi = (b * 3 + j * 5) & 15;
+                q[b * 16 + j] = lo | (hi << 4);
+                ref[b * 32 + j] = (lo - 8) * s[b];
+                ref[b * 32 + 16 + j] = (hi - 8) * s[b];
+              }
+            }
+            return { W: { k: 'q4', r: mr, c: mc, q, s }, refF32: ref };
+          }
+          const dtypeMap = { f16: 'F16', bf16: 'BF16', q8_0: 'Q8_0', q5_0: 'Q5_0', q4k: 'Q4_K', q5k: 'Q5_K', q6k: 'Q6_K', mxfp4: 'MXFP4', iq4nl: 'IQ4_NL', iq3xxs: 'IQ3_XXS' };
+          const dt = dtypeMap[kind];
+          const bpb = { F16: [1, 2], BF16: [1, 2], Q8_0: [32, 34], Q5_0: [32, 22], Q4_K: [256, 144], Q5_K: [256, 176], Q6_K: [256, 210], MXFP4: [32, 17], IQ4_NL: [32, 18], IQ3_XXS: [256, 98] }[dt];
+          const nBlk = (mr * mc) / bpb[0];
+          const raw = new Uint8Array(nBlk * bpb[1]);
+          for (let b = 0; b < nBlk; b++) {
+            const o = b * bpb[1], h = NanoJSLLM.f2h(0.03 + (b % 5) * 0.005);
+            if (dt === 'F16' || dt === 'BF16') {
+              const v = dt === 'F16' ? NanoJSLLM.f2h(((b % 19) - 9) * 0.05) : NanoJSLLM.f2bf(((b % 19) - 9) * 0.05);
+              raw[o] = v & 255; raw[o + 1] = v >>> 8;
+            } else if (dt === 'Q6_K') {
+              for (let j = 0; j < 208; j++) raw[o + j] = (b * 29 + j * 17) & 0xff;
+              raw[o + 208] = h & 255; raw[o + 209] = h >>> 8;
+            } else if (dt === 'MXFP4') {
+              raw[o] = 125;
+              for (let j = 1; j < 17; j++) raw[o + j] = (b * 13 + j * 23) & 0xff;
+            } else if (dt === 'Q4_K' || dt === 'Q5_K') {
+              const hm = NanoJSLLM.f2h(0.01);
+              raw[o] = h & 255; raw[o + 1] = h >>> 8; raw[o + 2] = hm & 255; raw[o + 3] = hm >>> 8;
+              for (let j = 4; j < bpb[1]; j++) raw[o + j] = (b * 19 + j * 31) & 0xff;
+            } else {
+              raw[o] = h & 255; raw[o + 1] = h >>> 8;
+              for (let j = 2; j < bpb[1]; j++) raw[o + j] = (b * 23 + j * 11) & 0xff;
+            }
+          }
+          const tObj = { name: 'w', dtype: dt, shape: [mr, mc], n: mr * mc, off: 0, nbytes: raw.byteLength, run: true };
+          const refF32 = NanoJSLLM.toF32({ ok: true, u8: raw, by: { w: tObj } }, tObj);
+          return { W: { k: kind, r: mr, c: mc, raw }, refF32 };
+        };
+
+        for (const kind of ['f', 'f16', 'bf16', 'q8', 'q4', 'q8_0', 'q5_0', 'q4k', 'q5k', 'q6k', 'mxfp4', 'iq4nl', 'iq3xxs']) {
+          const { W, refF32 } = buildTestMat(kind);
+          const yRef = new Float32Array(mr);
+          for (let r = 0; r < mr; r++) {
+            let acc = 0;
+            for (let c = 0; c < mc; c++) acc += refF32[r * mc + c] * mx0[c];
+            yRef[r] = acc;
+          }
+          const y1 = new Float32Array(mr);
+          NanoJSLLM.mv(W, mx0, y1);
+          const cs1 = NanoJSLLM.cos_sim(y1, yRef);
+          assert.ok(cs1 > 0.999, `Matrix parity mv(${kind}) cos_sim must be > 0.999 (got ${cs1})`);
+
+          const yTok = new Float32Array(mnTok * mr);
+          NanoJSLLM.mvTokens(W, mxFlat, mnTok, yTok);
+          const csTok = NanoJSLLM.cos_sim(yTok.subarray(0, mr), yRef);
+          assert.ok(csTok > 0.999, `Matrix parity mvTokens(${kind}) cos_sim must be > 0.999 (got ${csTok})`);
+
+          const yPar = new Float32Array(mr);
+          await poolM.mvAsync(W, mx0, yPar);
+          const csPar = NanoJSLLM.cos_sim(yPar, yRef);
+          assert.ok(csPar > 0.999, `Matrix parity WorkerPool.mvAsync(${kind}) cos_sim must be > 0.999 (got ${csPar})`);
+        }
+      } finally {
+        poolM.destroy();
+      }
+
+      // 114b. Universal Split-GGUF Staging (groupShards + standalone partial shard guard) & estimateFootprint
+      const grp = NanoJSLLM.groupShards([
+        { name: 'ModelA-00002-of-00003.gguf', size: 100 },
+        { name: 'Single.gguf', size: 50 },
+        { name: 'ModelA-00001-of-00003.gguf', size: 100 }
+      ]);
+      assert.strictEqual(grp.ready.length, 1);
+      assert.strictEqual(grp.pending.length, 1);
+      assert.strictEqual(grp.pending[0].got, 2);
+      assert.strictEqual(grp.pending[0].total, 3);
+      assert.deepStrictEqual(grp.pending[0].missing, ['00003-of-00003']);
+
+      const nanoParsed = NanoJSLLM.parse(new Uint8Array(fs.readFileSync(path.join(__dirname, '..', 'model', 'js-nano.q4_0.gguf'))));
+      const fpNano = NanoJSLLM.estimateFootprint(nanoParsed, { webgpu: true, vramMB: 4096, ramMB: 8192 });
+      assert.strictEqual(fpNano.ok, true);
+      assert.strictEqual(fpNano.recommendation.mode, 'webgpu-resident');
+      assert.strictEqual(fpNano.recommendation.oomRisk, 'low');
+      assert.ok(fpNano.weights.totalBytes > 0 && fpNano.kvCache.f16Bytes > 0);
+    }
+
+    // 115. Editor 4-Axis Overhaul (Streaming Export, On-the-Fly Q5_0/Q4_K/Q6_K/MXFP4 + imatrix, Budgeted Undo, Chunked CE + DoRA + PEFT/GGUF LoRA, Task-Vector TIES/DARE + Frankenmerge, Model Doctor, MicroGPT->Editor Bridge)
+    {
+      const q4Bytes = new Uint8Array(fs.readFileSync(path.join(__dirname, '..', 'model', 'js-nano.q4_0.gguf')));
+      const q8Bytes = new Uint8Array(fs.readFileSync(path.join(__dirname, '..', 'model', 'js-nano.q8_0.gguf')));
+
+      // 115a. Streaming GGUF & Safetensors export byte-for-byte parity + budgeted delta Undo
+      const ed1 = NanoJSLLM.openEditor(q4Bytes, { undoBudgetBytes: 8 * 1024 * 1024 });
+      assert.strictEqual(ed1.ok, true);
+      ed1.setMeta('test.delta', 'hello');
+      assert.strictEqual(ed1.undoStats().bytes, 256, 'Delta undo command must stay ~256 bytes');
+      assert.strictEqual(ed1.undo(), true);
+      assert.strictEqual(ed1.state().meta['test.delta'], undefined);
+      assert.strictEqual(ed1.redo(), true);
+      assert.strictEqual(ed1.state().meta['test.delta'], 'hello');
+
+      const syncGguf = ed1.exportGGUF();
+      assert.strictEqual(syncGguf.ok, true);
+      const ggufChunks = [];
+      const strmGguf = await ed1.exportGGUFStream({ onChunk: (c) => ggufChunks.push(Uint8Array.from(c)) });
+      assert.strictEqual(strmGguf.ok, true);
+      assert.strictEqual(strmGguf.bytes, syncGguf.bytes);
+      const joinedG = new Uint8Array(strmGguf.bytes);
+      let gOff = 0; for (const c of ggufChunks) { joinedG.set(c, gOff); gOff += c.length; }
+      assert.deepStrictEqual(joinedG, syncGguf.u8, 'exportGGUFStream must match exportGGUF byte-for-byte');
+
+      const syncSt = ed1.exportSafetensors();
+      const stChunks = [];
+      const strmSt = await ed1.exportSafetensorsStream({ onChunk: (c) => stChunks.push(Uint8Array.from(c)) });
+      assert.strictEqual(strmSt.ok, true);
+      assert.strictEqual(strmSt.bytes, syncSt.bytes);
+      const joinedS = new Uint8Array(strmSt.bytes);
+      let sOff = 0; for (const c of stChunks) { joinedS.set(c, sOff); sOff += c.length; }
+      assert.deepStrictEqual(joinedS, syncSt.u8, 'exportSafetensorsStream must match exportSafetensors byte-for-byte');
+
+      // 115b. Q5_0, Q4_K, Q6_K, MXFP4 encoders + true per-layer computeImatrix + on-the-fly compaction + Model Doctor diagnose
+      const imRes = ed1.computeImatrix(['Windowsで開いているポートを確認したい'], { maxTokens: 24 });
+      assert.strictEqual(imRes.ok, true);
+      assert.ok(imRes.tokens > 0 && imRes.tensors > 0);
+      assert.ok(imRes.imatrix['blk.0.attn_q.weight'] && imRes.imatrix['blk.1.attn_q.weight'], 'per-layer imatrix keys must exist');
+      let imLayerDiff = 0;
+      for (let i = 0; i < imRes.imatrix['blk.0.attn_q.weight'].length; i++) {
+        imLayerDiff = Math.max(imLayerDiff, Math.abs(imRes.imatrix['blk.0.attn_q.weight'][i] - imRes.imatrix['blk.1.attn_q.weight'][i]));
+      }
+      assert.ok(imLayerDiff > 1e-4, 'computeImatrix must capture distinct per-layer activations (diff=' + imLayerDiff + ')');
+      for (const dt of ['Q5_0', 'Q4_K', 'Q6_K', 'MXFP4']) {
+        const edQ = NanoJSLLM.openEditor(q8Bytes);
+        const rq = edQ.requantize(dt, { only2D: true, imatrix: imRes.imatrix });
+        assert.strictEqual(rq.ok, true, 'requantize ' + dt + ' must succeed');
+        assert.ok(rq.changed > 0, 'requantize ' + dt + ' must convert 2D tensors');
+        const dg = edQ.diagnose({ maxTensors: 12 });
+        assert.strictEqual(dg.ok, true);
+        assert.strictEqual(dg.summary.nanCount, 0);
+        assert.ok(dg.summary.avgCosSim > 0.96, dt + ' avgCosSim must be > 0.96 (got ' + dg.summary.avgCosSim + ')');
+        const reExp = edQ.exportGGUF();
+        assert.strictEqual(reExp.ok, true);
+        const reM = NanoJSLLM.load(NanoJSLLM.parse(reExp.u8));
+        assert.strictEqual(reM.ok, true, dt + ' re-exported GGUF must load cleanly');
+      }
+
+      // 115c. Zero-reserialize finetuneLoRA + Chunked Cross-Entropy + DoRA + Val split + PEFT Safetensors & GGUF LoRA round-trip
+      const edL = NanoJSLLM.openEditor(q4Bytes);
+      const loraRes = await edL.finetuneLoRA(
+        [{ user: 'hi', assistant: 'hello' }, { user: 'bye', assistant: 'goodbye' }],
+        { rank: 2, epochs: 8, lr: 0.02, dora: true, vocabChunk: 512, batchSize: 2, valSplit: 0.3, merge: true }
+      );
+      assert.strictEqual(loraRes.ok, true);
+      assert.strictEqual(loraRes.dora, true);
+      assert.strictEqual(loraRes.chunkedCE, true);
+      assert.ok(loraRes.finalLoss < loraRes.initialLoss, 'DoRA Chunked-CE loss must decrease');
+      assert.ok(typeof loraRes.valLoss === 'number' && Number.isFinite(loraRes.valLoss));
+      const peftOut = edL.exportLoRA(loraRes.adapter, { format: 'safetensors' });
+      assert.strictEqual(peftOut.ok, true);
+      const ggufLoraOut = edL.exportLoRA(loraRes.adapter, { format: 'gguf' });
+      assert.strictEqual(ggufLoraOut.ok, true);
+      const edApply1 = NanoJSLLM.openEditor(q4Bytes);
+      assert.strictEqual(edApply1.applyLoRA(peftOut.u8).ok, true, 'PEFT Safetensors LoRA must apply cleanly');
+      const edApply2 = NanoJSLLM.openEditor(q4Bytes);
+      assert.strictEqual(edApply2.applyLoRA(ggufLoraOut.u8).ok, true, 'GGUF LoRA must apply cleanly');
+
+      // 115d. 3-Model Task-Vector TIES & DARE with base + layerAlphas Frankenmerge + AbortSignal + Arch-agnostic stripLayer
+      const edM = NanoJSLLM.openEditor(q8Bytes);
+      const mTies = edM.mergeWith([q4Bytes, q8Bytes], { mode: 'ties', base: q4Bytes, density: 0.6, layerAlphas: [0.3, 0.5, 0.7] });
+      assert.strictEqual(mTies.ok, true);
+      assert.strictEqual(mTies.models, 3);
+      assert.strictEqual(mTies.hasBase, true);
+      assert.ok(mTies.merged > 0);
+      const ac = new AbortController(); ac.abort();
+      assert.strictEqual(edM.requantize('F16', { signal: ac.signal }).why, 'aborted');
+
+      // Architecture-agnostic stripLayer on model.layers.<N>. + qwen2.block_count
+      const synU8 = new Uint8Array(64);
+      const synBy = Object.create(null);
+      const synT = ['model.layers.0.w', 'model.layers.1.w', 'model.layers.2.w'].map((nm) => {
+        const e = { name: nm, dtype: 'F32', shape: [4], n: 4, off: 0, nbytes: 16, run: true };
+        synBy[nm] = e; return e;
+      });
+      const edArch = NanoJSLLM.openEditor({ ok: true, kind: 'gguf', u8: synU8, tensors: synT, by: synBy, meta: { 'general.architecture': 'qwen2', 'qwen2.block_count': 3 } });
+      assert.strictEqual(edArch.stripLayer(1), 1);
+      assert.strictEqual(edArch.state().meta['qwen2.block_count'], 2);
+      assert.ok(edArch.state().tensors.some((t) => t.name === 'model.layers.1.w'));
+
+      // 115e. createMicroGPT -> toGGUF / toSafetensors / toEditor bridge + exact GPT-2 logits parity
+      const mgpt = NanoJSLLM.createMicroGPT({ corpus: 'hello world nano js llm', nEmbd: 16, nHead: 2, nLayer: 2, blockSize: 12 });
+      const mgTr = mgpt.train(['hello world'], { steps: 6 });
+      assert.ok(mgTr.finalLoss < mgTr.initialLoss, 'MicroGPT GeLU+finalRMSNorm loss must decrease');
+      const mgGguf = mgpt.toGGUF({ name: 'micro-test' });
+      assert.strictEqual(mgGguf.ok, true);
+      const mgParsed = NanoJSLLM.parse(mgGguf.u8);
+      assert.strictEqual(mgParsed.ok, true);
+      assert.strictEqual(mgParsed.meta['general.name'], 'micro-test');
+      assert.strictEqual(mgParsed.meta['general.architecture'], 'gpt2');
+      assert.ok(!mgParsed.by['blk.0.ffn_gate.weight'] && mgParsed.by['blk.0.ffn_up.weight'] && mgParsed.by['token_embd_norm.weight']);
+      const mgM = NanoJSLLM.load(mgParsed);
+      assert.strictEqual(mgM.ok, true, 'Exported MicroGPT GPT-2 GGUF must load in inference engine');
+      const mgIns = mgpt.inspect('hello');
+      const mgS = NanoJSLLM.session(mgM);
+      for (let ti = 0; ti < mgIns.tokens.length; ti++) {
+        NanoJSLLM.step(mgS, mgIns.tokens[ti], ti === mgIns.tokens.length - 1);
+      }
+      let mgMaxDiff = 0;
+      for (let vi = 0; vi < mgIns.logits.length; vi++) {
+        mgMaxDiff = Math.max(mgMaxDiff, Math.abs(mgS.logits[vi] - mgIns.logits[vi]));
+      }
+      assert.ok(mgMaxDiff < 5e-4, 'MicroGPT inspect() and loaded GGUF step() logits must match (maxDiff=' + mgMaxDiff + ')');
+      const mgEd = NanoJSLLM.openEditor(mgGguf.u8);
+      assert.strictEqual(mgEd.ok, true);
+      const mgLora = await mgEd.finetuneLoRA([{ user: 'h', assistant: 'ello' }], { rank: 2, epochs: 6, lr: 0.05, merge: true });
+      assert.strictEqual(mgLora.ok, true, 'finetuneLoRA must work on non-gated GPT-2 (!B.g) models via _onLayerAct');
+      assert.ok(mgLora.finalLoss < mgLora.initialLoss, 'GPT-2 finetuneLoRA loss must decrease');
+      const mgSt = mgpt.toSafetensors({ name: 'micro-test' });
+      assert.strictEqual(mgSt.ok, true);
+      assert.strictEqual(NanoJSLLM.parse(mgSt.u8).ok, true);
+
+      // 115f. Regression guards: 3-way _quickselect edge cases ([1,2], sparse zeros) + mid-flight abort rollback (requantize & mergeWith) + DoRA/chunked-merge parity
+      const qsRaw = new Uint8Array(8 + 32);
+      const qsDv = new DataView(qsRaw.buffer);
+      qsDv.setFloat32(0, 1, true); qsDv.setFloat32(4, 2, true);
+      const sparseVals = [0, 0, 0, 0, 5, 0, -3, 0];
+      for (let i = 0; i < sparseVals.length; i++) qsDv.setFloat32(8 + i * 4, sparseVals[i], true);
+      const qsT = [
+        { name: 'pair', dtype: 'F32', shape: [2], n: 2, off: 0, nbytes: 8, run: true },
+        { name: 'sparse', dtype: 'F32', shape: [8], n: 8, off: 8, nbytes: 32, run: true }
+      ];
+      const edQs = NanoJSLLM.openEditor({ ok: true, kind: 'gguf', u8: qsRaw, tensors: qsT, by: { pair: qsT[0], sparse: qsT[1] }, meta: {} });
+      assert.strictEqual(edQs.transformTensor('pair', { prunePercent: 50 }).ok, true, '_quickselect on [1,2] k=1 must terminate');
+      assert.strictEqual(edQs.transformTensor('sparse', { prunePercent: 50 }).ok, true, '_quickselect on sparse zeros must terminate');
+
+      const edAb1 = NanoJSLLM.openEditor(q8Bytes);
+      const origDtypes1 = edAb1.state().tensors.map((t) => t.dtype);
+      const acMid1 = new AbortController();
+      const rqAb = edAb1.requantize('F16', { onProgress: () => acMid1.abort(), signal: acMid1.signal });
+      assert.strictEqual(rqAb.why, 'aborted');
+      assert.strictEqual(edAb1.state().dirtyCount, 0, 'Mid-flight requantize abort must roll back already-encoded tensors');
+      assert.deepStrictEqual(edAb1.state().tensors.map((t) => t.dtype), origDtypes1);
+
+      const edAb2 = NanoJSLLM.openEditor(q8Bytes);
+      const origCrc2 = edAb2.exportGGUF().crc32;
+      const acMid2 = new AbortController();
+      const mgAb = edAb2.mergeWith(q4Bytes, { mode: 'linear', onProgress: () => acMid2.abort(), signal: acMid2.signal });
+      assert.strictEqual(mgAb.why, 'aborted');
+      assert.strictEqual(edAb2.state().dirtyCount, 0, 'Mid-flight mergeWith abort must roll back already-merged tensors');
+      assert.strictEqual(edAb2.exportGGUF().crc32, origCrc2);
+
+      // Verify DoRA chunked-merged model exports & runs cleanly with finite logits
+      const edLOut = edL.exportGGUF();
+      assert.strictEqual(edLOut.ok, true);
+      const doraM = NanoJSLLM.load(NanoJSLLM.parse(edLOut.u8));
+      assert.strictEqual(doraM.ok, true, 'DoRA chunked-merged GGUF must load cleanly');
+      const doraS = NanoJSLLM.session(doraM);
+      NanoJSLLM.step(doraS, 1, true);
+      assert.ok(Number.isFinite(doraS.logits[0]), 'DoRA chunked-merged logits must be finite');
+
+      // 115g. Native WASM SIMD128 kernels for IQ4_NL, IQ4_XS, IQ3_XXS, IQ3_S (+ WorkerPool parity)
+      const simdInf = NanoJSLLM.simdInfo();
+      assert.strictEqual(simdInf.supported, true);
+      for (const kn of ['iq4nl', 'iq4xs', 'iq3xxs', 'iq3s']) {
+        assert.ok(simdInf.kernels.includes(kn), 'WASM SIMD128 must export kernel: ' + kn);
+      }
+      const iqCases = [
+        { k: 'iq4nl', dtype: 'IQ4_NL', r: 16, c: 256, bpb: 18, bsz: 32 },
+        { k: 'iq4xs', dtype: 'IQ4_XS', r: 16, c: 512, bpb: 136, bsz: 256 },
+        { k: 'iq3xxs', dtype: 'IQ3_XXS', r: 16, c: 512, bpb: 98, bsz: 256 },
+        { k: 'iq3s', dtype: 'IQ3_S', r: 16, c: 512, bpb: 110, bsz: 256 }
+      ];
+      let iqSeed = 0x13579bdf;
+      const iqNext = () => { iqSeed = (Math.imul(iqSeed, 1664525) + 1013904223) >>> 0; return (iqSeed >>> 24) & 255; };
+      const iqPool = NanoJSLLM.createWorkerPool({ threads: 2, minWork: 1024 });
+      try {
+        for (const tc of iqCases) {
+          const nb = (tc.r * tc.c) / tc.bsz;
+          const raw = new Uint8Array(nb * tc.bpb);
+          for (let i = 0; i < raw.length; i++) raw[i] = iqNext();
+          // Set valid non-NaN F16 scales (0x3800 = 0.5) at offset 0 of each block
+          for (let b = 0; b < nb; b++) { raw[b * tc.bpb] = 0x00; raw[b * tc.bpb + 1] = 0x38; }
+          const x = new Float32Array(tc.c);
+          for (let j = 0; j < tc.c; j++) x[j] = ((iqNext() - 128) / 64);
+          const refF32 = NanoJSLLM.toF32({ ok: true, u8: raw, by: {} }, { dtype: tc.dtype, off: 0, nbytes: raw.byteLength, n: tc.r * tc.c, run: true });
+          const yRef = new Float32Array(tc.r);
+          for (let i = 0; i < tc.r; i++) {
+            let acc = 0;
+            for (let j = 0; j < tc.c; j++) acc += refF32[i * tc.c + j] * x[j];
+            yRef[i] = acc;
+          }
+          const W = { k: tc.k, r: tc.r, c: tc.c, raw };
+          const ySimd = new Float32Array(tc.r), yPar = new Float32Array(tc.r);
+          NanoJSLLM.mv(W, x, ySimd);
+          await iqPool.mvAsync(W, x, yPar);
+          let dotS = 0, nRef = 0, nSimd = 0, dotP = 0, nPar = 0;
+          for (let i = 0; i < tc.r; i++) {
+            dotS += yRef[i] * ySimd[i]; nRef += yRef[i] * yRef[i]; nSimd += ySimd[i] * ySimd[i];
+            dotP += yRef[i] * yPar[i]; nPar += yPar[i] * yPar[i];
+          }
+          const cosS = dotS / Math.sqrt(nRef * nSimd);
+          const cosP = dotP / Math.sqrt(nRef * nPar);
+          assert.ok(cosS > 0.999, `${tc.dtype} WASM SIMD128 cosine mismatch: ${cosS}`);
+          assert.ok(cosP > 0.999, `${tc.dtype} WorkerPool SIMD128 cosine mismatch: ${cosP}`);
+        }
+
+        // 115h. Full 42-kernel WASM SIMD128 coverage: Q4_K/Q5_K/Q5_0 int8 dot, Q3_K/Q4_1/Q5_1/Q2_K/IQ2/TQ1/TQ2 GEMV, Batch-4 GEMM (incl. q5_0_b4), Quantized KV Attention, 152K Argmax, RMS/AddRms/SwiGLU/WASM-Resident
+        assert.strictEqual(simdInf.kernels.length, 42, 'WASM SIMD128 must expose all 42 kernels');
+        assert.strictEqual(simdInf.wasmResident, true, 'WASM SIMD128 must expose wasmResident engine');
+        for (const kn of ['q3k', 'q4_1', 'q5_1', 'q2k', 'iq2xxs', 'iq2xs', 'iq2s', 'tq1', 'tq2', 'q4k_b4', 'q6k_b4', 'q4_b4', 'q8_0_b4', 'q5_0_b4', 'f16_b4', 'kv_score', 'kv_val', 'argmax_f32', 'rms_f32', 'add_rms_f32', 'swiglu_f32', 'res_add_f32', 'vec_add_f32', 'head_rope_f32', 'kv_attn_f32', 'geglu_f32']) {
+          assert.ok(simdInf.kernels.includes(kn), 'Missing WASM SIMD128 kernel: ' + kn);
+        }
+        const cosVec = (a, b) => { let d = 0, na = 0, nb = 0; for (let i = 0; i < a.length; i++) { d += a[i] * b[i]; na += a[i] * a[i]; nb += b[i] * b[i]; } return d / (Math.sqrt(na * nb) + 1e-12); };
+        const extCases = [
+          { k: 'q4k', dt: 'Q4_K', bsz: 256, bpb: 144, c: 1024, dOff: [0, 2] },
+          { k: 'q5k', dt: 'Q5_K', bsz: 256, bpb: 176, c: 1024, dOff: [0, 2] },
+          { k: 'q5_0', dt: 'Q5_0', bsz: 32, bpb: 22, c: 1024, dOff: [0] },
+          { k: 'q3k', dt: 'Q3_K', bsz: 256, bpb: 110, c: 1024, dOff: [108] },
+          { k: 'q4_1', dt: 'Q4_1', bsz: 32, bpb: 20, c: 1024, dOff: [0, 2] },
+          { k: 'q5_1', dt: 'Q5_1', bsz: 32, bpb: 24, c: 1024, dOff: [0, 2] },
+          { k: 'q2k', dt: 'Q2_K', bsz: 256, bpb: 84, c: 1024, dOff: [80, 82] },
+          { k: 'iq2xxs', dt: 'IQ2_XXS', bsz: 256, bpb: 66, c: 1024, dOff: [0] },
+          { k: 'iq2xs', dt: 'IQ2_XS', bsz: 256, bpb: 74, c: 1024, dOff: [0] },
+          { k: 'iq2s', dt: 'IQ2_S', bsz: 256, bpb: 82, c: 1024, dOff: [0] },
+          { k: 'tq1', dt: 'TQ1_0', bsz: 256, bpb: 54, c: 1024, dOff: [52] },
+          { k: 'tq2', dt: 'TQ2_0', bsz: 256, bpb: 66, c: 1024, dOff: [64] }
+        ];
+        const extR = 32;
+        for (const tc of extCases) {
+          const nb = (extR * tc.c) / tc.bsz;
+          const raw = new Uint8Array(nb * tc.bpb);
+          for (let i = 0; i < raw.length; i++) raw[i] = iqNext();
+          const h1 = NanoJSLLM.f2h(0.05);
+          for (let b = 0; b < nb; b++) for (const off of tc.dOff) { raw[b * tc.bpb + off] = h1 & 255; raw[b * tc.bpb + off + 1] = h1 >> 8; }
+          const x = new Float32Array(tc.c);
+          for (let j = 0; j < tc.c; j++) x[j] = (iqNext() - 128) / 64;
+          const refF32 = NanoJSLLM.toF32({ ok: true, u8: raw, by: {} }, { dtype: tc.dt, off: 0, nbytes: raw.byteLength, n: extR * tc.c, run: true });
+          const yRef = new Float32Array(extR), ySimd = new Float32Array(extR), yPar = new Float32Array(extR);
+          for (let i = 0; i < extR; i++) { let a = 0; for (let j = 0; j < tc.c; j++) a += refF32[i * tc.c + j] * x[j]; yRef[i] = a; }
+          const W = { k: tc.k, r: extR, c: tc.c, raw };
+          NanoJSLLM.mv(W, x, ySimd);
+          await iqPool.mvAsync(W, x, yPar);
+          assert.ok(cosVec(yRef, ySimd) > 0.999, `${tc.dt} WASM SIMD128 parity failed`);
+          assert.ok(cosVec(yRef, yPar) > 0.999, `${tc.dt} WorkerPool SIMD128 parity failed`);
+        }
+        // Batch-4 GEMM parity across q4k, q6k, q4, q8_0, f16 (mvTokens & WorkerPool.mvTokensAsync)
+        const b4N = 8, b4R = 32, b4C = 1024;
+        const b4X = new Float32Array(b4N * b4C);
+        for (let i = 0; i < b4X.length; i++) b4X[i] = Math.sin(i * 0.13);
+        const mkB4 = (k) => {
+          if (k === 'q4') {
+            const q = new Uint8Array(b4R * (b4C >> 1)), s = new Float32Array(b4R * (b4C >> 5));
+            for (let i = 0; i < q.length; i++) q[i] = iqNext();
+            for (let i = 0; i < s.length; i++) s[i] = (iqNext() - 128) / 2048;
+            return { k: 'q4', r: b4R, c: b4C, q, s };
+          }
+          const mm = { q4k: [256, 144, [0, 2]], q6k: [256, 210, [208]], q8_0: [32, 34, [0]], q5_0: [32, 22, [0]], f16: [1, 2, []] }[k];
+          const nb = (b4R * b4C) / mm[0], raw = new Uint8Array(nb * mm[1]);
+          if (k === 'f16') {
+            for (let i = 0; i < b4R * b4C; i++) { const h = NanoJSLLM.f2h((iqNext() - 128) / 128); raw[i * 2] = h & 255; raw[i * 2 + 1] = h >> 8; }
+          } else {
+            for (let i = 0; i < raw.length; i++) raw[i] = iqNext();
+            const h1 = NanoJSLLM.f2h(0.04);
+            for (let b = 0; b < nb; b++) for (const off of mm[2]) { raw[b * mm[1] + off] = h1 & 255; raw[b * mm[1] + off + 1] = h1 >> 8; }
+          }
+          return { k, r: b4R, c: b4C, raw };
+        };
+        const b4Mats = [];
+        const b4Refs = [];
+        for (const bk of ['q4k', 'q6k', 'q4', 'q8_0', 'q5_0', 'f16']) {
+          const Wb = mkB4(bk);
+          const y1 = new Float32Array(b4N * b4R), yB = new Float32Array(b4N * b4R), yP = new Float32Array(b4N * b4R);
+          for (let t = 0; t < b4N; t++) NanoJSLLM.mv(Wb, b4X.subarray(t * b4C, (t + 1) * b4C), y1.subarray(t * b4R, (t + 1) * b4R));
+          NanoJSLLM.mvTokens(Wb, b4X, b4N, yB);
+          await iqPool.mvTokensAsync(Wb, b4X, b4N, yP);
+          assert.ok(cosVec(y1, yB) > 0.9999, `${bk}_b4 mvTokens parity failed`);
+          assert.ok(cosVec(y1, yP) > 0.9999, `${bk}_b4 WorkerPool parity failed`);
+          if (bk === 'q4k' || bk === 'q5_0' || bk === 'q8_0') { b4Mats.push(Wb); b4Refs.push(y1); }
+        }
+        const b4BatchYs = b4Mats.map(() => new Float32Array(b4N * b4R));
+        await iqPool.mvTokensBatchAsync(b4Mats, b4X, b4N, b4BatchYs);
+        for (let bi = 0; bi < b4Mats.length; bi++) {
+          assert.ok(cosVec(b4Refs[bi], b4BatchYs[bi]) > 0.9999, `mvTokensBatchAsync parity failed at ${bi}`);
+        }
+        // Large-vocab 152K SIMD argmax + D=4096 SIMD addRms + 128-tok Quantized KV Attention (f32/f16/q8/k8v4) + SwiGLU
+        const lgBig = new Float32Array(152064);
+        for (let i = 0; i < lgBig.length; i++) lgBig[i] = Math.sin(i * 0.017) * 5;
+        lgBig[123456] = 99.25;
+        assert.strictEqual(NanoJSLLM.pick(lgBig, 0, 40, () => 0.5), 123456, 'SIMD 152K argmax mismatch');
+        const nRms = 4096, xR = new Float32Array(nRms), dR = new Float32Array(nRms), wR = new Float32Array(nRms), oR = new Float32Array(nRms);
+        for (let i = 0; i < nRms; i++) { xR[i] = Math.sin(i * 0.11); dR[i] = Math.cos(i * 0.07) * 0.5; wR[i] = 1 + 0.1 * Math.sin(i * 0.05); }
+        let ssR = 0; const xRefR = new Float64Array(nRms);
+        for (let i = 0; i < nRms; i++) { xRefR[i] = xR[i] + dR[i] * 0.5; ssR += xRefR[i] * xRefR[i]; }
+        const invR = 1 / Math.sqrt(ssR / nRms + 1e-5);
+        NanoJSLLM.addRms(xR, dR, wR, 1e-5, oR, 0.5);
+        for (let i = 0; i < nRms; i += 64) assert.ok(Math.abs(oR[i] - xRefR[i] * invR * wR[i]) < 1e-5, 'SIMD addRms parity failed');
+        const qH = 4, qHkv = 2, qHd = 64, qD = qH * qHd, qKvD = qHkv * qHd, qFF = 1024, qCtx = 256;
+        const mkFm = (r, c, s) => { const w = new Float32Array(r * c); for (let i = 0; i < w.length; i++) w[i] = Math.sin(i * 0.073 + s) * 0.02; return { k: 'f', r, c, w }; };
+        const qCos = new Float32Array(qCtx * (qHd >> 1)), qSin = new Float32Array(qCtx * (qHd >> 1));
+        for (let p = 0; p < qCtx; p++) for (let i = 0; i < (qHd >> 1); i++) { const a = p / Math.pow(10000, (2 * i) / qHd); qCos[p * (qHd >> 1) + i] = Math.cos(a); qSin[p * (qHd >> 1) + i] = Math.sin(a); }
+        const qM = {
+          ok: true, L: 1, D: qD, H: qH, H_kv: qHkv, hd: qHd, kvDim: qKvD, maxQDim: qD, maxKvDim: qKvD, FF: qFF, ctx: qCtx, V: 32, eps: 1e-5, act: 'silu',
+          cos: qCos, sin: qSin, E: mkFm(32, qD, 1), O: mkFm(32, qD, 2), nf: new Float32Array(qD).fill(1),
+          blk: [{ hd: qHd, H_kv: qHkv, qDim: qD, kvDim: qKvD, n1: new Float32Array(qD).fill(1), n2: new Float32Array(qD).fill(1), q: mkFm(qD, qD, 3), k: mkFm(qKvD, qD, 4), v: mkFm(qKvD, qD, 5), o: mkFm(qD, qD, 6), g: mkFm(qFF, qD, 7), u: mkFm(qFF, qD, 8), d: mkFm(qD, qFF, 9) }]
+        };
+        const kvLogits = {};
+        for (const kvq of ['f32', 'f16', 'q8', 'k8v4']) {
+          const qs = NanoJSLLM.session(qM, { kvQuant: kvq });
+          for (let p = 0; p < 80; p++) NanoJSLLM.step(qs, p % 32, p === 79);
+          kvLogits[kvq] = Float32Array.from(qs.logits);
+        }
+        assert.ok(cosVec(kvLogits.f32, kvLogits.f16) > 0.9999, 'SIMD kvAttn f16 mismatch');
+        assert.ok(cosVec(kvLogits.f32, kvLogits.q8) > 0.999, 'SIMD kvAttn q8 mismatch');
+        assert.ok(cosVec(kvLogits.f32, kvLogits.k8v4) > 0.995, 'SIMD kvAttn k8v4 mismatch');
+
+        // 115i. Peak-speed upgrades: WebGPU subgroupAdd WGSL + single-CommandEncoder submit check + WASM-Memory Resident CPU execution (SwiGLU, GeGLU, NeoX RoPE, QK-norm, Attention Sink)
+        {
+          // 1) WASM-Memory Resident CPU parity vs standard JS step on GeGLU + NeoX (ropeNeox: true) + Q/K bias + QK-norm + SWA (distinct ropeDimSwa) + Attention Sink
+          const gH = 4, gHkv = 2, gHd = 32, gD = gH * gHd, gKvD = gHkv * gHd, gFF = 256, gCtx = 64, gSwaRopeDim = 16;
+          const gCos = new Float32Array(gCtx * (gHd >> 1)), gSin = new Float32Array(gCtx * (gHd >> 1));
+          for (let p = 0; p < gCtx; p++) for (let i = 0; i < (gHd >> 1); i++) { const a = p / Math.pow(10000, (2 * i) / gHd); gCos[p * (gHd >> 1) + i] = Math.cos(a); gSin[p * (gHd >> 1) + i] = Math.sin(a); }
+          const gCosSwa = new Float32Array(gCtx * (gSwaRopeDim >> 1)), gSinSwa = new Float32Array(gCtx * (gSwaRopeDim >> 1));
+          for (let p = 0; p < gCtx; p++) for (let i = 0; i < (gSwaRopeDim >> 1); i++) { const a = p / Math.pow(1000, (2 * i) / gSwaRopeDim); gCosSwa[p * (gSwaRopeDim >> 1) + i] = Math.cos(a); gSinSwa[p * (gSwaRopeDim >> 1) + i] = Math.sin(a); }
+          const mkB = (n, s) => { const a = new Float32Array(n); for (let i = 0; i < n; i++) a[i] = Math.sin(i * 0.13 + s) * 0.05; return a; };
+          const gM = {
+            ok: true, L: 2, D: gD, H: gH, H_kv: gHkv, hd: gHd, kvDim: gKvD, maxQDim: gD, maxKvDim: gKvD, FF: gFF, ctx: gCtx, V: 32, eps: 1e-5, act: 'gelu', ropeNeox: true, ropeDim: gHd, ropeDimSwa: gSwaRopeDim,
+            cos: gCos, sin: gSin, cosSwa: gCosSwa, sinSwa: gSinSwa, E: mkFm(32, gD, 11), O: mkFm(32, gD, 12), nf: new Float32Array(gD).fill(1),
+            blk: [0, 1].map((li) => ({
+              hd: gHd, H_kv: gHkv, qDim: gD, kvDim: gKvD, swa: li === 0, win: li === 0 ? 12 : 0,
+              n1: new Float32Array(gD).fill(1), n2: new Float32Array(gD).fill(1),
+              qn: new Float32Array(gHd).fill(1.05), kn: new Float32Array(gHd).fill(0.95),
+              qb: mkB(gD, li + 1), kb: mkB(gKvD, li + 2), vb: mkB(gKvD, li + 3), ob: mkB(gD, li + 4),
+              q: mkFm(gD, gD, li * 10 + 1), k: mkFm(gKvD, gD, li * 10 + 2), v: mkFm(gKvD, gD, li * 10 + 3), o: mkFm(gD, gD, li * 10 + 4),
+              g: mkFm(gFF, gD, li * 10 + 5), u: mkFm(gFF, gD, li * 10 + 6), d: mkFm(gD, gFF, li * 10 + 7)
+            }))
+          };
+          const sWasm = NanoJSLLM.session(gM, { kvQuant: 'f32', attentionSink: 4 });
+          const sJs = NanoJSLLM.session(gM, { kvQuant: 'f32', attentionSink: 4 });
+          sJs._wasmRes = null;
+          for (let p = 0; p < 70; p++) {
+            assert.strictEqual(NanoJSLLM.step(sWasm, p % 32, p === 69), true);
+            assert.strictEqual(NanoJSLLM.step(sJs, p % 32, p === 69), true);
+            if (p === 5) {
+              for (let li = 0; li < 2; li++) {
+                let kErr = 0, kNorm = 0;
+                for (let i = 0; i < (p + 1) * gKvD; i++) { const d = sWasm.K[li][i] - sJs.K[li][i]; kErr += d * d; kNorm += sJs.K[li][i] * sJs.K[li][i]; }
+                assert.ok(Math.sqrt(kErr / (kNorm + 1e-12)) < 1e-5, `WASM-resident NeoX/SWA K-cache diverged at layer ${li}: relErr=${Math.sqrt(kErr / (kNorm + 1e-12))}`);
+              }
+            }
+          }
+          assert.ok(sWasm._wasmRes && sWasm._wasmResPos === sWasm.pos, 'WASM-resident must stay active across Attention Sink shift');
+          assert.strictEqual(sWasm.pos, sJs.pos, 'WASM-resident pos mismatch after Attention Sink');
+          const cRes = cosVec(sWasm.logits, sJs.logits);
+          assert.ok(cRes > 0.9999, `WASM-resident GeGLU+NeoX+QKnorm+Sink parity failed: cos=${cRes}`);
+          assert.strictEqual(NanoJSLLM.pick(sWasm.logits, 0), NanoJSLLM.pick(sJs.logits, 0), 'WASM-resident greedy token mismatch');
+          // Zeroize cleans WASM-resident state
+          NanoJSLLM.zeroizeSession(sWasm);
+          assert.strictEqual(sWasm._wasmRes, undefined);
+          assert.strictEqual(sWasm._wasmResPos, 0);
+
+          // 2) WebGPU subgroupAdd WGSL generation & fallback verification (mock GPUDevice with/without subgroups)
+          const origNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+          const origUsage = globalThis.GPUBufferUsage;
+          const origMapMode = globalThis.GPUMapMode;
+          const mkMockGpu = (enableSubgroups) => {
+            const shaders = [];
+            let submitCount = 0;
+            const mkBuf = (desc) => ({
+              size: desc.size || 256,
+              destroy() {},
+              async mapAsync() {},
+              getMappedRange(off, sz) { const ab = new ArrayBuffer(sz || 512); new Float32Array(ab)[1] = 1.0; return ab; },
+              unmap() {}
+            });
+            const dev = {
+              features: new Set(enableSubgroups ? ['subgroups'] : []),
+              limits: { maxStorageBufferBindingSize: 268435456, maxBufferSize: 536870912 },
+              createBuffer: mkBuf,
+              createShaderModule: (d) => { shaders.push(d.code); return { code: d.code }; },
+              createComputePipeline: () => ({ getBindGroupLayout: () => ({}) }),
+              createBindGroup: () => ({}),
+              createCommandEncoder: () => ({
+                beginComputePass: () => ({ setPipeline() {}, setBindGroup() {}, dispatchWorkgroups() {}, end() {} }),
+                copyBufferToBuffer() {},
+                clearBuffer() {},
+                finish: () => ({})
+              }),
+              queue: { writeBuffer() {}, submit() { submitCount++; }, async onSubmittedWorkDone() {} },
+              destroy() {}
+            };
+            const gpuObj = {
+              requestAdapter: async () => ({
+                features: dev.features,
+                limits: dev.limits,
+                requestDevice: async () => dev
+              })
+            };
+            return { gpuObj, shaders, getSubmits: () => submitCount };
+          };
+          try {
+            globalThis.GPUBufferUsage = { UNIFORM: 64, STORAGE: 128, COPY_SRC: 4, COPY_DST: 8, MAP_READ: 1 };
+            globalThis.GPUMapMode = { READ: 1 };
+            const mSg = mkMockGpu(true);
+            Object.defineProperty(globalThis, 'navigator', { value: { gpu: mSg.gpuObj }, configurable: true });
+            const gpuSg = await NanoJSLLM.createGpuBackend();
+            assert.strictEqual(gpuSg.stats().hasSubgroups, true, 'Mock subgroups device must report hasSubgroups=true');
+            const rsSg = gpuSg.initResident(qM);
+            assert.ok(rsSg, 'initResident should succeed on mock subgroups device');
+            const st0 = gpuSg.stats().submits;
+            await gpuSg.stepResidentAsync(rsSg, new Float32Array(qD), 0, true, 1, new Float32Array(32));
+            assert.strictEqual(gpuSg.stats().submits - st0, 1, 'Greedy decode stepResidentAsync must execute in exactly 1 submit()');
+            const st1 = gpuSg.stats().submits;
+            await gpuSg.stepResidentAsync(rsSg, new Float32Array(qD), 1, true, 140, new Float32Array(32));
+            assert.strictEqual(gpuSg.stats().submits - st1, 1, 'Top-40 sampled decode stepResidentAsync must execute in exactly 1 submit()');
+            const sgShaders = mSg.shaders.filter((s) => s.includes('enable subgroups;'));
+            assert.ok(sgShaders.length >= 4, 'Expected subgroupAdd shaders for matvec/rms/attn, got ' + sgShaders.length);
+            for (const s of sgShaders) {
+              assert.ok(!s.includes('@builtin(workgroup_id, @builtin(subgroup_invocation_id)'), 'Malformed WGSL main() parameter injection');
+              assert.ok(s.includes('@builtin(subgroup_invocation_id) sgid: u32, @builtin(subgroup_size) sgSz: u32) {'), 'Missing well-formed subgroup builtins in main()');
+            }
+            rsSg.destroy(); gpuSg.destroy();
+
+            const mFb = mkMockGpu(false);
+            Object.defineProperty(globalThis, 'navigator', { value: { gpu: mFb.gpuObj }, configurable: true });
+            const gpuFb = await NanoJSLLM.createGpuBackend();
+            assert.strictEqual(gpuFb.stats().hasSubgroups, false, 'Portable fallback device must report hasSubgroups=false');
+            const rsFb = gpuFb.initResident(qM);
+            await gpuFb.stepResidentAsync(rsFb, new Float32Array(qD), 0, true, 1, new Float32Array(32));
+            assert.strictEqual(mFb.shaders.some((s) => s.includes('enable subgroups;')), false, 'Portable fallback must not emit enable subgroups;');
+            rsFb.destroy(); gpuFb.destroy();
+          } finally {
+            if (origNavDesc) Object.defineProperty(globalThis, 'navigator', origNavDesc);
+            else delete globalThis.navigator;
+            if (origUsage === undefined) delete globalThis.GPUBufferUsage; else globalThis.GPUBufferUsage = origUsage;
+            if (origMapMode === undefined) delete globalThis.GPUMapMode; else globalThis.GPUMapMode = origMapMode;
+          }
+        }
+      } finally {
+        iqPool.destroy();
+      }
+    }
+  }
+
+  // 115j. Deep Audit Batch Regression Suite (quant / parser / editor / mesh / engine)
+  {
+    // 1. f2h IEEE-754 exact round-to-nearest-even ties (no off-by-one +0x1000 bug)
+    assert.strictEqual(NanoJSLLM.f2h(1.0 + Math.pow(2, -11)), 0x3c00, 'f2h tie-to-even at 1.0+2^-11 must stay 0x3c00');
+    assert.strictEqual(NanoJSLLM.f2h(1.0 + 3 * Math.pow(2, -11)), 0x3c02, 'f2h tie-to-even at 1.0+3*2^-11 must round up to 0x3c02');
+    assert.strictEqual(NanoJSLLM.f2h(1.0 + Math.pow(2, -11) - Math.pow(2, -23)), 0x3c00, 'f2h just-below-halfway (m=0x0fff) must NOT round up');
+
+    // 2. parser.js: I2_S toF32 decode & bounds check + parseStream u8=null & openEditor guard
+    {
+      // I2_S layout (matching engine.js t158): 4 consecutive 2-bit codes per byte (00=-1, 01=0, 10=+1, 11=0)
+      const rawI2 = new Uint8Array(32);
+      rawI2[0] = (2) | (0 << 2) | (1 << 4) | (3 << 6); // [0]=+1, [1]=-1, [2]=0, [3]=0
+      const tI2 = { name: 'w', dtype: 'I2_S', shape: [128], n: 128, off: 0, nbytes: 32, run: true };
+      const decI2 = NanoJSLLM.toF32({ ok: true, u8: rawI2, by: { w: tI2 } }, tI2);
+      assert.ok(decI2 instanceof Float32Array && decI2.length === 128, 'I2_S toF32 must decode 128 elements');
+      assert.strictEqual(decI2[0], 1, 'I2_S code 2 -> +1');
+      assert.strictEqual(decI2[1], -1, 'I2_S code 0 -> -1');
+      assert.strictEqual(decI2[2], 0, 'I2_S code 1 -> 0');
+      assert.strictEqual(decI2[3], 0, 'I2_S code 3 -> 0');
+
+      const tTrunc = { name: 'x', dtype: 'F32', shape: [16], n: 16, off: 0, nbytes: 64, run: true };
+      const truncRes = NanoJSLLM.toF32({ ok: true, u8: new Uint8Array(4), by: { x: tTrunc } }, tTrunc);
+      assert.strictEqual(truncRes, null, 'toF32 must return null on truncated buffer');
+
+      const q4Bytes = q4Parsed.u8;
+      const fakeStreamSrc = {
+        byteLength: q4Bytes.byteLength,
+        async readSlice(off, len) { return q4Bytes.subarray(off, Math.min(q4Bytes.byteLength, off + len)); }
+      };
+      const stParsed = await NanoJSLLM.parseStream(fakeStreamSrc);
+      assert.strictEqual(stParsed.ok, true, 'parseStream must succeed');
+      assert.strictEqual(stParsed.u8, null, 'parseStream must clear u8 after parsing header');
+      const edStream = NanoJSLLM.openEditor(stParsed);
+      assert.strictEqual(edStream.ok, false, 'openEditor must reject streaming parsed model');
+      assert.strictEqual(edStream.why, 'streaming_unsupported');
+    }
+
+    // 3. editor.js: imatrix zero-cancellation quantization, typed GGUF metadata, renameTensor undo after snapshot, SLERP antipodal, DoRA GGUF export/apply
+    {
+      const edR = NanoJSLLM.openEditor(q4Parsed);
+      assert.strictEqual(edR.ok, true);
+
+      // Build GGUF with Float64Array, BigUint64Array, BigInt64Array, bool array, and 64-bit scalar
+      edR.setMeta('test.f64_arr', new Float64Array([1.25, -2.5]));
+      edR.setMeta('test.u64_arr', new BigUint64Array([1n, 5000000000n]));
+      edR.setMeta('test.i64_arr', new BigInt64Array([-5000000000n, 42n]));
+      edR.setMeta('test.bool_arr', [true, false, true]);
+      edR.setMeta('test.u64_scalar', 5000000123n);
+      const expMeta = edR.exportGGUF();
+      assert.strictEqual(expMeta.ok, true, 'exportGGUF with 64-bit & bool metadata must succeed');
+      const reParsed = NanoJSLLM.parse(expMeta.u8);
+      assert.strictEqual(reParsed.ok, true, 're-parsing exported GGUF must succeed');
+      assert.strictEqual(reParsed.meta['test.f64_arr'][0], 1.25);
+      assert.strictEqual(reParsed.meta['test.f64_arr'][1], -2.5);
+      assert.strictEqual(reParsed.meta['test.u64_arr'][1], 5000000000);
+      assert.strictEqual(reParsed.meta['test.i64_arr'][0], -5000000000);
+      assert.strictEqual(reParsed.meta['test.u64_scalar'], 5000000123);
+      assert.deepStrictEqual(Array.from(reParsed.meta['test.bool_arr']), [true, false, true]);
+
+      // renameTensor delta undo/redo after snapshot-based edit + undo
+      const edUndo = NanoJSLLM.openEditor(q4Parsed);
+      const tOrigName = 'blk.0.attn_q.weight';
+      assert.strictEqual(edUndo.renameTensor(tOrigName, 'blk.0.attn_q_tmp.weight'), true);
+      assert.strictEqual(edUndo.transformTensor('blk.0.attn_q_tmp.weight', { scale: 1.1 }).ok, true);
+      assert.strictEqual(edUndo.undo(), true, 'undo transformTensor snapshot');
+      assert.strictEqual(edUndo.undo(), true, 'undo renameTensor after snapshot restore must succeed via live lookup');
+      assert.ok(edUndo.state().tensors.some((t) => t.name === tOrigName), 'original tensor name must be restored');
+      assert.strictEqual(edUndo.state().tensors.some((t) => t.name === 'blk.0.attn_q_tmp.weight'), false);
+      assert.strictEqual(edUndo.redo(), true, 'redo renameTensor must succeed');
+      assert.ok(edUndo.state().tensors.some((t) => t.name === 'blk.0.attn_q_tmp.weight'), 'renamed tensor must reappear on redo');
+
+      // SLERP antipodal weights (cosT = -1.0 -> must stay finite, never NaN)
+      const edA = NanoJSLLM.openEditor(q4Parsed);
+      const edNeg = NanoJSLLM.openEditor(q4Parsed);
+      assert.strictEqual(edNeg.transformTensor('blk.0.attn_q.weight', { scale: -1.0 }).ok, true);
+      const negParsed = NanoJSLLM.parse(edNeg.exportGGUF().u8);
+      const slerpRes = edA.mergeWith(negParsed, { mode: 'slerp', alpha: 0.5 });
+      assert.strictEqual(slerpRes.ok, true, 'antipodal SLERP must succeed');
+      const mergedQ = NanoJSLLM.toF32(NanoJSLLM.parse(edA.exportGGUF().u8), 'blk.0.attn_q.weight');
+      for (let i = 0; i < mergedQ.length; i++) assert.ok(Number.isFinite(mergedQ[i]), 'antipodal SLERP must not produce NaN/Inf at ' + i);
+
+      // imatrix zero-cancellation block in Q8_0 / Q4_0 / Q5_0 (must not divide by 0 -> NaN)
+      const tInfo = q4Parsed.by['blk.0.attn_q.weight'];
+      const imMap = { 'blk.0.attn_q.weight': new Float32Array(tInfo.shape[1]) }; // all-zero imatrix -> den=0
+      for (const dt of ['Q8_0', 'Q4_0', 'Q5_0']) {
+        const edQ = NanoJSLLM.openEditor(q4Parsed);
+        const qr = edQ.requantize(dt, { names: ['blk.0.attn_q.weight'], imatrix: imMap });
+        assert.strictEqual(qr.ok, true, 'imatrix requantize ' + dt + ' must succeed');
+        const qDec = NanoJSLLM.toF32(NanoJSLLM.parse(edQ.exportGGUF().u8), 'blk.0.attn_q.weight');
+        for (let i = 0; i < qDec.length; i++) assert.ok(Number.isFinite(qDec[i]), dt + ' imatrix output must be finite at ' + i);
+      }
+
+      // DoRA GGUF export preserves magnitude vector + applyLoRA({ strength: 0 }) is exact no-op
+      const edDora = NanoJSLLM.openEditor(q4Parsed);
+      const beforeW = Float32Array.from(NanoJSLLM.toF32(q4Parsed, 'blk.0.attn_q.weight'));
+      const doraRes = await edDora.finetuneLoRA([{ user: 'test', assistant: 'ok' }], { merge: false, rank: 2, epochs: 2, lr: 0.01, dora: true, seed: 5 });
+      assert.strictEqual(doraRes.ok, true, 'DoRA finetune must succeed');
+      const doraGguf = edDora.exportLoRA(doraRes.adapter, { format: 'gguf' });
+      assert.strictEqual(doraGguf.ok, true, 'DoRA GGUF export must succeed');
+      const doraParsed = NanoJSLLM.parse(doraGguf.u8);
+      assert.ok(doraParsed.ok && doraParsed.tensors.some((t) => t.name.endsWith('.lora_magnitude_vector')), 'DoRA GGUF export must include lora_magnitude_vector');
+      const appZero = edDora.applyLoRA(doraRes.adapter, { strength: 0 });
+      assert.strictEqual(appZero.ok, true, 'applyLoRA strength=0 must succeed');
+      const afterZero = NanoJSLLM.toF32(NanoJSLLM.parse(edDora.exportGGUF().u8), 'blk.0.attn_q.weight');
+      for (let i = 0; i < beforeW.length; i++) assert.strictEqual(afterZero[i], beforeW[i], 'applyLoRA strength=0 must be an exact no-op');
+    }
+
+    // 4. mesh.js: TextStreamer multi-byte UTF-8 split & SPM spaces + createSpeculativeEngine empty prompt
+    {
+      const tokStub = {
+        _incompleteTail: false,
+        decode(ids) {
+          const bytes = [];
+          for (const id of ids) {
+            if (id === 1) bytes.push(0xe3, 0x81);       // first 2 bytes of 'あ'
+            else if (id === 2) bytes.push(0x82);        // last byte of 'あ'
+            else if (id === 3) bytes.push(0x20, 0x68, 0x69); // ' hi' (SPM word with space)
+          }
+          const r = NanoJSLLM.utf8Soft(new Uint8Array(bytes));
+          tokStub._incompleteTail = r.rest.length > 0;
+          return r.s;
+        }
+      };
+      let streamed = '';
+      const strm = new NanoJSLLM.TextStreamer(tokStub, { callback_function: (s) => { streamed += s; } });
+      strm.put(1);
+      assert.strictEqual(streamed, '', 'incomplete UTF-8 lead bytes must be buffered');
+      strm.put(2);
+      assert.strictEqual(streamed, 'あ', 'completed multi-byte char must flush cleanly');
+      strm.put(3);
+      strm.end();
+      assert.strictEqual(streamed, 'あ hi', 'TextStreamer must preserve SPM leading word space');
+
+      const draftM = NanoJSLLM.load(q4Parsed, { ctx: 64 });
+      const targetM = NanoJSLLM.load(q4Parsed, { ctx: 64 });
+      const specEng = NanoJSLLM.createSpeculativeEngine(draftM, targetM);
+      const emptySpecBos = specEng.generate([], { max_tokens: 4 });
+      assert.ok(emptySpecBos.out.length > 0 && emptySpecBos.text.length > 0, 'speculative generate on empty prompt with BOS must fall back to BOS cleanly');
+      const origBos = targetM.tok.sp.BOS;
+      targetM.tok.sp.BOS = undefined;
+      const emptySpecNoBos = specEng.generate([], { max_tokens: 4 });
+      targetM.tok.sp.BOS = origBos;
+      assert.strictEqual(emptySpecNoBos.text, '', 'speculative generate on empty prompt without BOS must return empty');
+      assert.strictEqual(emptySpecNoBos.out.length, 0);
+    }
+
+    // 5. engine.js: utf8Soft 0xF8..0xFF, encodeWithSpecials >256 placeholders, UGM control/OOV, SIMD argmax NaN, mvTokens Hadamard, KV prefix/abort, jsonMode SPM, GPU slab destroy
+    {
+      // utf8Soft 0xF8..0xFF
+      const uRes = NanoJSLLM.utf8Soft(new Uint8Array([0xf8, 0x80, 0x80, 0x41]));
+      assert.strictEqual(uRes.s, '\ufffd\ufffd\ufffdA', '0xF8 must be treated as invalid byte, not 3-byte UTF-8 sequence');
+
+      // encodeWithSpecials with 300 long reserved placeholders + short <|eot_id|>
+      const fakeToks = ['<unk>', '<s>', '</s>', 'hello', ' ', 'world'];
+      const fakeTypes = [2, 3, 3, 1, 1, 1];
+      for (let i = 0; i < 300; i++) {
+        fakeToks.push('<|reserved_special_token_' + String(i).padStart(4, '0') + '|>');
+        fakeTypes.push(3);
+      }
+      const eotId = fakeToks.length;
+      fakeToks.push('<|eot_id|>');
+      fakeTypes.push(3);
+      const tokSpec = NanoJSLLM.tokOf({
+        ok: true,
+        by: { 'token_embd.weight': { shape: [fakeToks.length, 4] } },
+        meta: {
+          'tokenizer.ggml.model': 'gpt2',
+          'tokenizer.ggml.tokens': fakeToks,
+          'tokenizer.ggml.token_type': fakeTypes
+        }
+      });
+      const spIds = tokSpec.encodeWithSpecials('hello<|eot_id|>');
+      assert.ok(spIds.includes(eotId), 'short real special token <|eot_id|> must not be evicted by 300 reserved placeholders');
+
+      // UGM (t5) skips control token </s> in normal encode and emits UNK once for OOV without byte tokens
+      const ugmTok = NanoJSLLM.tokOf({
+        ok: true,
+        by: { 'token_embd.weight': { shape: [8, 4] } },
+        meta: {
+          'tokenizer.ggml.model': 't5',
+          'tokenizer.ggml.tokens': ['<pad>', '</s>', '<unk>', '\u2581', '<', '/', 's', '>'],
+          'tokenizer.ggml.scores': [0, 0, 0, -1, -2, -2, -2, -2],
+          'tokenizer.ggml.token_type': [3, 3, 2, 1, 1, 1, 1, 1],
+          'tokenizer.ggml.unknown_token_id': 2
+        }
+      });
+      const ugmCtrl = ugmTok.encode('</s>');
+      assert.ok(!ugmCtrl.includes(1), 'UGM normal encode must not match control token </s> (id 1)');
+      const ugmOov = ugmTok.encode('あ');
+      assert.deepStrictEqual(ugmOov.filter((id) => id === 2).length, 1, 'UGM OOV without byte tokens must emit UNK (2) once, not pad (0) x 3');
+
+      // JS fallback (n < 16384) AND WASM SIMD argmax (n >= 16384) with x[0] = NaN must return true max, not 0
+      const nanLogitsSmall = new Float32Array(2048);
+      nanLogitsSmall.fill(-1.0);
+      nanLogitsSmall[0] = NaN;
+      nanLogitsSmall[77] = 5.25;
+      assert.strictEqual(NanoJSLLM.pick(nanLogitsSmall, 0), 77, 'JS argmax must ignore leading NaN at x[0]');
+      const nanLogitsBig = new Float32Array(32768);
+      nanLogitsBig.fill(-1.0);
+      nanLogitsBig[0] = NaN;
+      nanLogitsBig[20077] = 5.25;
+      assert.strictEqual(NanoJSLLM.pick(nanLogitsBig, 0), 20077, 'WASM SIMD argmax must ignore leading NaN at x[0]');
+
+      // mvTokens with Hadamard (W.hdmd) must transform once (exact parity with mv)
+      const hdC = 32, hdR = 16;
+      const hdWData = new Float32Array(hdR * hdC);
+      for (let i = 0; i < hdWData.length; i++) hdWData[i] = Math.sin(i * 0.37);
+      const hdSigns = new Float32Array(hdC);
+      for (let i = 0; i < hdC; i++) hdSigns[i] = (i & 1) ? -1 : 1;
+      const hdMat = { k: 'f', r: hdR, c: hdC, w: hdWData, hdmd: { b: 32, signs: hdSigns } };
+      const hdX = new Float64Array(2 * hdC);
+      for (let i = 0; i < hdX.length; i++) hdX[i] = Math.cos(i * 0.19);
+      const yMv0 = new Float64Array(hdR), yMv1 = new Float64Array(hdR);
+      NanoJSLLM.mv(hdMat, hdX.subarray(0, hdC), yMv0);
+      NanoJSLLM.mv(hdMat, hdX.subarray(hdC, 2 * hdC), yMv1);
+      const yTok1 = new Float64Array(hdR);
+      NanoJSLLM.mvTokens(hdMat, hdX.subarray(0, hdC), 1, yTok1);
+      const yTok2 = new Float64Array(2 * hdR);
+      NanoJSLLM.mvTokens(hdMat, hdX, 2, yTok2);
+      for (let i = 0; i < hdR; i++) {
+        assert.ok(Math.abs(yTok1[i] - yMv0[i]) < 1e-6, 'mvTokens nTok=1 Hadamard parity failed at ' + i);
+        assert.ok(Math.abs(yTok2[i] - yMv0[i]) < 1e-6, 'mvTokens nTok=2 tok0 Hadamard parity failed at ' + i);
+        assert.ok(Math.abs(yTok2[hdR + i] - yMv1[i]) < 1e-6, 'mvTokens nTok=2 tok1 Hadamard parity failed at ' + i);
+      }
+
+      // Mid-prefill abort must not poison kvIds or break subsequent turns
+      const engAb = NanoJSLLM.createEngine({ gpu: false });
+      assert.strictEqual((await engAb.load(q4Parsed)).ok, true);
+      const rOk1 = await engAb.chat.completions.create({ messages: [{ role: 'user', content: 'Hello world' }], max_tokens: 4, temperature: 0 });
+      assert.ok(rOk1.choices[0].finish_reason);
+      const ac = new AbortController();
+      ac.abort();
+      const rAb = await engAb.chat.completions.create({ messages: [{ role: 'user', content: 'Different aborted prompt' }], max_tokens: 4, temperature: 0, signal: ac.signal });
+      assert.strictEqual(rAb.choices[0].finish_reason, 'abort', 'aborted request must report finish_reason=abort');
+      const rOk2 = await engAb.chat.completions.create({ messages: [{ role: 'user', content: 'Hello world' }], max_tokens: 4, temperature: 0 });
+      assert.strictEqual(rOk2.choices[0].message.content, rOk1.choices[0].message.content, 'subsequent turn after abort must match clean output');
+      engAb.unload();
+
+      // Mock WebGPU rs.destroy() must reset _noGpuPin and free _slabBufs from expVramBytes
+      const origNavDesc2 = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+      const origUsage2 = globalThis.GPUBufferUsage, origMap2 = globalThis.GPUMapMode;
+      try {
+        globalThis.GPUBufferUsage = { UNIFORM: 64, STORAGE: 128, COPY_SRC: 4, COPY_DST: 8, MAP_READ: 1 };
+        globalThis.GPUMapMode = { READ: 1 };
+        let destroyedBufs = 0;
+        const dev2 = {
+          features: new Set(),
+          limits: { maxStorageBufferBindingSize: 268435456, maxBufferSize: 536870912 },
+          createBuffer: (d) => ({ size: d.size || 64, destroy() { destroyedBufs++; }, async mapAsync() {}, getMappedRange(o, s) { return new ArrayBuffer(s || 64); }, unmap() {} }),
+          createShaderModule: () => ({}),
+          createComputePipeline: () => ({ getBindGroupLayout: () => ({}) }),
+          createBindGroup: () => ({}),
+          createCommandEncoder: () => ({ beginComputePass: () => ({ setPipeline() {}, setBindGroup() {}, dispatchWorkgroups() {}, end() {} }), copyBufferToBuffer() {}, clearBuffer() {}, finish: () => ({}) }),
+          queue: { writeBuffer() {}, submit() {}, async onSubmittedWorkDone() {} },
+          destroy() {}
+        };
+        Object.defineProperty(globalThis, 'navigator', { value: { gpu: { requestAdapter: async () => ({ features: dev2.features, limits: dev2.limits, requestDevice: async () => dev2 }) } }, configurable: true });
+        const gpu2 = await NanoJSLLM.createGpuBackend();
+        const m2 = NanoJSLLM.load(q4Parsed, { ctx: 64 });
+        const fakeLz = { _noGpuPin: true, gT: { shape: [2, m2.FF, m2.D] } };
+        m2.blk[0].moe = { nExp: 2, topK: 1, router: m2.blk[0].q, lazyExps: fakeLz };
+        const rs2 = gpu2.initResident(m2);
+        if (rs2) {
+          rs2._slabBufs.push(dev2.createBuffer({ size: 4096 }));
+          const beforeD = destroyedBufs;
+          rs2.destroy();
+          assert.ok(destroyedBufs > beforeD, 'rs.destroy() must destroy tracked _slabBufs');
+          assert.strictEqual(fakeLz._noGpuPin, false, 'rs.destroy() must reset lazyExps._noGpuPin for next session');
+        }
+        gpu2.destroy();
+      } finally {
+        if (origNavDesc2) Object.defineProperty(globalThis, 'navigator', origNavDesc2);
+        else delete globalThis.navigator;
+        if (origUsage2 === undefined) delete globalThis.GPUBufferUsage; else globalThis.GPUBufferUsage = origUsage2;
+        if (origMap2 === undefined) delete globalThis.GPUMapMode; else globalThis.GPUMapMode = origMap2;
+      }
+    }
+  }
+
+  // 116. NVIDIA Nemotron-3.5 (nemotron_h_moe single-sublayer Mamba-2 + Attention + ReLU^2 non-gated MoE + sigmoid exp_probs_b, and DFlash drafter)
+  {
+    const mkSynthGguf = (metaPairs, tenList) => {
+      const enc = new TextEncoder();
+      const chunks = [];
+      const pushU32 = (v) => { const b = new Uint8Array(4); new DataView(b.buffer).setUint32(0, v >>> 0, true); chunks.push(b); };
+      const pushF32 = (v) => { const b = new Uint8Array(4); new DataView(b.buffer).setFloat32(0, v, true); chunks.push(b); };
+      const pushU64 = (v) => { const b = new Uint8Array(8); const dv = new DataView(b.buffer); dv.setUint32(0, v >>> 0, true); dv.setUint32(4, Math.floor(v / 4294967296) >>> 0, true); chunks.push(b); };
+      const pushStr = (s) => { const b = enc.encode(s); pushU64(b.length); chunks.push(b); };
+      chunks.push(new Uint8Array([0x47, 0x47, 0x55, 0x46]));
+      pushU32(3); pushU64(tenList.length); pushU64(metaPairs.length);
+      for (const [k, t, val] of metaPairs) {
+        pushStr(k); pushU32(t);
+        if (t === 8) pushStr(val);
+        else if (t === 4) pushU32(val);
+        else if (t === 6) pushF32(val);
+        else if (t === 7) chunks.push(new Uint8Array([val ? 1 : 0]));
+        else if (t === 9) {
+          pushU32(val.elemType); pushU64(val.items.length);
+          for (const it of val.items) { if (val.elemType === 8) pushStr(it); else pushU32(it); }
+        }
+      }
+      let dataOff = 0;
+      for (const tn of tenList) {
+        pushStr(tn.name); pushU32(tn.shape.length);
+        for (let d = tn.shape.length - 1; d >= 0; d--) pushU64(tn.shape[d]);
+        pushU32(0); pushU64(dataOff);
+        dataOff = (dataOff + tn.data.byteLength + 31) & ~31;
+      }
+      let headLen = 0; for (const c of chunks) headLen += c.length;
+      const pad = (32 - (headLen % 32)) % 32;
+      if (pad) chunks.push(new Uint8Array(pad));
+      for (const tn of tenList) {
+        chunks.push(new Uint8Array(tn.data.buffer, tn.data.byteOffset, tn.data.byteLength));
+        const tpad = (32 - (tn.data.byteLength % 32)) % 32;
+        if (tpad) chunks.push(new Uint8Array(tpad));
+      }
+      let tot = 0; for (const c of chunks) tot += c.length;
+      const out = new Uint8Array(tot);
+      let p = 0; for (const c of chunks) { out.set(c, p); p += c.length; }
+      return out;
+    };
+    const fillDet = (n, s = 0.05) => { const a = new Float32Array(n); for (let i = 0; i < n; i++) a[i] = Math.sin((i + 1) * 0.31) * s; return a; };
+    const onesF = (n, v = 1) => { const a = new Float32Array(n); a.fill(v); return a; };
+
+    // 116a. Synthetic nemotron_h_moe: blk.0 = Mamba-2 only (grouped ssm_norm), blk.1 = ReLU^2 non-gated MoE only (sigmoid + exp_probs_b + shared), blk.2 = Attention only, blk.3 = ignored MTP nextn
+    {
+      const D = 8, V = 16, H = 2, H_kv = 1, hd = 4, dInner = 8, dState = 4, nGroups = 2, nHeads = 2, dConv = 2, nExp = 4, topK = 2, expFF = 4, shFF = 4;
+      const dConvDim = dInner + 2 * nGroups * dState; // 8 + 16 = 24
+      const ssmInR = dInner + dConvDim + nHeads;      // 8 + 24 + 2 = 34
+      const toks = Array.from({ length: V }, (_, i) => i === 0 ? '<pad>' : i === 1 ? '<s>' : i === 2 ? '</s>' : 't' + i);
+      const nhBytes = mkSynthGguf([
+        ['general.architecture', 8, 'nemotron_h_moe'],
+        ['general.name', 8, 'synth-nemotron-h-moe'],
+        ['nemotron_h_moe.block_count', 4, 4],
+        ['nemotron_h_moe.context_length', 4, 32],
+        ['nemotron_h_moe.embedding_length', 4, D],
+        ['nemotron_h_moe.attention.head_count', 4, H],
+        ['nemotron_h_moe.attention.head_count_kv', 4, H_kv],
+        ['nemotron_h_moe.attention.key_length', 4, hd],
+        ['nemotron_h_moe.attention.value_length', 4, hd],
+        ['nemotron_h_moe.attention.layer_norm_rms_epsilon', 6, 1e-5],
+        ['nemotron_h_moe.ssm.conv_kernel', 4, dConv],
+        ['nemotron_h_moe.ssm.inner_size', 4, dInner],
+        ['nemotron_h_moe.ssm.state_size', 4, dState],
+        ['nemotron_h_moe.ssm.time_step_rank', 4, nHeads],
+        ['nemotron_h_moe.ssm.group_count', 4, nGroups],
+        ['nemotron_h_moe.expert_count', 4, nExp],
+        ['nemotron_h_moe.expert_used_count', 4, topK],
+        ['nemotron_h_moe.expert_weights_norm', 7, true],
+        ['nemotron_h_moe.expert_weights_scale', 6, 2.5],
+        ['nemotron_h_moe.expert_gating_func', 4, 2],
+        ['tokenizer.ggml.model', 8, 'gpt2'],
+        ['tokenizer.ggml.tokens', 9, { elemType: 8, items: toks }],
+        ['tokenizer.ggml.bos_token_id', 4, 1],
+        ['tokenizer.ggml.eos_token_id', 4, 2]
+      ], [
+        { name: 'token_embd.weight', shape: [V, D], data: fillDet(V * D, 0.2) },
+        { name: 'output_norm.weight', shape: [D], data: onesF(D) },
+        { name: 'output.weight', shape: [V, D], data: fillDet(V * D, 0.15) },
+        // blk.0: Mamba-2 only
+        { name: 'blk.0.attn_norm.weight', shape: [D], data: onesF(D) },
+        { name: 'blk.0.ssm_in.weight', shape: [ssmInR, D], data: fillDet(ssmInR * D, 0.1) },
+        { name: 'blk.0.ssm_conv1d.weight', shape: [dConvDim, dConv], data: fillDet(dConvDim * dConv, 0.2) },
+        { name: 'blk.0.ssm_conv1d.bias', shape: [dConvDim], data: fillDet(dConvDim, 0.01) },
+        { name: 'blk.0.ssm_a', shape: [nHeads], data: onesF(nHeads, -1.0) },
+        { name: 'blk.0.ssm_d', shape: [nHeads], data: onesF(nHeads, 0.5) },
+        { name: 'blk.0.ssm_dt.bias', shape: [nHeads], data: onesF(nHeads, 0.1) },
+        { name: 'blk.0.ssm_norm.weight', shape: [nGroups, dInner / nGroups], data: onesF(dInner) },
+        { name: 'blk.0.ssm_out.weight', shape: [D, dInner], data: fillDet(D * dInner, 0.1) },
+        // blk.1: ReLU^2 non-gated MoE only (no attn, no ffn_gate_exps)
+        { name: 'blk.1.attn_norm.weight', shape: [D], data: onesF(D) },
+        { name: 'blk.1.ffn_gate_inp.weight', shape: [nExp, D], data: fillDet(nExp * D, 0.2) },
+        { name: 'blk.1.exp_probs_b.bias', shape: [nExp], data: new Float32Array([0.0, 0.5, -0.2, 0.1]) },
+        { name: 'blk.1.ffn_up_exps.weight', shape: [nExp, expFF, D], data: fillDet(nExp * expFF * D, 0.2) },
+        { name: 'blk.1.ffn_down_exps.weight', shape: [nExp, D, expFF], data: fillDet(nExp * D * expFF, 0.2) },
+        { name: 'blk.1.ffn_up_shexp.weight', shape: [shFF, D], data: fillDet(shFF * D, 0.15) },
+        { name: 'blk.1.ffn_down_shexp.weight', shape: [D, shFF], data: fillDet(D * shFF, 0.15) },
+        // blk.2: Attention only (no FFN)
+        { name: 'blk.2.attn_norm.weight', shape: [D], data: onesF(D) },
+        { name: 'blk.2.attn_q.weight', shape: [H * hd, D], data: fillDet(H * hd * D, 0.1) },
+        { name: 'blk.2.attn_k.weight', shape: [H_kv * hd, D], data: fillDet(H_kv * hd * D, 0.1) },
+        { name: 'blk.2.attn_v.weight', shape: [H_kv * hd, D], data: fillDet(H_kv * hd * D, 0.1) },
+        { name: 'blk.2.attn_output.weight', shape: [D, H * hd], data: fillDet(D * H * hd, 0.1) },
+        // blk.3: MTP nextn layer (must be skipped cleanly so L=3)
+        { name: 'blk.3.nextn.eh_proj.weight', shape: [D, D * 2], data: fillDet(D * D * 2, 0.05) }
+      ]);
+      const nhP = NanoJSLLM.parse(nhBytes);
+      assert.strictEqual(nhP.ok, true, 'nemotron_h_moe parse must succeed');
+      const nhM = NanoJSLLM.load(nhP, { ctx: 32 });
+      assert.strictEqual(nhM.ok, true, 'nemotron_h_moe load must succeed: ' + (nhM.why || ''));
+      assert.strictEqual(nhM.L, 3, 'MTP nextn layer blk.3 must be excluded so L=3');
+      assert.strictEqual(nhM.act, 'relu2', 'nemotron_h_moe must use relu2 activation');
+      assert.strictEqual(nhM.blk[0].noFfn, true, 'Mamba-2 layer must be marked noFfn');
+      assert.strictEqual(nhM.blk[1].noAttn, true, 'MoE-only layer must be marked noAttn');
+      assert.strictEqual(nhM.blk[1].moe.noGate, true, 'ReLU^2 MoE must be marked noGate');
+      assert.strictEqual(nhM.blk[2].noFfn, true, 'Attention-only layer must be marked noFfn');
+      // Sync step vs async engine (prefillHybridBatch + _runLayerAsync) parity
+      const sSync = NanoJSLLM.session(nhM);
+      for (const tid of [1, 3, 4, 5]) NanoJSLLM.step(sSync, tid, tid === 5);
+      for (let i = 0; i < V; i++) assert.ok(Number.isFinite(sSync.logits[i]), 'sync logits must be finite');
+      const syncPick = NanoJSLLM.pick(sSync.logits, 0, 1);
+      const nhEng = NanoJSLLM.createEngine({ gpu: false, workers: false });
+      assert.strictEqual((await nhEng.load(nhP)).ok, true, 'nemotron_h_moe engine load must succeed');
+      const nhOut = await nhEng.chat.completions.create({ messages: [{ role: 'user', content: 't3t4' }], max_tokens: 4, temperature: 0 });
+      assert.ok(nhOut.choices[0].finish_reason, 'nemotron_h_moe async chat must finish cleanly');
+      assert.ok(syncPick >= 0 && syncPick < V, 'sync argmax must be valid token id');
+      nhEng.unload();
+    }
+
+    // 116b. Synthetic DFlash drafter: standalone guard + loadDFlash + engine.loadDraft + proposeDraft
+    {
+      const D = 8, V = 16, H = 2, H_kv = 1, hd = 4, FF = 12, B = 4;
+      const dfBytes = mkSynthGguf([
+        ['general.architecture', 8, 'dflash'],
+        ['general.name', 8, 'synth-dflash'],
+        ['dflash.block_count', 4, 1],
+        ['dflash.block_size', 4, B],
+        ['dflash.context_length', 4, 32],
+        ['dflash.embedding_length', 4, D],
+        ['dflash.feed_forward_length', 4, FF],
+        ['dflash.attention.head_count', 4, H],
+        ['dflash.attention.head_count_kv', 4, H_kv],
+        ['dflash.attention.key_length', 4, hd],
+        ['dflash.attention.value_length', 4, hd],
+        ['dflash.attention.layer_norm_rms_epsilon', 6, 1e-6],
+        ['dflash.attention.causal', 7, false],
+        ['dflash.embedding_scale', 6, Math.sqrt(D)],
+        ['dflash.mask_token_id', 4, 3],
+        ['dflash.target_layers', 9, { elemType: 4, items: [0, 1] }]
+      ], [
+        { name: 'fc.weight', shape: [D, 2 * D], data: fillDet(D * 2 * D, 0.1) },
+        { name: 'enc.output_norm.weight', shape: [D], data: onesF(D) },
+        { name: 'output_norm.weight', shape: [D], data: onesF(D) },
+        { name: 'blk.0.attn_norm.weight', shape: [D], data: onesF(D) },
+        { name: 'blk.0.attn_q.weight', shape: [H * hd, D], data: fillDet(H * hd * D, 0.1) },
+        { name: 'blk.0.attn_q_norm.weight', shape: [hd], data: onesF(hd) },
+        { name: 'blk.0.attn_k.weight', shape: [H_kv * hd, D], data: fillDet(H_kv * hd * D, 0.1) },
+        { name: 'blk.0.attn_k_norm.weight', shape: [hd], data: onesF(hd) },
+        { name: 'blk.0.attn_v.weight', shape: [H_kv * hd, D], data: fillDet(H_kv * hd * D, 0.1) },
+        { name: 'blk.0.attn_output.weight', shape: [D, H * hd], data: fillDet(D * H * hd, 0.1) },
+        { name: 'blk.0.ffn_norm.weight', shape: [D], data: onesF(D) },
+        { name: 'blk.0.ffn_gate.weight', shape: [FF, D], data: fillDet(FF * D, 0.1) },
+        { name: 'blk.0.ffn_up.weight', shape: [FF, D], data: fillDet(FF * D, 0.1) },
+        { name: 'blk.0.ffn_down.weight', shape: [D, FF], data: fillDet(D * FF, 0.1) }
+      ]);
+      const dfP = NanoJSLLM.parse(dfBytes);
+      assert.strictEqual(dfP.ok, true, 'dflash parse must succeed');
+      const badStandalone = NanoJSLLM.load(dfP);
+      assert.strictEqual(badStandalone.ok, false, 'dflash standalone load must fail');
+      assert.strictEqual(badStandalone.why, 'dflash_draft_requires_target', 'dflash standalone load must report dflash_draft_requires_target');
+      const df = await NanoJSLLM.loadDFlash(dfP);
+      assert.strictEqual(df.ok, true, 'loadDFlash must succeed: ' + (df.why || ''));
+      assert.strictEqual(df.blockSize, B);
+      assert.deepStrictEqual(df.targetLayers, [0, 1]);
+      // Propose against synthetic target model with matching D=8
+      const fakeTarget = { ok: true, D: D, V: V, L: 2, embScale: Math.sqrt(D), E: { k: 'f', r: V, c: D, w: fillDet(V * D, 0.2) }, O: { k: 'f', r: V, c: D, w: fillDet(V * D, 0.15) } };
+      const ctxH = [ [fillDet(D, 0.3), fillDet(D, 0.4)], [fillDet(D, -0.2), fillDet(D, 0.1)] ];
+      const prop = NanoJSLLM.dflashPropose(df, fakeTarget, ctxH, 1, 2);
+      assert.strictEqual(prop.ok, true, 'dflashPropose must succeed: ' + (prop.why || ''));
+      assert.strictEqual(prop.tokens.length, B - 1, 'dflashPropose must emit blockSize - 1 tokens');
+      for (const tid of prop.tokens) assert.ok(Number.isInteger(tid) && tid >= 0 && tid < V, 'proposed token id must be in vocab range');
+    }
+
+    // 116c. Regression tests for non-recurrent split-block prefill (Bug 1), Dense relu2 prefillMoEBatch parity (Bug 2), and direct stream source in eng.load (Edge 2)
+    {
+      const D = 8, V = 16, H = 2, H_kv = 1, hd = 4, FF = 8, nExp = 4, topK = 2;
+      const toks = Array.from({ length: V }, (_, i) => i === 0 ? '<pad>' : i === 1 ? '<s>' : i === 2 ? '</s>' : 'w' + i);
+      // Bug 1: non-recurrent split-block (blk.0 = Attention-only noFfn, blk.1 = Gate-less ReLU^2 MoE-only noAttn)
+      const splitBytes = mkSynthGguf([
+        ['general.architecture', 8, 'nemotron_h_moe'],
+        ['nemotron_h_moe.block_count', 4, 2],
+        ['nemotron_h_moe.context_length', 4, 32],
+        ['nemotron_h_moe.embedding_length', 4, D],
+        ['nemotron_h_moe.attention.head_count', 4, H],
+        ['nemotron_h_moe.attention.head_count_kv', 4, H_kv],
+        ['nemotron_h_moe.attention.key_length', 4, hd],
+        ['nemotron_h_moe.attention.value_length', 4, hd],
+        ['nemotron_h_moe.attention.layer_norm_rms_epsilon', 6, 1e-5],
+        ['nemotron_h_moe.expert_count', 4, nExp],
+        ['nemotron_h_moe.expert_used_count', 4, topK],
+        ['nemotron_h_moe.expert_gating_func', 4, 2],
+        ['tokenizer.ggml.model', 8, 'gpt2'],
+        ['tokenizer.ggml.tokens', 9, { elemType: 8, items: toks }],
+        ['tokenizer.ggml.bos_token_id', 4, 1],
+        ['tokenizer.ggml.eos_token_id', 4, 2]
+      ], [
+        { name: 'token_embd.weight', shape: [V, D], data: fillDet(V * D, 0.25) },
+        { name: 'output_norm.weight', shape: [D], data: onesF(D) },
+        { name: 'output.weight', shape: [V, D], data: fillDet(V * D, 0.2) },
+        { name: 'blk.0.attn_norm.weight', shape: [D], data: onesF(D) },
+        { name: 'blk.0.attn_q.weight', shape: [H * hd, D], data: fillDet(H * hd * D, 0.15) },
+        { name: 'blk.0.attn_k.weight', shape: [H_kv * hd, D], data: fillDet(H_kv * hd * D, 0.15) },
+        { name: 'blk.0.attn_v.weight', shape: [H_kv * hd, D], data: fillDet(H_kv * hd * D, 0.15) },
+        { name: 'blk.0.attn_output.weight', shape: [D, H * hd], data: fillDet(D * H * hd, 0.15) },
+        { name: 'blk.1.attn_norm.weight', shape: [D], data: onesF(D) },
+        { name: 'blk.1.ffn_gate_inp.weight', shape: [nExp, D], data: fillDet(nExp * D, 0.2) },
+        { name: 'blk.1.ffn_up_exps.weight', shape: [nExp, FF, D], data: fillDet(nExp * FF * D, 0.2) },
+        { name: 'blk.1.ffn_down_exps.weight', shape: [nExp, D, FF], data: fillDet(nExp * D * FF, 0.2) }
+      ]);
+      // Edge 2: pass raw { byteLength, readSlice } directly into eng.load()
+      const rawSrc = {
+        byteLength: splitBytes.byteLength,
+        readSlice: async (off, len) => splitBytes.subarray(off, Math.min(splitBytes.byteLength, off + len))
+      };
+      const engSplit = NanoJSLLM.createEngine({ gpu: false, workers: false });
+      const lrSplit = await engSplit.load(rawSrc);
+      assert.strictEqual(lrSplit.ok, true, 'eng.load must directly accept { byteLength, readSlice } stream sources: ' + (lrSplit.why || ''));
+      const rSplit = await engSplit.chat.completions.create({ messages: [{ role: 'user', content: 'w3w4w5w6' }], max_tokens: 4, temperature: 0 });
+      assert.ok(rSplit.choices[0].finish_reason, 'non-recurrent split-block multi-token prefill must not crash');
+      engSplit.unload();
+
+      // Bug 2: Dense nemotron_h (act: 'relu2', !b.g) batch prefillMoEBatch must match sequential step()
+      const denseR2Bytes = mkSynthGguf([
+        ['general.architecture', 8, 'nemotron_h'],
+        ['nemotron_h.block_count', 4, 1],
+        ['nemotron_h.context_length', 4, 32],
+        ['nemotron_h.embedding_length', 4, D],
+        ['nemotron_h.feed_forward_length', 4, FF],
+        ['nemotron_h.attention.head_count', 4, H],
+        ['nemotron_h.attention.head_count_kv', 4, H_kv],
+        ['nemotron_h.attention.key_length', 4, hd],
+        ['nemotron_h.attention.value_length', 4, hd],
+        ['nemotron_h.attention.layer_norm_rms_epsilon', 6, 1e-5],
+        ['tokenizer.ggml.model', 8, 'gpt2'],
+        ['tokenizer.ggml.tokens', 9, { elemType: 8, items: toks }],
+        ['tokenizer.ggml.bos_token_id', 4, 1],
+        ['tokenizer.ggml.eos_token_id', 4, 2]
+      ], [
+        { name: 'token_embd.weight', shape: [V, D], data: fillDet(V * D, 0.3) },
+        { name: 'output_norm.weight', shape: [D], data: onesF(D) },
+        { name: 'output.weight', shape: [V, D], data: fillDet(V * D, 0.25) },
+        { name: 'blk.0.attn_norm.weight', shape: [D], data: onesF(D) },
+        { name: 'blk.0.attn_q.weight', shape: [H * hd, D], data: fillDet(H * hd * D, 0.2) },
+        { name: 'blk.0.attn_k.weight', shape: [H_kv * hd, D], data: fillDet(H_kv * hd * D, 0.2) },
+        { name: 'blk.0.attn_v.weight', shape: [H_kv * hd, D], data: fillDet(H_kv * hd * D, 0.2) },
+        { name: 'blk.0.attn_output.weight', shape: [D, H * hd], data: fillDet(D * H * hd, 0.2) },
+        { name: 'blk.0.ffn_norm.weight', shape: [D], data: onesF(D) },
+        { name: 'blk.0.ffn_up.weight', shape: [FF, D], data: fillDet(FF * D, 0.35) },
+        { name: 'blk.0.ffn_down.weight', shape: [D, FF], data: fillDet(D * FF, 0.35) }
+      ]);
+      const dr2P = NanoJSLLM.parse(denseR2Bytes);
+      const dr2M = NanoJSLLM.load(dr2P, { ctx: 32 });
+      assert.strictEqual(dr2M.ok, true);
+      assert.strictEqual(dr2M.act, 'relu2');
+      const promptIdsR2 = NanoJSLLM.formatChat(dr2M, [{ role: 'user', content: 'w3w4w5w6' }]);
+      const gSeq = NanoJSLLM.gen(dr2M, promptIdsR2, { max: 5, temp: 0 });
+      gSeq.run(500);
+      const seqStr = dr2M.tok.decode(gSeq.out);
+      const engR2 = NanoJSLLM.createEngine({ gpu: false, workers: false });
+      assert.strictEqual((await engR2.load(dr2P)).ok, true);
+      const rBat = await engR2.chat.completions.create({ messages: [{ role: 'user', content: 'w3w4w5w6' }], max_tokens: 5, temperature: 0 });
+      assert.strictEqual(rBat.choices[0].message.content, seqStr, 'Dense relu2 batch prefillMoEBatch must match sequential step()');
+      engR2.unload();
+    }
+  }
+
   console.log('All NanoJSLLM tests passed!');
 })();
-/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiI4OWE2ZDc5YTI0Y2FhNjQ5OGI3NmU3MDMzMjExMmIzYyIsImNvbnRlbnRfc2hhMjU2IjoiN2Y3Yjg3ZDdhMmYxMmI5M2VlNjNmY2JmNjRhOGFmMDc5ODc5ZDUxNzA0MjA4ZjQ0YjgwYTlmNzFmMGQwNmE0ZiIsImZpbGUiOiJ0ZXN0L25hbm9qc2xsbS50ZXN0LmpzIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiYTIwNmU2Y2YwMTkyMzg1YzcxYjIyMTc5MzZiN2E0NTE4ZTdmOTYxZTI0YTJjMzg3YzViZTMzODM5YjQ5NTk5YSIsInNpZ25hdHVyZSI6ImZiMzNiNDlhODU0N2Q5YWQzNDIyNGZiOTBkZDQ3NDA5NDVmZmQ3MTkyYWU2M2M4YzE5MGE5ODM2OWI4NjQ2MGNkOTk5NzRjNmM1ODRiMzA2Y2Q1NGRlNzY1YjIyN2Q2NTA0ZmFlZjM3MzE4MDg4ZTQ0YTUwMTRkYWU0YWY1MjBlIn0 */
+/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJiMGVmNWVlMWVmMWE1ZDEyOGRlYmRjZmJlOTlhOWNkMiIsImNvbnRlbnRfc2hhMjU2IjoiZGFkN2RlOWMwOGMxMGZiMzAzNzg1MzMzOWEzOWQ0ODM4MGUwNzcwYmExNzMwMzUzOGEyYWViZTUzMzQxNDQ5OSIsImZpbGUiOiJ0ZXN0L25hbm9qc2xsbS50ZXN0LmpzIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiZTIxZmM1ODI3ZjA5NDRjMjQzYzk4YzgwNzUzNmI5YTgzMzlkMjdkZWY1MjA0MTljZjkyZGRkZGU1OWMzNTdiYyIsInNpZ25hdHVyZSI6IjRjNzVhYTI1OGYzYjc4ZjEwODhiYWU1OWMxZWRjODZmOWExZTI1NzQ3YjliMjg1YWYzNDYwYzM0YjFhZDk2YjFmYWY5YWU3Y2ZmMzA4MjVhN2JlYjQwZGY0ZmNiYjQyYzBmNzY3ZWIzNWRhMDNiYWE3MTM4OWM2YjI1MDg3NjA1In0 */

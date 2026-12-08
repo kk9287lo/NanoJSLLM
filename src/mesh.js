@@ -509,6 +509,16 @@
       const Sd = session(draftM, { kvQuant: kvQuant });
       const St = session(targetM, { kvQuant: kvQuant });
       const maxCtx = Math.min(draftM.ctx, targetM.ctx);
+      if (!promptIds.length) {
+        const bos = targetM.tok && targetM.tok.sp && targetM.tok.sp.BOS !== undefined ? targetM.tok.sp.BOS : null;
+        if (bos !== null) promptIds = [bos];
+        else {
+          zeroizeSession(Sd); zeroizeSession(St);
+          const dParams0 = info(draftM).params, tParams0 = info(targetM).params;
+          const pr0 = tParams0 > 0 ? +(dParams0 / tParams0).toFixed(3) : 1;
+          return { ok: true, text: '', out: [], drafted: 0, accepted: 0, rounds: 0, acceptanceRate: 0, paramRatio: pr0, speedupRecommended: pr0 <= 0.35 };
+        }
+      }
       if (promptIds.length >= maxCtx) promptIds = promptIds.slice(promptIds.length - maxCtx + 1);
       for (let i = 0; i < promptIds.length; i++) {
         const last = i === promptIds.length - 1;
@@ -518,12 +528,43 @@
       const out = [];
       let drafted = 0, accepted = 0, rounds = 0, finished = false;
       const argmax = (lg) => { let bi = 0, bv = -Infinity; for (let i = 0; i < lg.length; i++) if (lg[i] > bv) { bv = lg[i]; bi = i; } return bi; };
+      const hasRecDraft = !!(Sd.rec || Sd.ink);
+      const snapDraftRec = () => {
+        if (!hasRecDraft) return null;
+        const rSnap = Sd.rec ? Sd.rec.map((stR) => {
+          if (!stR) return null;
+          const cp = Object.create(null);
+          for (const rk of Object.keys(stR)) cp[rk] = ArrayBuffer.isView(stR[rk]) ? new stR[rk].constructor(stR[rk]) : stR[rk];
+          return cp;
+        }) : null;
+        let iSnap = null;
+        if (Sd.ink) {
+          iSnap = Object.create(null);
+          for (const ik of Object.keys(Sd.ink)) iSnap[ik] = ArrayBuffer.isView(Sd.ink[ik]) ? new Sd.ink[ik].constructor(Sd.ink[ik]) : Sd.ink[ik];
+        }
+        return { rec: rSnap, ink: iSnap };
+      };
+      const restoreDraftRec = (sn) => {
+        if (!sn) return;
+        if (sn.rec && Sd.rec) {
+          for (let rl = 0; rl < sn.rec.length; rl++) {
+            const src = sn.rec[rl], dst = Sd.rec[rl];
+            if (!src || !dst) continue;
+            for (const rk of Object.keys(src)) { if (ArrayBuffer.isView(dst[rk])) dst[rk].set(src[rk]); else dst[rk] = src[rk]; }
+          }
+        }
+        if (sn.ink && Sd.ink) {
+          for (const ik of Object.keys(sn.ink)) { if (ArrayBuffer.isView(Sd.ink[ik])) Sd.ink[ik].set(sn.ink[ik]); else Sd.ink[ik] = sn.ink[ik]; }
+        }
+      };
       while (!finished && out.length < maxTok && St.pos < maxCtx) {
         rounds++;
         const k = Math.min(gamma, maxTok - out.length, maxCtx - St.pos);
         const draftPosBefore = Sd.pos;
         const draftToks = [];
+        const draftRecSnaps = hasRecDraft ? [] : null;
         for (let j = 0; j < k; j++) {
+          if (draftRecSnaps) draftRecSnaps.push(snapDraftRec());
           const dTok = argmax(Sd.logits);
           draftToks.push(dTok);
           drafted++;
@@ -543,6 +584,7 @@
             allAccepted = false;
             out.push(tTok);
             Sd.pos = draftPosBefore + j;
+            if (draftRecSnaps && draftRecSnaps[j]) restoreDraftRec(draftRecSnaps[j]);
             if (stopSet.has(tTok) || out.length >= maxTok) { finished = true; break; }
             if (!step(St, tTok, true) || !step(Sd, tTok, true)) { finished = true; break; }
             break;
@@ -674,8 +716,10 @@
       return { ok: true, docId: targetId, removed: removed, totalChunks: chunks.length };
     };
 
-    const addDocument = async (doc) => {
-      const d = typeof doc === 'string' ? { id: 'doc-' + (chunks.length + 1), text: doc } : (doc || {});
+    const addDocument = async (doc, optText, optMeta) => {
+      const d = typeof doc === 'string'
+        ? (typeof optText === 'string' ? { id: doc, title: doc, text: optText, meta: optMeta || {} } : { id: 'doc-' + (chunks.length + 1), text: doc })
+        : (doc || {});
       const docId = String(d.id || ('doc-' + (chunks.length + 1)));
       const pieces = chunkMarkdown(d.text || '', d.title || '');
       /* 埋め込み計算が途中で失敗しても既存索引を壊さないよう、先に全チャンクを構築してから原子的置換 */
@@ -690,7 +734,7 @@
           const rawV = await embedFn(txt);
           if (rawV && rawV.length) vec = normalizeVec(rawV);
         }
-        staged.push({ id: docId + '#' + i, docId: docId, text: txt, tf: tf, len: toks.length, vec: vec, meta: d.meta || {} });
+        staged.push({ id: docId + '#' + i, docId: docId, chunkIdx: i, text: txt, tf: tf, len: toks.length, vec: vec, meta: d.meta || {} });
       }
       removeDocument(docId);
       for (let i = 0; i < staged.length; i++) {
@@ -718,6 +762,9 @@
       /* Inverted-index candidate scoring: O(matching_chunks) instead of O(N * |q|) full corpus scan */
       const bm25Map = new Map();
       const seenTerms = new Set();
+      const maxInfoDf = Math.min(256, Math.max(1, Math.ceil(0.45 * N)));
+      const infoTerms = [];
+      let infoIdfSum = 0;
       for (let t = 0; t < qToks.length; t++) {
         const term = qToks[t];
         if (seenTerms.has(term)) continue;
@@ -726,6 +773,10 @@
         if (!pset || !pset.size) continue;
         const nq = df.get(term) || pset.size;
         const idf = Math.log(1 + (N - nq + 0.5) / (nq + 0.5));
+        if (nq <= maxInfoDf && idf > 0.2) {
+          infoTerms.push({ term: term, idf: idf, df: nq });
+          infoIdfSum += idf;
+        }
         for (const ch of pset) {
           const f = ch.tf.get(term) || 0;
           if (!f) continue;
@@ -733,11 +784,54 @@
           bm25Map.set(ch, (bm25Map.get(ch) || 0) + inc);
         }
       }
-      const bmOrder = Array.from(bm25Map.keys()).sort((a, b2) => bm25Map.get(b2) - bm25Map.get(a));
+      infoTerms.sort((a, b2) => b2.idf - a.idf);
+      /* 1. Bounded-DF Proximity Co-Occurrence Synergy: 同一・隣接チャンク (±2) 内で複数情報語が共起する根拠スパンを加点 */
+      const synMap = new Map();
+      if (infoTerms.length >= 2 && bm25Map.size > 1 && qopt.proximity !== false) {
+        const byDoc = new Map();
+        for (const ch of bm25Map.keys()) {
+          let arr = byDoc.get(ch.docId);
+          if (!arr) { arr = []; byDoc.set(ch.docId, arr); }
+          arr.push(ch);
+        }
+        const invIdfSum = infoIdfSum > 0 ? (1 / infoIdfSum) : (1 / infoTerms.length);
+        for (const arr of byDoc.values()) {
+          arr.sort((a, b2) => (a.chunkIdx || 0) - (b2.chunkIdx || 0));
+          for (let i = 0; i < arr.length; i++) {
+            const ch = arr[i], cIdx = ch.chunkIdx || 0;
+            let ownHits = 0, ownW = 0, winHits = 0, winW = 0;
+            for (let ti = 0; ti < infoTerms.length; ti++) {
+              const it = infoTerms[ti];
+              if (ch.tf.has(it.term)) {
+                ownHits++; ownW += it.idf; winHits++; winW += it.idf;
+              } else {
+                for (let j = i - 1; j >= 0 && cIdx - (arr[j].chunkIdx || 0) <= 2; j--) {
+                  if (arr[j].tf.has(it.term)) { winHits++; winW += it.idf * 0.7; break; }
+                }
+                if (winHits === ownHits) {
+                  for (let j = i + 1; j < arr.length && (arr[j].chunkIdx || 0) - cIdx <= 2; j++) {
+                    if (arr[j].tf.has(it.term)) { winHits++; winW += it.idf * 0.7; break; }
+                  }
+                }
+              }
+            }
+            if (ownHits >= 2 || winHits >= 2) {
+              const syn = (ownHits >= 2 ? 0.65 * (ownW * invIdfSum) : 0) + (winHits >= 2 ? 0.35 * (winW * invIdfSum) : 0);
+              synMap.set(ch, syn);
+            }
+          }
+        }
+      }
+      const bmOrder = Array.from(bm25Map.keys()).sort((a, b2) => {
+        const sa = (bm25Map.get(a) || 0) * (1 + 0.18 * (synMap.get(a) || 0));
+        const sb = (bm25Map.get(b2) || 0) * (1 + 0.18 * (synMap.get(b2) || 0));
+        return sb - sa;
+      });
       const rrfMap = new Map();
+      const synScale = 0.22 / (rrfK + 1);
       for (let r = 0; r < bmOrder.length; r++) {
         const ch = bmOrder[r];
-        rrfMap.set(ch, 1 / (rrfK + r + 1));
+        rrfMap.set(ch, (1 / (rrfK + r + 1)) + synScale * (synMap.get(ch) || 0));
       }
       let cosMap = null;
       if (embedFn && chunks.some((c) => c.vec)) {
@@ -762,11 +856,152 @@
         }
       }
       const matched = Array.from(rrfMap.keys()).sort((a, b2) => rrfMap.get(b2) - rrfMap.get(a));
-      return matched.slice(0, topK).map((ch) => ({
+      if (!matched.length) return [];
+      /* 2. Dispersed NMS スパン多様化: 隣接重複チャンクによる上位枠独占を抑止 (新規情報語を持つ隣接チャンクは維持) */
+      const selected = [matched[0]];
+      const deferred = [];
+      const coveredTerms = new Set();
+      for (let ti = 0; ti < infoTerms.length; ti++) if (matched[0].tf.has(infoTerms[ti].term)) coveredTerms.add(infoTerms[ti].term);
+      const useNms = topK >= 3 && qopt.nms !== false && matched.length > topK;
+      for (let i = 1; i < matched.length && selected.length < topK; i++) {
+        const cand = matched[i];
+        if (useNms) {
+          let adjOverlap = false;
+          for (let s = 0; s < selected.length; s++) {
+            if (selected[s].docId === cand.docId && Math.abs((selected[s].chunkIdx || 0) - (cand.chunkIdx || 0)) <= 1) { adjOverlap = true; break; }
+          }
+          if (adjOverlap) {
+            let addsNew = false;
+            for (let ti = 0; ti < infoTerms.length; ti++) {
+              const tm = infoTerms[ti].term;
+              if (cand.tf.has(tm) && !coveredTerms.has(tm)) { addsNew = true; break; }
+            }
+            if (!addsNew) { deferred.push(cand); continue; }
+          }
+        }
+        selected.push(cand);
+        for (let ti = 0; ti < infoTerms.length; ti++) if (cand.tf.has(infoTerms[ti].term)) coveredTerms.add(infoTerms[ti].term);
+      }
+      for (let i = 0; i < deferred.length && selected.length < topK; i++) selected.push(deferred[i]);
+
+      /* 3. Zero-Regression Uncovered Rare-Term Rescue: 既存の selected が全希少語を網羅済みなら完全 No-Op、未網羅の高 IDF 希少語がある場合のみ末尾枠へ救済 */
+      const rareMaxDf = Math.max(1, Math.floor(0.35 * N));
+      if (topK >= 2 && selected.length >= 2 && infoTerms.length >= 2 && qopt.rareRescue !== false) {
+        let missIt = null;
+        for (let ti = 0; ti < infoTerms.length; ti++) {
+          const it = infoTerms[ti];
+          if (it.df > rareMaxDf) continue;
+          let hit = false;
+          for (let s = 0; s < selected.length; s++) if (selected[s].tf.has(it.term)) { hit = true; break; }
+          if (!hit) { missIt = it; break; }
+        }
+        if (missIt) {
+          const pset = postings.get(missIt.term);
+          let bestRescue = null, bestSc = -1;
+          if (pset) {
+            for (const ch of pset) {
+              if (selected.indexOf(ch) >= 0) continue;
+              const sc = rrfMap.get(ch) || 0;
+              if (sc > bestSc) { bestSc = sc; bestRescue = ch; }
+            }
+          }
+          if (bestRescue) {
+            let repIdx = -1;
+            for (let s = selected.length - 1; s >= 1; s--) {
+              const victim = selected[s];
+              let soleHigher = false;
+              for (let ti = 0; ti < infoTerms.length; ti++) {
+                const it = infoTerms[ti];
+                if (it.idf <= missIt.idf || !victim.tf.has(it.term) || bestRescue.tf.has(it.term)) continue;
+                let otherCovers = false;
+                for (let o = 0; o < selected.length; o++) if (o !== s && selected[o].tf.has(it.term)) { otherCovers = true; break; }
+                if (!otherCovers) { soleHigher = true; break; }
+              }
+              if (!soleHigher) { repIdx = s; break; }
+            }
+            if (repIdx >= 1) selected[repIdx] = bestRescue;
+          }
+        }
+      }
+
+      /* 4. Multi-Choice Option Contrastive Rescue: 3〜5 選択肢クエリ検出時のみ未カバー選択肢の根拠チャンクを対照救済 (非選択肢クエリでは厳密 No-Op) */
+      if (topK >= 3 && selected.length >= 3 && qopt.mcqRescue !== false) {
+        const qStr = String(q || '');
+        const optBodies = [];
+        const lineRe = /(?:^|[\r\n]+)\s*(?:[\(\[]?[A-Ea-e1-5][\)\]\.\:]|[①-⑤])\s+([^\r\n]+)/g;
+        let lm;
+        while ((lm = lineRe.exec(qStr)) !== null && optBodies.length < 6) optBodies.push(lm[1].trim());
+        if (optBodies.length < 3) {
+          optBodies.length = 0;
+          const inlRe = /(?:^|\s)[\(\[]?([A-Ea-e])[\)\]\.]\s+([^\r\n]+?)(?=(?:\s+[\(\[]?[A-Ea-e][\)\]\.]\s+)|$)/g;
+          while ((lm = inlRe.exec(qStr)) !== null && optBodies.length < 6) optBodies.push(lm[2].trim());
+        }
+        if (optBodies.length >= 3 && optBodies.length <= 5) {
+          const optTokSets = optBodies.map((bStr) => {
+            const ts = tokenize(bStr), uniq = [];
+            const sn = new Set();
+            for (let i = 0; i < ts.length; i++) {
+              const w = ts[i];
+              if (!sn.has(w) && postings.has(w) && (df.get(w) || 0) <= maxInfoDf) { sn.add(w); uniq.push(w); }
+            }
+            return uniq;
+          });
+          const termOptCnt = new Map();
+          for (let oi = 0; oi < optTokSets.length; oi++) {
+            for (let ti = 0; ti < optTokSets[oi].length; ti++) {
+              const w = optTokSets[oi][ti];
+              termOptCnt.set(w, (termOptCnt.get(w) || 0) + 1);
+            }
+          }
+          const distOpts = optTokSets.map((arr) => arr.filter((w) => (termOptCnt.get(w) || 0) < optBodies.length));
+          const chunkCoversOpt = (ch, terms) => {
+            for (let i = 0; i < terms.length; i++) if (ch.tf.has(terms[i])) return true;
+            return false;
+          };
+          const maxRescues = Math.min(2, Math.max(1, topK >> 1));
+          let rescued = 0;
+          for (let oi = 0; oi < distOpts.length && rescued < maxRescues; oi++) {
+            const terms = distOpts[oi];
+            if (!terms.length) continue;
+            let already = false;
+            for (let s = 0; s < selected.length; s++) if (chunkCoversOpt(selected[s], terms)) { already = true; break; }
+            if (already) continue;
+            let bestOptCh = null, bestOptSc = -1;
+            for (let ti = 0; ti < terms.length; ti++) {
+              const pset = postings.get(terms[ti]);
+              if (!pset) continue;
+              for (const ch of pset) {
+                if (selected.indexOf(ch) >= 0) continue;
+                let hitCnt = 0;
+                for (let k = 0; k < terms.length; k++) if (ch.tf.has(terms[k])) hitCnt++;
+                const sc = (rrfMap.get(ch) || 0) * (1 + 0.25 * hitCnt);
+                if (sc > bestOptSc) { bestOptSc = sc; bestOptCh = ch; }
+              }
+            }
+            if (!bestOptCh) continue;
+            let repSlot = -1;
+            for (let s = selected.length - 1; s >= 1; s--) {
+              const victim = selected[s];
+              let soleForOtherOpt = false;
+              for (let oj = 0; oj < distOpts.length; oj++) {
+                const oTerms = distOpts[oj];
+                if (!oTerms.length || !chunkCoversOpt(victim, oTerms) || chunkCoversOpt(bestOptCh, oTerms)) continue;
+                let anotherHas = false;
+                for (let o = 0; o < selected.length; o++) if (o !== s && chunkCoversOpt(selected[o], oTerms)) { anotherHas = true; break; }
+                if (!anotherHas) { soleForOtherOpt = true; break; }
+              }
+              if (!soleForOtherOpt) { repSlot = s; break; }
+            }
+            if (repSlot >= 1) { selected[repSlot] = bestOptCh; rescued++; }
+          }
+        }
+      }
+
+      return selected.map((ch) => ({
         id: ch.id,
         docId: ch.docId,
         text: ch.text,
-        score: +rrfMap.get(ch).toFixed(6),
+        score: +(rrfMap.get(ch) || 0).toFixed(6),
         bm25: +(bm25Map.get(ch) || 0).toFixed(4),
         cosine: cosMap && cosMap.has(ch) ? +cosMap.get(ch).toFixed(4) : null,
         meta: ch.meta
@@ -861,6 +1096,8 @@
       this.callback_function = typeof opt.callback_function === 'function' ? opt.callback_function : null;
       this.token_callback_function = typeof opt.token_callback_function === 'function' ? opt.token_callback_function : null;
       this._text = '';
+      this._ids = [];
+      this._emitted = '';
     }
     put(value) {
       if (typeof value === 'string') {
@@ -870,14 +1107,22 @@
       }
       if (typeof value === 'number' && this.tokenizer && typeof this.tokenizer.decode === 'function') {
         if (this.token_callback_function) this.token_callback_function([value]);
-        const piece = this.tokenizer.decode([value]);
-        if (piece) { this._text += piece; this.on_finalized_text(piece, false); }
+        this._ids.push(value);
+        const full = this.tokenizer.decode(this._ids);
+        if (this.tokenizer._incompleteTail) return;
+        const piece = full.startsWith(this._emitted) ? full.slice(this._emitted.length) : full;
+        if (piece) { this._emitted = full; this._text += piece; this.on_finalized_text(piece, false); }
       }
     }
     on_finalized_text(text, streamEnd) {
       if (this.callback_function) this.callback_function(text, !!streamEnd);
     }
     end() {
+      if (this._ids.length && this.tokenizer && typeof this.tokenizer.decode === 'function') {
+        const full = this.tokenizer.decode(this._ids);
+        const rem = full.startsWith(this._emitted) ? full.slice(this._emitted.length) : '';
+        if (rem) { this._emitted = full; this._text += rem; this.on_finalized_text(rem, false); }
+      }
       this.on_finalized_text('', true);
     }
   }
@@ -2222,11 +2467,11 @@
     };
   };
 
-  /* ---- Fujitsu Kozuchi PHOTON (arXiv:2512.20687v2): 階層型自己回帰ランタイム & RecGen ----
-     - Hierarchical Encoder E^(l) = F^(l) o C^(l) (ボトムアップチャンク圧縮)
-     - Hierarchical Decoder D^(l) = G^(l) o U^(l) (局所有界窓 R_l + C_l トップダウン並列復元)
-     - Recursive Consistency Loss L_rec = mean(1 - cos(X_hat^(l-1), X^(l-1))) (Eq. 1)
-     - Recursive Generation (RecGen, Def. A.3): デコード時は最上位 KV^(L) のみ保持しボトムアップ再エンコードを排除 */
+  /* ---- 階層型自己回帰ランタイム & トップダウン再帰生成 (RecGen) ----
+     - 階層エンコーダ E^(l) = F^(l) o C^(l): ボトムアップチャンク圧縮
+     - 階層デコーダ D^(l) = G^(l) o U^(l): 局所有界窓 R_l + C_l によるトップダウン並列復元
+     - 再帰整合性損失 L_rec = mean(1 - cos(X_hat^(l-1), X^(l-1))): 階層間の復元誤差計測
+     - 再帰生成 (RecGen): デコード時は最上位 KV^(L) のみ保持してボトムアップ再エンコードを省略 */
   const createPhotonRuntime = (cfg) => {
     cfg = cfg || {};
     const chunks = Array.isArray(cfg.chunks) && cfg.chunks.length ? cfg.chunks.map((c) => Math.max(2, c | 0)) : [4, 4];
@@ -2426,7 +2671,7 @@
     return { encodeHierarchy: encodeHierarchy, decodeTopDown: decodeTopDown, recursiveLoss: recursiveLoss, stepRecGen: stepRecGen, stats: stats, reset: reset };
   };
 
-  /* ---- Kozuchi Multi-LLM Orchestrator (ローカル優先ルーティング + 階層圧縮で外部AIトークン最大87%超削減) ---- */
+  /* ---- マルチLLMオーケストレータ (ローカル優先ルーティング + 階層圧縮による外部送信トークン削減) ---- */
   const createPhotonOrchestrator = (opt) => {
     opt = opt || {};
     const localModel = opt.local || null;
@@ -2492,10 +2737,14 @@
       /* 外部エスカレーション時は PII マスク + 階層圧縮で送信トークンを大幅削減 */
       const compressed = compressContext(msgs);
       const fwCtx = firewall ? firewall.makeCtx() : null;
-      const safeMsgs = compressed.map((m) => ({
-        role: m.role,
-        content: firewall ? firewall.redact(m.content, fwCtx) : m.content
-      }));
+      const safeMsgs = compressed.map((m) => {
+        if (!firewall) return { role: m.role, content: m.content };
+        const rr = firewall.redact(m.content, fwCtx);
+        return {
+          role: m.role,
+          content: (rr && typeof rr === 'object' && typeof rr.text === 'string') ? rr.text : String(rr == null ? '' : rr)
+        };
+      });
       const extTok = safeMsgs.reduce((a, m) => a + estTokens(m.content), 0);
       metrics.escalated++;
       metrics.externalTokens += extTok;
@@ -2911,6 +3160,7 @@
       const topDirs = Object.create(null);
       const manifests = [];
       const taintedFiles = [];
+      const ragJobs = [];
       let totalBytes = 0, textFiles = 0, indexedNow = 0;
       const manifestRe = /^(?:package\.json|pyproject\.toml|cargo\.toml|go\.mod|makefile|readme(?:\.md|\.txt)?|agents\.md|tsconfig\.json|composer\.json|gemfile)$/i;
       for (const [p, rec] of files.entries()) {
@@ -2935,7 +3185,8 @@
             manifests.push({ path: p, excerpt: rec.text.slice(0, maxManifestChars) });
           }
           if (rag && _indexedMtime.get(p) !== rec.mtime) {
-            rag.addDocument(p, rec.text, { path: p, mtime: rec.mtime });
+            const pJob = rag.addDocument({ id: p, title: p, text: rec.text, meta: { path: p, mtime: rec.mtime } });
+            if (pJob && typeof pJob.then === 'function') ragJobs.push(pJob);
             _indexedMtime.set(p, rec.mtime);
             indexedNow++;
           }
@@ -2951,11 +3202,18 @@
         extCounts: extCounts,
         manifests: manifests,
         taintedFiles: taintedFiles,
-        indexedNow: indexedNow
+        indexedNow: indexedNow,
+        ready: ragJobs.length ? Promise.all(ragJobs).then(() => summary) : Promise.resolve(null)
       };
+      if (!ragJobs.length) summary.ready = Promise.resolve(summary);
       _cachedSummary = summary;
       _summaryRev = _wsRev;
       return summary;
+    };
+    const analyzeAndIndexAsync = async (aopt) => {
+      const s = analyzeAndIndex(aopt);
+      if (s && s.ready) await s.ready;
+      return s;
     };
 
     return {
@@ -2970,6 +3228,7 @@
       searchFiles: searchFiles,
       spawnArtifact: spawnArtifact,
       analyzeAndIndex: analyzeAndIndex,
+      analyzeAndIndexAsync: analyzeAndIndexAsync,
       undo: undoWrapped,
       exportZip: exportZip,
       getEntry: (p) => files.get(_normWsPath(p) || '') || null,
@@ -2986,7 +3245,7 @@
   });
   const _DANGEROUS_JS_RE = /\b(?:window|document|globalThis|self|top|parent|frames|fetch|XMLHttpRequest|WebSocket|EventSource|navigator|localStorage|sessionStorage|indexedDB|cookie|eval|Function|importScripts|require|process|child_process|fs|Buffer)\b|constructor\s*\.\s*constructor|\bimport\s*\(|\[\s*['"`]constructor['"`]\s*\]/;
 
-  /* Claude Code 相当の自律 Plan -> Act -> Observe -> Verify -> Fix コーディング & 汎用エージェント */
+  /* 自律 Plan -> Act -> Observe -> Verify -> Fix コーディング & 汎用エージェント */
   const _extractAgentCalls = (text) => {
     const raw = String(text || '');
     const calls = [];
@@ -3011,28 +3270,187 @@
     }
     return calls;
   };
-  const _runJsSandbox = (code, wsFiles) => {
+  const _runNodeVmIsolated = (src, wsFiles, timeoutMs) => {
+    const isNodeEnv = typeof process === 'object' && process !== null && !!(process.versions && process.versions.node);
+    if (!isNodeEnv || typeof require !== 'function') return null;
+    let vm = null;
+    try { vm = require('node:vm'); } catch (_) { try { vm = require('vm'); } catch (_2) { vm = null; } }
+    if (!vm || typeof vm.createContext !== 'function' || typeof vm.runInContext !== 'function') return null;
+    const filesJson = JSON.stringify(wsFiles || {});
+    const ctx = vm.createContext(Object.create(null), {
+      name: 'NanoJSLLMIsolatedSandbox',
+      codeGeneration: { strings: false, wasm: false }
+    });
+    const bootstrap = [
+      '(function(filesJson) {',
+      '  "use strict";',
+      '  const __logs = [];',
+      '  const __fmt = (x) => { try { return typeof x === "object" && x !== null ? JSON.stringify(x) : String(x); } catch (_) { return "[Object]"; } };',
+      '  const __console = Object.freeze({',
+      '    log: (...a) => { __logs.push(a.map(__fmt).join(" ")); },',
+      '    warn: (...a) => { __logs.push("[warn] " + a.map(String).join(" ")); },',
+      '    error: (...a) => { __logs.push("[error] " + a.map(String).join(" ")); }',
+      '  });',
+      '  const __assert = (c, m) => { if (!c) throw new Error("Assertion failed: " + (m || "")); };',
+      '  const __files = Object.freeze(JSON.parse(filesJson));',
+      '  const __deny = function() { throw new Error("Blocked by sandbox policy: dynamic code generation disabled"); };',
+      '  const __ctors = [(function(){}).constructor, (async function(){}).constructor, (function*(){}).constructor, (async function*(){}).constructor];',
+      '  for (let i = 0; i < __ctors.length; i++) {',
+      '    try { Object.defineProperty(__ctors[i].prototype, "constructor", { value: __deny, writable: false, configurable: false }); Object.freeze(__ctors[i].prototype); } catch (_) {}',
+      '  }',
+      '  try {',
+      '    const __ret = (function(console, assert, files, window, document, globalThis, self, process, require, fetch, XMLHttpRequest, WebSocket, Function) {',
+      '      "use strict";',
+      src,
+      '    })(__console, __assert, __files, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, __deny);',
+      '    return JSON.stringify({ ok: true, logs: __logs, hasRet: __ret !== undefined, result: __ret !== undefined ? __fmt(__ret) : undefined });',
+      '  } catch (e) {',
+      '    return JSON.stringify({ ok: false, logs: __logs, error: (e && e.message) ? String(e.message) : String(e) });',
+      '  }',
+      '})(' + JSON.stringify(filesJson) + ')'
+    ].join('\n');
+    try {
+      const outJson = String(vm.runInContext(bootstrap, ctx, { timeout: Math.max(25, Number(timeoutMs) || 1500), displayErrors: false }));
+      const parsed = JSON.parse(outJson);
+      const res = { ok: !!parsed.ok, isolated: true, logs: Array.isArray(parsed.logs) ? parsed.logs : [] };
+      if (parsed.ok) { if (parsed.hasRet) res.result = parsed.result; }
+      else res.error = parsed.error || 'Sandbox error';
+      return res;
+    } catch (e) {
+      const msg = (e && e.message) ? String(e.message) : String(e);
+      const isTo = /timed out|Script execution timed out/i.test(msg);
+      return { ok: false, isolated: true, timedOut: isTo, logs: [], error: isTo ? 'Sandbox execution timed out' : msg };
+    }
+  };
+
+  const _runJsSandbox = (code, wsFiles, opt) => {
     const src = String(code || '');
     if (_DANGEROUS_JS_RE.test(src)) {
       return { ok: false, blocked: true, logs: [], error: 'Blocked by sandbox policy: forbidden host/network/reflection API in code' };
     }
+    const timeoutMs = (opt && opt.timeoutMs > 0) ? opt.timeoutMs : 1500;
+    const vmRes = _runNodeVmIsolated(src, wsFiles, timeoutMs);
+    if (vmRes) return vmRes;
     const logs = [];
-    const safeConsole = {
+    const safeConsole = Object.freeze({
       log: (...a) => logs.push(a.map((x) => typeof x === 'object' ? JSON.stringify(x) : String(x)).join(' ')),
       warn: (...a) => logs.push('[warn] ' + a.map(String).join(' ')),
       error: (...a) => logs.push('[error] ' + a.map(String).join(' '))
-    };
+    });
     const assertFn = (cond, msg) => { if (!cond) throw new Error('Assertion failed: ' + (msg || '')); };
+    const denyFn = function () { throw new Error('Blocked by sandbox policy: dynamic code generation disabled'); };
+    let fn = null;
     try {
-      const fn = new Function(
+      fn = new Function(
         'console', 'assert', 'files', 'window', 'document', 'globalThis', 'self', 'fetch', 'XMLHttpRequest', 'WebSocket', 'localStorage', 'sessionStorage', 'Function',
         '"use strict";\n' + src
       );
-      const ret = fn(safeConsole, assertFn, wsFiles || {}, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined);
-      return { ok: true, logs: logs, result: ret !== undefined ? (typeof ret === 'object' ? JSON.stringify(ret) : String(ret)) : undefined };
     } catch (e) {
       return { ok: false, logs: logs, error: (e && e.message) ? e.message : String(e) };
     }
+    const protos = [Function.prototype, Object.getPrototypeOf(async function () {}), Object.getPrototypeOf(function* () {}), Object.getPrototypeOf(async function* () {})];
+    const saved = [];
+    for (let i = 0; i < protos.length; i++) {
+      const d = protos[i] ? Object.getOwnPropertyDescriptor(protos[i], 'constructor') : null;
+      saved.push(d);
+      if (d && d.configurable) {
+        try { Object.defineProperty(protos[i], 'constructor', { value: denyFn, writable: false, configurable: true }); } catch (_) {}
+      }
+    }
+    try {
+      const ret = fn(safeConsole, assertFn, Object.freeze(Object.assign({}, wsFiles || {})), undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, denyFn);
+      return { ok: true, logs: logs, result: ret !== undefined ? (typeof ret === 'object' ? JSON.stringify(ret) : String(ret)) : undefined };
+    } catch (e) {
+      return { ok: false, logs: logs, error: (e && e.message) ? e.message : String(e) };
+    } finally {
+      for (let i = 0; i < protos.length; i++) {
+        if (protos[i] && saved[i]) {
+          try { Object.defineProperty(protos[i], 'constructor', saved[i]); } catch (_) {}
+        }
+      }
+    }
+  };
+
+  /* 隔離 Worker / VM 境界 JS サンドボックス (ネットワーク API 完全剥奪 + Function.prototype 凍結 + ハードタイムアウト強制終了) */
+  const runJsSandboxAsync = async (code, wsFiles, opt) => {
+    const src = String(code || '');
+    opt = opt || {};
+    const timeoutMs = Math.max(25, Number(opt.timeoutMs) || 2500);
+    if (_DANGEROUS_JS_RE.test(src)) {
+      return { ok: false, blocked: true, isolated: true, logs: [], error: 'Blocked by sandbox policy: forbidden host/network/reflection API in code' };
+    }
+    const vmRes = _runNodeVmIsolated(src, wsFiles, timeoutMs);
+    if (vmRes) return vmRes;
+    if (typeof Worker === 'function') {
+      return new Promise((resolve) => {
+        const wScript = [
+          '(function() {',
+          '  const _post = self.postMessage.bind(self), _JSON = JSON, _Str = String, _Err = Error, _Obj = Object, _Arr = Array;',
+          '  const _kill = ["fetch","XMLHttpRequest","WebSocket","EventSource","WebTransport","importScripts","indexedDB","caches","BroadcastChannel","Worker","SharedWorker","navigator","performance","crypto","webkitRequestFileSystem","requestFileSystem"];',
+          '  for (let i = 0; i < _kill.length; i++) {',
+          '    try { _Obj.defineProperty(self, _kill[i], { value: undefined, writable: false, configurable: false }); } catch (_) { try { self[_kill[i]] = undefined; } catch (_2) {} }',
+          '  }',
+          '  self.onmessage = async (ev) => {',
+          '    self.onmessage = null;',
+          '    const d = ev && ev.data || {}, logs = [];',
+          '    const fmt = (x) => { try { return typeof x === "object" && x !== null ? _JSON.stringify(x) : _Str(x); } catch (_) { return "[Object]"; } };',
+          '    const safeCon = _Obj.freeze({',
+          '      log: (...a) => { logs.push(a.map(fmt).join(" ")); },',
+          '      warn: (...a) => { logs.push("[warn] " + a.map(_Str).join(" ")); },',
+          '      error: (...a) => { logs.push("[error] " + a.map(_Str).join(" ")); }',
+          '    });',
+          '    const assertFn = (c, m) => { if (!c) throw new _Err("Assertion failed: " + (m || "")); };',
+          '    const deny = function() { throw new _Err("Blocked by sandbox policy: dynamic code generation disabled"); };',
+          '    let fn = null;',
+          '    try {',
+          '      fn = new Function("console","assert","files","window","document","globalThis","self","fetch","XMLHttpRequest","WebSocket","localStorage","sessionStorage","Function", "\\"use strict\\";\\n" + _Str(d.code || ""));',
+          '    } catch (e) {',
+          '      _post({ ok: false, isolated: true, logs: logs, error: (e && e.message) ? _Str(e.message) : _Str(e) });',
+          '      return;',
+          '    }',
+          '    const ctors = [(function(){}).constructor, (async function(){}).constructor, (function*(){}).constructor, (async function*(){}).constructor];',
+          '    for (let i = 0; i < ctors.length; i++) {',
+          '      try { _Obj.defineProperty(ctors[i].prototype, "constructor", { value: deny, writable: false, configurable: false }); _Obj.freeze(ctors[i].prototype); } catch (_) {}',
+          '    }',
+          '    try {',
+          '      let ret = fn(safeCon, assertFn, _Obj.freeze(_Obj.assign({}, d.files || {})), undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, deny);',
+          '      if (ret && typeof ret.then === "function") ret = await ret;',
+          '      _post({ ok: true, isolated: true, logs: logs, result: ret !== undefined ? fmt(ret) : undefined });',
+          '    } catch (e) {',
+          '      _post({ ok: false, isolated: true, logs: logs, error: (e && e.message) ? _Str(e.message) : _Str(e) });',
+          '    }',
+          '  };',
+          '})();'
+        ].join('\n');
+        let w = null, settled = false, blobUrl = null;
+        const finish = (out) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          if (w) { try { w.terminate(); } catch (_) {} w = null; }
+          if (blobUrl) { try { URL.revokeObjectURL(blobUrl); } catch (_) {} blobUrl = null; }
+          resolve(out);
+        };
+        const timer = setTimeout(() => {
+          finish({ ok: false, isolated: true, timedOut: true, logs: [], error: 'Sandbox execution timed out' });
+        }, timeoutMs);
+        try {
+          const dataUrl = 'data:text/javascript;charset=utf-8,' + encodeURIComponent(wScript);
+          try {
+            w = new Worker(dataUrl);
+          } catch (_) {
+            blobUrl = URL.createObjectURL(new Blob([wScript], { type: 'application/javascript' }));
+            w = new Worker(blobUrl);
+          }
+          w.onmessage = (e) => finish(e && e.data ? e.data : { ok: false, isolated: true, logs: [], error: 'Empty sandbox response' });
+          w.onerror = (e) => finish({ ok: false, isolated: true, logs: [], error: (e && e.message) ? String(e.message) : 'Worker sandbox error' });
+          w.postMessage({ code: src, files: wsFiles || {} });
+        } catch (err) {
+          finish(_runJsSandbox(src, wsFiles, { timeoutMs: timeoutMs }));
+        }
+      });
+    }
+    return _runJsSandbox(src, wsFiles, { timeoutMs: timeoutMs });
   };
 
   const createAutonomousAgent = (opt) => {
@@ -3135,7 +3553,7 @@
             if (ent && ent.text !== null) snap[ls.files[i].path] = ent.text;
           }
         }
-        return _runJsSandbox(code, snap);
+        return await runJsSandboxAsync(code, snap, { timeoutMs: (ropt && ropt.jsTimeoutMs) || 2500 });
       }
       if (name === 'finish') return { ok: true, finished: true, summary: String(a.summary || '') };
       return { ok: false, why: 'unknown_tool:' + name };
@@ -3154,6 +3572,7 @@
       let autoCtx = '';
       if (ropt.autoStructure !== false && ls0.ok && ls0.files.length) {
         const an = workspace.analyzeAndIndex({ rag: ropt.rag || null, barrier: barrier });
+        if (an && an.ready) await an.ready;
         if (an.taintedFiles.length) {
           rtState.tainted = true;
           for (let i = 0; i < an.taintedFiles.length; i++) rtState.taintReasons.push(an.taintedFiles[i].path + ':manifest_or_file_injection');
@@ -3555,11 +3974,11 @@
     };
   };
 
-  const CN = { LIM: LIM, TY: TY, PP_TY: PP_TY, PP_NUM: PP_NUM, sniff: sniff, parse: parse, parseStream: parseStream, parseSharded: parseSharded, parseLlama2C: parseLlama2C, parseLlama2CTokenizer: parseLlama2CTokenizer, createOPFSStore: createOPFSStore, toF32: toF32, describe: describe, h2f: h2f, bf2f: bf2f, f2h: f2h, f2bf: f2bf, f16tab: f16tab, crc32: crc32,
-    SPECIALS: SPECIALS, pretok: pretok, mkTok: mkTok, utf8Soft: utf8Soft, metaOf: metaOf, tokOf: tokOf, load: load, loadStream: loadStream, loadVision: loadVision, encodeImage: encodeImage, encodeBert: encodeBert, parseWav: parseWav, computeMelSpectrogram: computeMelSpectrogram, prepareAttachment: prepareAttachment, session: session, zeroizeSession: zeroizeSession, kvCompactPhoton: kvCompactPhoton, step: step, stepEmbed: stepEmbed, gen: gen, pick: pick, rng32: rng32, runner: runner, info: info, mv: mv,
+  const CN = { LIM: LIM, TY: TY, PP_TY: PP_TY, PP_NUM: PP_NUM, sniff: sniff, parse: parse, parseStream: parseStream, parseSharded: parseSharded, groupShards: groupShards, extractDropFiles: extractDropFiles, resolveShardOrder: resolveShardOrder, parseShardedStream: parseShardedStream, parseLlama2C: parseLlama2C, parseLlama2CTokenizer: parseLlama2CTokenizer, createOPFSStore: createOPFSStore, toF32: toF32, describe: describe, h2f: h2f, bf2f: bf2f, f2h: f2h, f2bf: f2bf, f16tab: f16tab, bf16tab: bf16tab, crc32: crc32,
+    SPECIALS: SPECIALS, createEtaTracker: createEtaTracker, estimateResponseTokens: estimateResponseTokens, createDecodeEtaEstimator: createDecodeEtaEstimator, pretok: pretok, mkTok: mkTok, utf8Soft: utf8Soft, metaOf: metaOf, tokOf: tokOf, load: load, loadStream: loadStream, loadVision: loadVision, loadDFlash: loadDFlash, dflashPropose: dflashPropose, encodeImage: encodeImage, encodeImageAsync: encodeImageAsync, encodeBert: encodeBert, parseWav: parseWav, computeMelSpectrogram: computeMelSpectrogram, prepareAttachment: prepareAttachment, session: session, zeroizeSession: zeroizeSession, kvCompactPhoton: kvCompactPhoton, addRms: addRms, step: step, stepEmbed: stepEmbed, gen: gen, pick: pick, pickFromTopK: pickFromTopK, specLookupDraft: specLookupDraft, rng32: rng32, runner: runner, info: info, mv: mv, mvTokens: mvTokens, rowOf: rowOf,
     isJsonPrefix: isJsonPrefix, validateJsonSchema: validateJsonSchema, parseToolCalls: parseToolCalls, logitLens: logitLens, extractSteeringVector: extractSteeringVector, encryptModel: encryptModel, decryptModel: decryptModel, createWorkerPool: createWorkerPool, simdInfo: simdInfo,
-    probeSync: probeSync, probe: probe, detectViewport: detectViewport, limits: limits, edgeProfile: edgeProfile, fetchModel: fetchModel, createGpuBackend: createGpuBackend, createEngine: createEngine, formatChat: formatChat, openEditor: openEditor, Value: Value, createMicroGPT: createMicroGPT,
-    createMultiLoader: createMultiLoader, recommendReplicaTopology: recommendReplicaTopology, createAdaptiveReplicaPool: createAdaptiveReplicaPool, createPhotonRuntime: createPhotonRuntime, createPhotonOrchestrator: createPhotonOrchestrator, encodeZip: encodeZip, createWorkspace: createWorkspace, createAutonomousAgent: createAutonomousAgent, createVirtualRuntime: createVirtualRuntime, createExternalProvider: createExternalProvider, createMesh: createMesh, createPrivacyFirewall: createPrivacyFirewall,
+    probeSync: probeSync, probe: probe, detectViewport: detectViewport, limits: limits, edgeProfile: edgeProfile, fetchModel: fetchModel, estimateFootprint: estimateFootprint, createGpuBackend: createGpuBackend, createEngine: createEngine, formatChat: formatChat, openEditor: openEditor, Value: Value, createMicroGPT: createMicroGPT,
+    createMultiLoader: createMultiLoader, recommendReplicaTopology: recommendReplicaTopology, createAdaptiveReplicaPool: createAdaptiveReplicaPool, createPhotonRuntime: createPhotonRuntime, createPhotonOrchestrator: createPhotonOrchestrator, encodeZip: encodeZip, createWorkspace: createWorkspace, createAutonomousAgent: createAutonomousAgent, runJsSandboxAsync: runJsSandboxAsync, createVirtualRuntime: createVirtualRuntime, createExternalProvider: createExternalProvider, createMesh: createMesh, createPrivacyFirewall: createPrivacyFirewall,
     createSpeculativeEngine: createSpeculativeEngine, createOfflineRAG: createOfflineRAG, createRagFolderLoader: createRagFolderLoader, createInjectionBarrier: createInjectionBarrier, createSemanticCache: createSemanticCache,
     encodeWav: encodeWav, detectVoiceActivity: detectVoiceActivity, createLiveMedia: createLiveMedia, verifyCouncilConsensus: verifyCouncilConsensus, createModelCouncil: createModelCouncil,
     env: env, cos_sim: cos_sim, softmax: softmax, resolveHFUrl: resolveHFUrl, TextStreamer: TextStreamer, AutoTokenizer: AutoTokenizer, AutoModelForCausalLM: AutoModelForCausalLM, pipeline: pipeline };
@@ -3568,4 +3987,4 @@
   if (typeof module !== 'undefined' && module.exports) module.exports = CN;
 })(typeof self !== 'undefined' ? self : typeof window !== 'undefined' ? window : typeof globalThis !== 'undefined' ? globalThis : this);
 
-/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiI4OWE2ZDc5YTI0Y2FhNjQ5OGI3NmU3MDMzMjExMmIzYyIsImNvbnRlbnRfc2hhMjU2IjoiMTFkZDlkYjJhY2RmZjBlZjYzNmU4MjhkZWY4NjY3ODVhY2ZjZDY4OGE4NzdkN2MxYTQ2YTE4M2ZlMzAzNjFmMyIsImZpbGUiOiJzcmMvbWVzaC5qcyIsImZvcm1hdCI6Im5hbm9qc2xsbS1wcm92ZW5hbmNlLXYxIiwicHVibGljX2tleSI6ImEyMDZlNmNmMDE5MjM4NWM3MWIyMjE3OTM2YjdhNDUxOGU3Zjk2MWUyNGEyYzM4N2M1YmUzMzgzOWI0OTU5OWEiLCJzaWduYXR1cmUiOiIzM2MxOTFmMjBjMmIwYTIzZjk1ZmRlZTAwYjYyYzJjODA1MjEwODFmN2QxMTI4YmViMWQzYWU0MjRlNGM5YTU4MDBhNDRjOTQzMzllYTViMTY5MWFmZTZhZmQ0ODZjNWI1NTZmMWJlNjI2NTcwMzAwYjRmMTk2MDU2NGU2NTkwNSJ9 */
+/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJiMGVmNWVlMWVmMWE1ZDEyOGRlYmRjZmJlOTlhOWNkMiIsImNvbnRlbnRfc2hhMjU2IjoiNWNiMzBkMmMxMDIzMDc5ZWNiMjE1ZjMxMmEyYTkyZWE3ZGEyY2RhZTU3N2Y3YTZlM2Y1MzU1NWVhYTk0NDI3OCIsImZpbGUiOiJzcmMvbWVzaC5qcyIsImZvcm1hdCI6Im5hbm9qc2xsbS1wcm92ZW5hbmNlLXYxIiwicHVibGljX2tleSI6ImUyMWZjNTgyN2YwOTQ0YzI0M2M5OGM4MDc1MzZiOWE4MzM5ZDI3ZGVmNTIwNDE5Y2Y5MmRkZGRlNTljMzU3YmMiLCJzaWduYXR1cmUiOiI4MDhjYTM4NTY4ZjA4ZGYzMWMzYTVmNzRmODJiM2JkZDgwZjdlY2E0ZTY2MDYyMDdjMTM4OTBhMTZhNzhkODA3NTAyZjFjYTRkMzkxZTc0MTY5MTdmNjlmODczNDZmMmE5ZTcyNjhiMWI0YzBjOTZmOWVmNjQ0MWFmZjNjNjcwZCJ9 */

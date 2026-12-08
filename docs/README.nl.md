@@ -27,10 +27,10 @@ Draait overal (Browser, WebWorker, Node.js (CJS / ESM), Bun, Deno en Cloudflare 
 <!-- NANOJSLLM_LATEST_START -->
 ## Nieuwste functies (GGUF-architecturen, Transformers.js/MicroGPT-API, Draagbare LoRA, Beveiliging & Mobiel)
 
-- Architecturen & Multimodaal: Llama 2/3/4, Mistral/Mixtral (MoE), Phi-3, Qwen 2/2.5/3/3.5, Gemma 2/3/4, LFM2/3, Granite 3/4/5 (Mamba-2), BitNet b1.58, GPT-2, BERT, RWKV, `mmproj`-visie, WAV/Mel, 18 kwantisaties en `llama2.c` (`parseLlama2C`).
+- Architecturen & Multimodaal: NVIDIA Nemotron-3.5 (nemotron_h_moe), DFlash, Qwen4, LLM-jp 4.1, PLaMo-3, Inkling-2, Llama 2/3/4, Mistral/Mixtral (MoE), Phi-3, Qwen 2/2.5/3/3.5, Gemma 2/3/4, LFM2/3, Granite 3/4/5 (Mamba-2), BitNet b1.58, GPT-2, BERT, RWKV, `mmproj`-visie, WAV/Mel, 28 kwantisaties en `llama2.c` (`parseLlama2C`).
 - High-level API: Transformers.js-compatibele `pipeline()`, `AutoTokenizer`, `AutoModelForCausalLM`, `TextStreamer`, `Value` autograd / `createMicroGPT()` en draagbare LoRA-adapters (`exportLoRA` / `applyLoRA`).
 - Prestaties & Beveiliging: zero-alloc `pick()`, O(N log N) BPE, omgekeerde-index RAG, O(1) semantische cache (`createSemanticCache`), injectiebarrière (`createInjectionBarrier`), geharde `nanojsllm serve` en `nanojsllm pack`.
-- Mobiel & Sessiebehoud (30 talen): automatische Mobiel/Tablet/PC-detectie met oriëntatie Auto/AAN/UIT (`NanoLayout`), instelbaar sessiebehoud (`NanoSession`) en 84 testsuites.
+- Mobiel & Sessiebehoud (30 talen): automatische Mobiel/Tablet/PC-detectie met oriëntatie Auto/AAN/UIT (`NanoLayout`), instelbaar sessiebehoud (`NanoSession`) en 116 testsuites.
 <!-- NANOJSLLM_LATEST_END -->
 ## Snelstart
 
@@ -126,9 +126,8 @@ npm run verify:watermark
 
 Alle 27 bron-/HTML-bestanden (47 lagen) en 3 meegeleverde modellen (9 lagen) bevatten passieve, ASCII-veilige, Ed25519-ondertekende meerlaagse watermerken (`PROVENANCE.json`).
 
-- Auteurs: `kk9287lo` (a.k.a. `Phoenix_APT`)
-- Build ID: `4a2c350a3fb19f0fa6a7e2fd3a900049`
-- Ed25519 Public Key: `d4f8e4b962889d22dcdbb6db6f6f64f0ce6917a516af482880a22356a97b68a8`
+- Auteurs: `kk9287lo` (a.k.a. `Phoenix_APT`)- Version: 1.2.0 (2026-12-09)\`b0ef5ee1ef1a5d128debdcfbe99a9cd2`
+- Ed25519 Public Key: `e21fc5827f0944c243c98c807536b9a8339d27def520419cf92dddde59c357bc`
 
 ## Auteurs
 

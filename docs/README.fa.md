@@ -27,10 +27,10 @@
 <!-- NANOJSLLM_LATEST_START -->
 ## جدیدترین قابلیت‌ها (معماری‌های GGUF، سازگاری Transformers.js/MicroGPT، آداپتور LoRA، امنیت و موبایل)
 
-- معماری‌ها و چندوجهی: Llama 2/3/4، Mistral/Mixtral (MoE)، Phi-3، Qwen 2/2.5/3/3.5، Gemma 2/3/4، LFM2/3، Granite 3/4/5 (Mamba-2)، BitNet b1.58، GPT-2، BERT، RWKV، بینایی `mmproj`، صوت WAV/Mel، ۱۸ فرمت کوانتیزاسیون و `llama2.c` (`parseLlama2C`).
+- معماری‌ها و چندوجهی: NVIDIA Nemotron-3.5 (nemotron_h_moe)، DFlash، Qwen4، LLM-jp 4.1، PLaMo-3، Inkling-2، Llama 2/3/4، Mistral/Mixtral (MoE)، Phi-3، Qwen 2/2.5/3/3.5، Gemma 2/3/4، LFM2/3، Granite 3/4/5 (Mamba-2)، BitNet b1.58، GPT-2، BERT، RWKV، بینایی `mmproj`، صوت WAV/Mel، ۲۸ فرمت کوانتیزاسیون و `llama2.c` (`parseLlama2C`).
 - APIهای سطح بالا: `pipeline()` سازگار با Transformers.js، `AutoTokenizer`، `AutoModelForCausalLM`، `TextStreamer`، مشتق خودکار `Value` / `createMicroGPT()` و جابه‌جایی آداپتورهای قابل‌حمل LoRA (`exportLoRA` / `applyLoRA`).
 - کارایی و امنیت: `pick()` بدون تخصیص، BPE با پیچیدگی O(N log N)، RAG آفلاین با نمایه معکوس، کش معنایی O(1) (`createSemanticCache`)، سد ضد تزریق (`createInjectionBarrier`)، سرور امن‌شده `nanojsllm serve` و `nanojsllm pack`.
-- موبایل و حفظ نشست (۳۰ زبان): تشخیص خودکار موبایل/تبلت/PC، چرخش خودکار/روشن/خاموش (`NanoLayout`)، حفظ نشست انتخابی (`NanoSession`) و ۷۸ مجموعه تست.
+- موبایل و حفظ نشست (۳۰ زبان): تشخیص خودکار موبایل/تبلت/PC، چرخش خودکار/روشن/خاموش (`NanoLayout`)، حفظ نشست انتخابی (`NanoSession`) و ۱۱۶ مجموعه تست.
 <!-- NANOJSLLM_LATEST_END -->
 ## شروع سریع
 
@@ -126,9 +126,8 @@ npm run verify:watermark
 
 هر ۱۳ فایل منبع/HTML (۳۳ لایه) و ۳ مدل همراه (۹ لایه) دارای واترمارک چندلایه غیرفعال ASCII با امضای Ed25519 (`PROVENANCE.json`) هستند.
 
-- نویسندگان: `kk9287lo` (a.k.a. `Phoenix_APT`)
-- Build ID: `4a2c350a3fb19f0fa6a7e2fd3a900049`
-- Ed25519 Public Key: `d4f8e4b962889d22dcdbb6db6f6f64f0ce6917a516af482880a22356a97b68a8`
+- نویسندگان: `kk9287lo` (a.k.a. `Phoenix_APT`)- Version: 1.2.0 (2026-12-09)\`b0ef5ee1ef1a5d128debdcfbe99a9cd2`
+- Ed25519 Public Key: `e21fc5827f0944c243c98c807536b9a8339d27def520419cf92dddde59c357bc`
 
 ## نویسندگان
 

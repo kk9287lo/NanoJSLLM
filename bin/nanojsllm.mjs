@@ -30,21 +30,82 @@ function writeAtomic(dst, u8) {
   }
 }
 
-// 2GB超モデルでも全体を一括読込せずストリーミング解析・ロードするヘルパ
+// 2GB超・分割モデルでも全体を一括読込せずストリーミング解析・ロードするヘルパ (単一シャード指定時は同ディレクトリの全シャードを自動発見)
+const CLI_SHARD_RE = /^(.*?)([-_])(\d{3,6})-of-(\d{3,6})\.(gguf|ppuf|safetensors|photon)$/i;
+function resolveSiblingShardPaths(filePath) {
+  const abs = path.resolve(filePath);
+  const base = path.basename(abs);
+  const m = CLI_SHARD_RE.exec(base);
+  if (!m) return { ok: true, paths: [abs] };
+  const pfx = m[1], sep = m[2], padLen = m[3].length, tot = parseInt(m[4], 10), ext = m[5];
+  if (!(tot > 1)) return { ok: true, paths: [abs] };
+  const dir = path.dirname(abs);
+  const totStr = String(tot).padStart(padLen, '0');
+  let dirEntries = null;
+  const paths = new Array(tot);
+  for (let k = 1; k <= tot; k++) {
+    const idxStr = String(k).padStart(padLen, '0');
+    const candName = `${pfx}${sep}${idxStr}-of-${totStr}.${ext}`;
+    const candPath = path.join(dir, candName);
+    if (fs.existsSync(candPath)) {
+      paths[k - 1] = candPath;
+    } else {
+      if (!dirEntries) {
+        try { dirEntries = fs.readdirSync(dir); } catch (_) { dirEntries = []; }
+      }
+      const lowCand = candName.toLowerCase();
+      const hit = dirEntries.find((en) => en.toLowerCase() === lowCand);
+      if (!hit) return { ok: false, why: `missing_shard:${k}/${tot}` };
+      paths[k - 1] = path.join(dir, hit);
+    }
+  }
+  return { ok: true, paths };
+}
+
 async function parseFileStreaming(filePath) {
-  const st = fs.statSync(filePath);
-  const fd = fs.openSync(filePath, 'r');
-  const source = {
-    byteLength: st.size,
-    readSlice: async (off, len) => {
-      const n = Math.max(0, Math.min(len, st.size - off));
-      const buf = Buffer.allocUnsafe(n);
-      const br = fs.readSync(fd, buf, 0, n, off);
-      return new Uint8Array(buf.buffer, buf.byteOffset, br);
+  const list = Array.isArray(filePath) ? filePath.map((p) => path.resolve(p)) : (() => {
+    const r = resolveSiblingShardPaths(filePath);
+    return r.ok ? r : null;
+  })();
+  if (!list || (list.ok === false)) {
+    return { parsed: { ok: false, why: (list && list.why) || 'missing_shard' }, close: () => {} };
+  }
+  const paths = Array.isArray(list) ? list : list.paths;
+  const fds = [];
+  const closeAll = () => {
+    while (fds.length) {
+      const fd = fds.pop();
+      try { fs.closeSync(fd); } catch (_) {}
     }
   };
-  const parsed = await NanoJSLLM.parseStream(source, { maxBytes: st.size + 1024 });
-  return { parsed, close: () => { try { fs.closeSync(fd); } catch (_) {} } };
+  try {
+    const sources = [];
+    let totalBytes = 0;
+    for (let i = 0; i < paths.length; i++) {
+      const p = paths[i];
+      const st = fs.statSync(p);
+      const fd = fs.openSync(p, 'r');
+      fds.push(fd);
+      totalBytes += st.size;
+      sources.push({
+        name: path.basename(p),
+        byteLength: st.size,
+        readSlice: async (off, len) => {
+          const n = Math.max(0, Math.min(len, st.size - off));
+          const buf = Buffer.allocUnsafe(n);
+          const br = fs.readSync(fd, buf, 0, n, off);
+          return new Uint8Array(buf.buffer, buf.byteOffset, br);
+        }
+      });
+    }
+    const parsed = sources.length > 1
+      ? await NanoJSLLM.parseShardedStream(sources, { maxBytes: totalBytes + sources.length * 2097152 })
+      : await NanoJSLLM.parseStream(sources[0], { maxBytes: totalBytes + 1024 });
+    return { parsed, close: closeAll };
+  } catch (e) {
+    closeAll();
+    return { parsed: { ok: false, why: 'io_error' }, close: () => {} };
+  }
 }
 
 async function loadModelStreaming(eng, filePath, opts) {
@@ -339,24 +400,25 @@ async function main() {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none';">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; worker-src blob: data:; style-src 'unsafe-inline'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none';">
 <title>${escHtml(title)}</title>
 <style>
   :root{color-scheme:dark;--bg:#0b0f17;--card:#131a26;--fg:#e6edf7;--muted:#8b9bb4;--ac:#4da3ff;--bd:#233044}
   *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.6 system-ui,-apple-system,sans-serif;display:flex;flex-direction:column;height:100vh}
   header{padding:12px 16px;border-bottom:1px solid var(--bd);display:flex;justify-content:space-between;align-items:center;background:var(--card)}
   header h1{margin:0;font-size:15px;font-weight:600}#st{font-size:12px;color:var(--muted)}
-  #log{flex:1;overflow:auto;padding:20px 24px;display:flex;flex-direction:column;gap:12px}
-  .msg{max-width:1040px;padding:12px 16px;border-radius:10px;white-space:pre-wrap;word-break:break-word}
+  #log{flex:1;overflow:auto;contain:content;overflow-anchor:none;padding:20px 24px;display:flex;flex-direction:column;gap:12px}
+  .msg{max-width:1040px;padding:12px 16px;border-radius:10px;white-space:pre-wrap;word-break:break-word;content-visibility:auto;contain-intrinsic-size:0 48px}
   .u{align-self:flex-end;background:#1e3a5f}.a{align-self:flex-start;background:var(--card);border:1px solid var(--bd)}
   form{display:flex;gap:8px;padding:12px 16px;border-top:1px solid var(--bd);background:var(--card)}
   input{flex:1;background:var(--bg);color:var(--fg);border:1px solid var(--bd);border-radius:8px;padding:10px 12px;font:inherit}
   button{background:var(--ac);color:#04111f;border:0;border-radius:8px;padding:10px 16px;font:600 14px system-ui;cursor:pointer}
+  button.sec{background:transparent;color:var(--muted);border:1px solid var(--bd)}
   button:disabled{opacity:.5;cursor:not-allowed}
 </style>
 </head>
 <body>
-<header><h1>${escHtml(title)}</h1><span style="display:flex;gap:8px;align-items:center;"><select id="wsel" style="background:var(--bg);color:var(--fg);border:1px solid var(--bd);border-radius:6px;padding:3px 6px;font-size:12px;"><option value="760px">幅: 760px</option><option value="1040px" selected>幅: 1040px</option><option value="100%">幅: 全幅</option></select><span id="st">Loading bundled model...</span></span></header>
+<header><h1>${escHtml(title)}</h1><span style="display:flex;gap:8px;align-items:center;"><select id="wsel" style="background:var(--bg);color:var(--fg);border:1px solid var(--bd);border-radius:6px;padding:3px 6px;font-size:12px;"><option value="760px">幅: 760px</option><option value="1040px" selected>幅: 1040px</option><option value="100%">幅: 全幅</option></select><button id="clr" type="button" class="sec" style="padding:4px 10px;font-size:12px;" disabled>Clear</button><span id="st">Loading bundled model...</span></span></header>
 <div id="log"></div>
 <form id="f"><input id="q" placeholder="Type a message (100% offline)..." autocomplete="off" disabled><button id="go" disabled>Send</button></form>
 <script>${runtimeJs}</script>
@@ -364,9 +426,20 @@ async function main() {
 (async () => {
   const ENCRYPTED = ${encrypted ? 'true' : 'false'};
   const MODEL_B64 = "${b64}";
-  const st = document.getElementById('st'), log = document.getElementById('log'), q = document.getElementById('q'), go = document.getElementById('go'), wsel = document.getElementById('wsel');
+  const LIVE_DOM_CAP = 60;
+  const st = document.getElementById('st'), log = document.getElementById('log'), q = document.getElementById('q'), go = document.getElementById('go'), wsel = document.getElementById('wsel'), clr = document.getElementById('clr');
+  let userScrolledUp = false;
+  log.addEventListener('scroll', () => { userScrolledUp = (log.scrollHeight - log.scrollTop - log.clientHeight) > 48; }, { passive: true });
+  const scrollAuto = (force) => { if (force) userScrolledUp = false; if (force || !userScrolledUp) log.scrollTop = log.scrollHeight; };
   if (wsel) wsel.addEventListener('change', () => { document.querySelectorAll('.msg').forEach(el => { el.style.maxWidth = wsel.value; }); });
-  const add = (cls, txt) => { const d = document.createElement('div'); d.className = 'msg ' + cls; if (wsel) d.style.maxWidth = wsel.value; d.textContent = txt; log.appendChild(d); log.scrollTop = log.scrollHeight; return d; };
+  const add = (cls, txt) => {
+    const d = document.createElement('div'); d.className = 'msg ' + cls; if (wsel) d.style.maxWidth = wsel.value;
+    const tn = document.createTextNode(txt || ''); d.appendChild(tn); d._tn = tn;
+    log.appendChild(d);
+    while (log.children.length > LIVE_DOM_CAP) log.removeChild(log.firstChild);
+    scrollAuto(cls === 'u');
+    return d;
+  };
   const bin = atob(MODEL_B64); const u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
   const eng = NanoJSLLM.createEngine({ attentionSink: 4 });
   let lr;
@@ -377,23 +450,69 @@ async function main() {
     lr = await eng.load(u8);
   }
   if (!lr || !lr.ok) { st.textContent = 'Load failed: ' + (lr && lr.why || 'error'); return; }
-  st.textContent = 'Ready (' + lr.backend + ', ' + lr.info.L + 'L/' + lr.info.D + 'D, 100% offline)';
-  q.disabled = false; go.disabled = false; q.focus();
-  const hist = [];
+  const readyLabel = 'Ready (' + lr.backend + ', ' + lr.info.L + 'L/' + lr.info.D + 'D, 100% offline)';
+  st.textContent = readyLabel;
+  q.disabled = false; go.disabled = false; if (clr) clr.disabled = false; q.focus();
+  let hist = [], turns = 0;
+  if (clr) clr.addEventListener('click', () => { hist = []; turns = 0; log.textContent = ''; eng.reset(); if (eng.trimMemory) eng.trimMemory({ aggressive: true }); st.textContent = readyLabel; });
   document.getElementById('f').addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const text = q.value.trim(); if (!text) return;
     q.value = ''; q.disabled = true; go.disabled = true;
     add('u', text); hist.push({ role: 'user', content: text });
-    const outEl = add('a', '');
-    let ans = '';
-    const stream = eng.chat.completions.create({ messages: hist, stream: true, max_tokens: 128, temperature: 0.7 });
-    for await (const ch of stream) {
-      const d = ch.choices[0].delta.content || '';
-      if (d) { ans += d; outEl.textContent = ans; log.scrollTop = log.scrollHeight; }
+    if (eng.contextStats && eng.compactContext) {
+      const cs = eng.contextStats(hist);
+      if (cs.maxCtx > 0 && cs.pct >= 80) {
+        const cr = eng.compactContext({ messages: hist, keepRecent: 4, maxSummaryChars: 700 });
+        if (cr && cr.ok && cr.savedTokens > 0) hist = cr.messages;
+      }
     }
+    const outEl = add('a', '');
+    let ans = '', pending = '', raf = false, snap = null, doneGen = false;
+    const flush = () => {
+      raf = false;
+      if (pending) { outEl._tn.appendData(pending); pending = ''; scrollAuto(false); }
+      if (!doneGen && snap && snap.tokens > 0) {
+        st.textContent = snap.tokens + '/' + snap.maxTokens + ' tok (' + snap.pct + '%) · ' + snap.tps.toFixed(1) + ' tok/s · ETA ' + snap.etaSec.toFixed(1) + 's';
+      }
+    };
+    const sched = () => { if (!raf) { raf = true; if (typeof requestAnimationFrame === 'function') requestAnimationFrame(flush); else flush(); } };
+    let hadErr = false;
+    try {
+      const stream = eng.chat.completions.create({
+        messages: hist,
+        stream: true,
+        max_tokens: 128,
+        temperature: 0.7,
+        onDecodeProgress: (dp) => {
+          snap = { tokens: dp.tokens, maxTokens: dp.maxTokens, pct: dp.pct, tps: dp.tps, etaSec: dp.etaSec };
+          sched();
+        }
+      });
+      for await (const ch of stream) {
+        const d = ch.choices[0].delta.content || '';
+        if (d) {
+          ans += d; pending += d;
+          sched();
+        }
+      }
+      doneGen = true;
+      flush();
+    } catch (err) {
+      hadErr = true;
+      doneGen = true;
+      const emsg = (err && err.message) ? err.message : String(err || 'error');
+      outEl._tn.appendData('[Error: ' + emsg + ']');
+      st.textContent = 'Error: ' + emsg;
+      if (!ans && hist.length && hist[hist.length - 1].role === 'user') hist.pop();
+    } finally {
+      q.disabled = false; go.disabled = false; q.focus();
+    }
+    if (hadErr) return;
+    st.textContent = snap && snap.tokens > 0 ? ('Done (' + snap.tokens + ' tok · ' + snap.tps.toFixed(1) + ' tok/s)') : readyLabel;
     hist.push({ role: 'assistant', content: ans });
-    q.disabled = false; go.disabled = false; q.focus();
+    turns++;
+    if (eng.trimMemory && (turns % 10 === 0)) eng.trimMemory({ aggressive: false });
   });
 })();
 </script>
@@ -410,4 +529,4 @@ async function main() {
 
 main().catch((err) => { console.error(err && err.message ? err.message : err); process.exit(1); });
 
-/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiI4OWE2ZDc5YTI0Y2FhNjQ5OGI3NmU3MDMzMjExMmIzYyIsImNvbnRlbnRfc2hhMjU2IjoiOWY0ZmZhMTNkNzM4MmU1M2VlYjllODg5YjUwN2JjMDkzYWQ3ZTMzZjJmOWFjYWE5NGRlM2VjZmM4ODQ5MTQwMSIsImZpbGUiOiJiaW4vbmFub2pzbGxtLm1qcyIsImZvcm1hdCI6Im5hbm9qc2xsbS1wcm92ZW5hbmNlLXYxIiwicHVibGljX2tleSI6ImEyMDZlNmNmMDE5MjM4NWM3MWIyMjE3OTM2YjdhNDUxOGU3Zjk2MWUyNGEyYzM4N2M1YmUzMzgzOWI0OTU5OWEiLCJzaWduYXR1cmUiOiI3MjJiNzE1OTI1YTY5OTA2OTljMTJlNGM2NTZiMjYzNmEzOWU5YTUzMWY4NGNjMWQxMWFjOTY2ZDM3NDQ4MTllZGJkNzNlYTc3NmFlY2U2ZjlkM2U0YzY2ZmY3NDhjMzliYTk0M2M2YzIwODVmOGEwNzQ5ZWEzMzUxMWU4NTAwNCJ9 */
+/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJiMGVmNWVlMWVmMWE1ZDEyOGRlYmRjZmJlOTlhOWNkMiIsImNvbnRlbnRfc2hhMjU2IjoiZTQyNzcxZTljNDFiNDc1NTM1Y2RmZDQyOGE5M2QwMDIzYzliYTdhYzdlNjBkMDJiMWZhNDZlNGUwZmI1NGZhMSIsImZpbGUiOiJiaW4vbmFub2pzbGxtLm1qcyIsImZvcm1hdCI6Im5hbm9qc2xsbS1wcm92ZW5hbmNlLXYxIiwicHVibGljX2tleSI6ImUyMWZjNTgyN2YwOTQ0YzI0M2M5OGM4MDc1MzZiOWE4MzM5ZDI3ZGVmNTIwNDE5Y2Y5MmRkZGRlNTljMzU3YmMiLCJzaWduYXR1cmUiOiJlZGMzNDc5NGQ3M2Y1NDRiZmM4ODg1MmNjYmE4Yjk4NmQyOThiZjcyNjhlYjU2ZDlhOGQwOWRjZDlhNDNjNjYxZDNlNDRlMmI4N2QzNTU2ZGNjNzMyOGZiZTc2ZjgzOWFkZjVkZDk3YTExMDk3N2E4YTA1NWMwMDE0OWM0MTgwNyJ9 */

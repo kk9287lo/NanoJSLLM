@@ -1,11 +1,11 @@
 <!DOCTYPE html>
-<html lang="ja" data-nj-wm="NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiI4OWE2ZDc5YTI0Y2FhNjQ5OGI3NmU3MDMzMjExMmIzYyIsImNvbnRlbnRfc2hhMjU2IjoiNWE2YTFmZmNlMmE5NDQ4NTEzZjkwYTU4NWFhZGE0YTY5NWRhZTdhNDIxYTEwN2E1NWEyMGY2MTU2NmEzNjg2ZCIsImZpbGUiOiJlbWJlZC5odG1sIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiYTIwNmU2Y2YwMTkyMzg1YzcxYjIyMTc5MzZiN2E0NTE4ZTdmOTYxZTI0YTJjMzg3YzViZTMzODM5YjQ5NTk5YSIsInNpZ25hdHVyZSI6ImVkODYxMTE4MWNhMjkwYTM4Mjk5MWRiNWI1YTEyYmNiOGFmZjIwNzhkOTRjYjFjMmE5Y2YxZjYzMjdhNGI3MTFmNGMxNGExZGE4ZWVhNDhhMDNmOGU1ZjMwZjZiNzUxMjA4OTZlYzJkMTdhMWVmNjRkOTc4MjI3NDE2Y2I4ZTA0In0|ENDNJWM1">
+<html lang="ja" data-nj-wm="NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJiMGVmNWVlMWVmMWE1ZDEyOGRlYmRjZmJlOTlhOWNkMiIsImNvbnRlbnRfc2hhMjU2IjoiZGVjNmYyZWY1NTYwM2VkNzNmMzdhNmI3M2IzMzEyZGE5MWFmOTZlMzQ1MjllZDA0OTgzMjQ4ZmQ3NjZmN2VmNSIsImZpbGUiOiJlbWJlZC5odG1sIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiZTIxZmM1ODI3ZjA5NDRjMjQzYzk4YzgwNzUzNmI5YTgzMzlkMjdkZWY1MjA0MTljZjkyZGRkZGU1OWMzNTdiYyIsInNpZ25hdHVyZSI6IjYzNGQ0NTI1NzA0NjA5Y2IzNDRlOWI5ZDJjMmZmZGYwOGU3MzBlZGUyZDVlNDExMmU1ODZlYTZiY2E0YmJjOTE2ZTY4MDEzZmRkMDRkM2Y4MDdkOWVlMDUxYjdmOWUxMGY1ZmI1NTY0YmM1M2MwYTE0OTlmZGQzNjIxYzE4ZjAzIn0|ENDNJWM1">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <meta name="author" content="kk9287lo (Phoenix_APT)">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self' https: blob:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' https: blob:; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; worker-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self';">
   <title data-i18n="embedTitle">NanoJSLLM 埋込版</title>
   <link rel="icon" type="image/png" href="./assets/favicon.png">
   <link rel="apple-touch-icon" href="./assets/favicon.png">
@@ -92,6 +92,7 @@
       max-width: 100%;
       resize: both;
       overflow: auto;
+      contain: content;
       white-space: pre-wrap;
       word-break: break-word;
       font-family: ui-monospace, Consolas, monospace;
@@ -101,8 +102,8 @@
     a { color: var(--accent); text-decoration: none; }
     a:hover { text-decoration: underline; }
   </style>
-  <meta name="x-nanojsllm-provenance" content="NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiI4OWE2ZDc5YTI0Y2FhNjQ5OGI3NmU3MDMzMjExMmIzYyIsImNvbnRlbnRfc2hhMjU2IjoiNWE2YTFmZmNlMmE5NDQ4NTEzZjkwYTU4NWFhZGE0YTY5NWRhZTdhNDIxYTEwN2E1NWEyMGY2MTU2NmEzNjg2ZCIsImZpbGUiOiJlbWJlZC5odG1sIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiYTIwNmU2Y2YwMTkyMzg1YzcxYjIyMTc5MzZiN2E0NTE4ZTdmOTYxZTI0YTJjMzg3YzViZTMzODM5YjQ5NTk5YSIsInNpZ25hdHVyZSI6ImVkODYxMTE4MWNhMjkwYTM4Mjk5MWRiNWI1YTEyYmNiOGFmZjIwNzhkOTRjYjFjMmE5Y2YxZjYzMjdhNGI3MTFmNGMxNGExZGE4ZWVhNDhhMDNmOGU1ZjMwZjZiNzUxMjA4OTZlYzJkMTdhMWVmNjRkOTc4MjI3NDE2Y2I4ZTA0In0|ENDNJWM1">
-  <!-- NJWM1|hex:7b22617574686f7273223a5b226b6b393238376c6f222c2250686f656e69785f415054225d2c226275696c645f6964223a223839613664373961323463616136343938623736653730333332313132623363222c22636f6e74656e745f736861323536223a2235613661316666636532613934343835313366393061353835616164613461363935646165376134323161313037613535613230663631353636613336383664222c2266696c65223a22656d6265642e68746d6c222c22666f726d6174223a226e616e6f6a736c6c6d2d70726f76656e616e63652d7631222c227075626c69635f6b6579223a2261323036653663663031393233383563373162323231373933366237613435313865376639363165323461326333383763356265333338333962343935393961222c227369676e6174757265223a226564383631313138316361323930613338323939316462356235613132626362386166663230373864393463623163326139636631663633323761346237313166346331346131646138656561343861303366386535663330663662373531323038393665633264313761316566363464393738323237343136636238653034227d|ENDNJWM1 -->
+  <meta name="x-nanojsllm-provenance" content="NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJiMGVmNWVlMWVmMWE1ZDEyOGRlYmRjZmJlOTlhOWNkMiIsImNvbnRlbnRfc2hhMjU2IjoiZGVjNmYyZWY1NTYwM2VkNzNmMzdhNmI3M2IzMzEyZGE5MWFmOTZlMzQ1MjllZDA0OTgzMjQ4ZmQ3NjZmN2VmNSIsImZpbGUiOiJlbWJlZC5odG1sIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiZTIxZmM1ODI3ZjA5NDRjMjQzYzk4YzgwNzUzNmI5YTgzMzlkMjdkZWY1MjA0MTljZjkyZGRkZGU1OWMzNTdiYyIsInNpZ25hdHVyZSI6IjYzNGQ0NTI1NzA0NjA5Y2IzNDRlOWI5ZDJjMmZmZGYwOGU3MzBlZGUyZDVlNDExMmU1ODZlYTZiY2E0YmJjOTE2ZTY4MDEzZmRkMDRkM2Y4MDdkOWVlMDUxYjdmOWUxMGY1ZmI1NTY0YmM1M2MwYTE0OTlmZGQzNjIxYzE4ZjAzIn0|ENDNJWM1">
+  <!-- NJWM1|hex:7b22617574686f7273223a5b226b6b393238376c6f222c2250686f656e69785f415054225d2c226275696c645f6964223a226230656635656531656631613564313238646562646366626539396139636432222c22636f6e74656e745f736861323536223a2264656336663265663535363033656437336633376136623733623333313264613931616639366533343532396564303439383332343866643736366637656635222c2266696c65223a22656d6265642e68746d6c222c22666f726d6174223a226e616e6f6a736c6c6d2d70726f76656e616e63652d7631222c227075626c69635f6b6579223a2265323166633538323766303934346332343363393863383037353336623961383333396432376465663532303431396366393264646464653539633335376263222c227369676e6174757265223a223633346434353235373034363039636233343465396239643263326666646630386537333065646532643565343131326535383665613662636134626263393136653638303133666464303464336638303764396565303531623766396531306635666235353634626335336330613134393966646433363231633138663033227d|ENDNJWM1 -->
 </head>
 <body>
   <div class="box">
@@ -114,10 +115,11 @@
       </span>
     </div>
     <div class="row">
-      <input id="file" type="file" accept=".safetensors,.gguf,.ppuf" style="display:none">
+      <input id="file" type="file" accept=".safetensors,.gguf,.ppuf,.photon" multiple style="display:none">
       <button id="loadBtn" class="sec" type="button" data-i18n="btnFile">ファイル選択</button>
       <input id="prompt" type="text" value="Windowsで開いているポートを確認したい" data-i18n-val="defaultPrompt">
       <button id="run" disabled data-i18n="btnRun">実行</button>
+      <button id="clearBtn" class="sec" type="button" disabled data-i18n="btnClear">履歴を消す</button>
     </div>
     <div id="ragDropZone" class="row" style="border:1px dashed var(--line);border-radius:8px;padding:5px 8px;background:var(--subtle);align-items:center;flex-wrap:wrap;">
       <input id="ragFilesIn" type="file" multiple style="display:none">
@@ -147,10 +149,12 @@
     const fileEl = document.getElementById('file');
     const loadBtn = document.getElementById('loadBtn');
     const runEl = document.getElementById('run');
+    const clearBtnEl = document.getElementById('clearBtn');
     const outEl = document.getElementById('out');
     const hwEl = document.getElementById('hw');
 
     const engine = NanoJSLLM.createEngine({ lowMem: 'auto' });
+    let embedMessages = [], embedTurns = 0;
     const ragLoader = NanoJSLLM.createRagFolderLoader({ chunkSize: 280, maxTotalBytes: 16 * 1024 * 1024 });
     const ragDropZone = document.getElementById('ragDropZone');
     const ragFilesIn = document.getElementById('ragFilesIn');
@@ -184,90 +188,197 @@
     }).catch(() => { hwEl.textContent = 'NanoJSLLM'; });
 
     async function loadBuffer(buf, name) {
+      statusEl.dataset.i18nLock = '1';
       statusEl.textContent = name + ' ...';
       const parsed = NanoJSLLM.parse(new Uint8Array(buf));
       if (!parsed.ok) { statusEl.textContent = 'Error: ' + parsed.why; return; }
       const res = await engine.load(parsed);
       if (!res.ok) { statusEl.textContent = 'Error: ' + res.why; return; }
       statusEl.textContent = (res.info.name || 'model') + ' [' + res.backend + ']';
+      embedMessages = []; embedTurns = 0;
       runEl.disabled = false;
+      if (clearBtnEl) clearBtnEl.disabled = false;
       outEl.textContent = '(OK)';
     }
 
     async function loadUrl(url) {
+      statusEl.dataset.i18nLock = '1';
       statusEl.textContent = '...';
       const f = await NanoJSLLM.fetchModel(url);
       if (!f.ok) { statusEl.textContent = 'Error: ' + f.why; return; }
       await loadBuffer(f.buffer, url.split('/').pop());
     }
 
-    async function loadFileStreaming(f) {
+    const _pendingEmbedShards = new Map();
+    async function loadFileStreaming(fileOrFiles) {
+      const isMulti = Array.isArray(fileOrFiles) && fileOrFiles.length > 1;
+      const files = isMulti ? fileOrFiles : [fileOrFiles];
+      const totB = files.reduce((a, s) => a + (s.size || 0), 0);
+      statusEl.dataset.i18nLock = '1';
       statusEl.textContent = '...';
-      const parsed = await NanoJSLLM.parseStream(f, { maxBytes: f.size + 1024 });
+      const parsed = isMulti
+        ? await NanoJSLLM.parseShardedStream(files, { maxBytes: totB + files.length * 2097152 })
+        : await NanoJSLLM.parseStream(files[0], { maxBytes: (files[0].size || 0) + 1024 });
       if (!parsed.ok) { statusEl.textContent = 'Error: ' + parsed.why; return; }
       const r = await engine.load(parsed);
       if (!r.ok) { statusEl.textContent = 'Error: ' + r.why; return; }
-      statusEl.textContent = (r.info.name || f.name) + ' [' + r.backend + ']';
+      const disp = isMulti ? (files[0].name.replace(/[-_]\d{3,6}-of-\d{3,6}(?=\.[^.]+$)/i, '') + ' (' + files.length + ' shards)') : files[0].name;
+      statusEl.textContent = (r.info.name || disp) + ' [' + r.backend + ']';
+      embedMessages = []; embedTurns = 0;
       runEl.disabled = false;
+      if (clearBtnEl) clearBtnEl.disabled = false;
       outEl.textContent = '(OK)';
+    }
+    async function stageEmbedFiles(rawFiles) {
+      const list = Array.from(rawFiles || []).filter((f) => f && /\.(gguf|safetensors|ppuf|photon)$/i.test(f.name || ''));
+      if (!list.length) return;
+      const g = NanoJSLLM.groupShards(list, _pendingEmbedShards);
+      if (g.ready.length) {
+        const item = g.ready[g.ready.length - 1];
+        await loadFileStreaming(item.sharded ? item.shards : item.shards[0]);
+      } else if (g.pending.length) {
+        const p = g.pending[g.pending.length - 1];
+        statusEl.dataset.i18nLock = '1';
+        statusEl.textContent = p.baseName + ': ' + p.got + '/' + p.total + ' shards (' + p.missing.join(', ') + ')';
+      }
     }
 
     const preset = q.get('model');
+    let presetTried = false;
     loadBtn.addEventListener('click', () => {
-      if (preset && !engine.info()) loadUrl(preset);
-      else fileEl.click();
+      if (preset && !presetTried && !engine.info()) { presetTried = true; loadUrl(preset); }
+      else { fileEl.value = ''; fileEl.click(); }
     });
     fileEl.addEventListener('change', async () => {
-      const f = fileEl.files[0]; fileEl.value = '';
-      if (f) await loadFileStreaming(f);
+      const fs = Array.from(fileEl.files || []);
+      if (fs.length) await stageEmbedFiles(fs);
     });
     window.addEventListener('dragover', (e) => { e.preventDefault(); });
     window.addEventListener('drop', async (e) => {
       e.preventDefault();
-      const f = e.dataTransfer && e.dataTransfer.files[0];
-      if (f) await loadFileStreaming(f);
+      const fs = NanoJSLLM.extractDropFiles ? await NanoJSLLM.extractDropFiles(e.dataTransfer) : Array.from((e.dataTransfer && e.dataTransfer.files) || []);
+      if (fs.length) await stageEmbedFiles(fs);
     });
-    if (preset && q.get('autoload') === '1') loadUrl(preset);
+    if (preset && q.get('autoload') === '1') { presetTried = true; loadUrl(preset); }
 
+    if (clearBtnEl) {
+      clearBtnEl.addEventListener('click', () => {
+        embedMessages = []; embedTurns = 0;
+        engine.reset();
+        if (engine.trimMemory) engine.trimMemory({ aggressive: true });
+        outEl.textContent = '(OK)';
+      });
+    }
     runEl.addEventListener('click', async () => {
       if (!engine.info()) return;
+      const rawP = promptEl.value.trim();
+      if (!rawP) return;
+      promptEl.value = '';
       runEl.disabled = true;
-      outEl.textContent = '';
       const maxT = Number(q.get('max')) || 128;
       const t0 = performance.now();
-      let tFirst = 0, reply = '', chunks = 0;
-      const rawP = promptEl.value;
+      let tFirst = 0, reply = '', pendingDelta = '', chunks = 0, rafPending = false;
       const ragCtx = ragLoader.stats().chunks > 0 ? await ragLoader.buildContext(rawP, 3, 1800) : '';
-      const stream = engine.chat.completions.create({
-        messages: [{ role: 'user', content: ragCtx ? (ragCtx + '\n\n' + rawP) : rawP }],
-        stream: true,
-        max_tokens: maxT,
-        temperature: Number(q.get('temp')) || 0,
-        top_k: 40,
-        seed: 1
-      });
-      for await (const ch of stream) {
-        const d = ch.choices[0].delta.content || '';
-        if (d) {
-          if (!tFirst) tFirst = performance.now();
-          reply += d; chunks++;
-          outEl.textContent = reply;
-          const tps = chunks / Math.max(0.001, (performance.now() - t0) / 1000);
-          const eta = Math.max(0, (maxT - chunks) / Math.max(0.1, tps)).toFixed(1);
-          statusEl.textContent = chunks + '/' + maxT + ' tok · ' + tps.toFixed(1) + ' tok/s · ETA ' + eta + 's [' + engine.backend() + ']';
+      embedMessages.push({ role: 'user', content: rawP });
+      let sendMsgs = embedMessages.slice();
+      if (ragCtx) sendMsgs[sendMsgs.length - 1] = { role: 'user', content: ragCtx + '\n\n' + rawP };
+      if (engine.contextStats && engine.compactContext) {
+        const cs = engine.contextStats(sendMsgs);
+        if (cs.maxCtx > 0 && cs.pct >= 80) {
+          const cr = engine.compactContext({ messages: embedMessages, keepRecent: 4, maxSummaryChars: 700 });
+          if (cr && cr.ok && cr.savedTokens > 0) {
+            embedMessages = cr.messages;
+            sendMsgs = embedMessages.slice();
+            if (ragCtx) sendMsgs[sendMsgs.length - 1] = { role: 'user', content: ragCtx + '\n\n' + rawP };
+          }
         }
       }
+      if (outEl.textContent === '(-)' || outEl.textContent === '(OK)') outEl.textContent = '';
+      while (outEl.children.length >= 60) outEl.removeChild(outEl.firstChild);
+      const turnWrap = document.createElement('div');
+      turnWrap.style.cssText = 'margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid var(--line);';
+      const uLine = document.createElement('div');
+      uLine.style.cssText = 'font-weight:600;color:var(--accent);margin-bottom:4px;';
+      uLine.textContent = '> ' + rawP;
+      const aNode = document.createTextNode('');
+      turnWrap.appendChild(uLine);
+      turnWrap.appendChild(aNode);
+      outEl.appendChild(turnWrap);
+      outEl.scrollTop = outEl.scrollHeight;
+      let decSnap = null, genDone = false;
+      const flushOut = () => {
+        rafPending = false;
+        if (pendingDelta) {
+          aNode.appendData(pendingDelta);
+          pendingDelta = '';
+          outEl.scrollTop = outEl.scrollHeight;
+        }
+        if (genDone) return;
+        const curTok = decSnap ? decSnap.tokens : chunks;
+        if (curTok > 0) {
+          const tps = decSnap ? decSnap.tps : (chunks / Math.max(0.001, (performance.now() - (tFirst || t0)) / 1000));
+          const eta = decSnap ? decSnap.etaSec.toFixed(1) : Math.max(0, (maxT - chunks) / Math.max(0.1, tps)).toFixed(1);
+          const pct = decSnap ? decSnap.pct : Math.min(100, Math.round((chunks * 100) / maxT));
+          const effMax = decSnap ? decSnap.maxTokens : maxT;
+          statusEl.textContent = curTok + '/' + effMax + ' tok (' + pct + '%) · ' + tps.toFixed(1) + ' tok/s · ETA ' + eta + 's [' + engine.backend() + ']';
+        }
+      };
+      const scheduleOut = () => {
+        if (!rafPending) {
+          rafPending = true;
+          if (typeof requestAnimationFrame === 'function') requestAnimationFrame(flushOut);
+          else flushOut();
+        }
+      };
+      let hadErr = false;
+      try {
+        const stream = engine.chat.completions.create({
+          messages: sendMsgs,
+          stream: true,
+          max_tokens: maxT,
+          temperature: Number(q.get('temp')) || 0,
+          top_k: 40,
+          seed: 1,
+          onDecodeProgress: (dp) => {
+            if (!tFirst && dp.tokens > 0) tFirst = performance.now();
+            decSnap = { tokens: dp.tokens, maxTokens: dp.maxTokens, pct: dp.pct, tps: dp.tps, etaSec: dp.etaSec, ttftMs: dp.ttftMs };
+            scheduleOut();
+          }
+        });
+        for await (const ch of stream) {
+          const d = ch.choices[0].delta.content || '';
+          if (d) {
+            if (!tFirst) tFirst = performance.now();
+            reply += d; pendingDelta += d; chunks++;
+            scheduleOut();
+          }
+        }
+        genDone = true;
+        flushOut();
+      } catch (err) {
+        hadErr = true;
+        genDone = true;
+        const emsg = (err && err.message) ? err.message : String(err || 'error');
+        aNode.appendData('[Error: ' + emsg + ']');
+        statusEl.textContent = 'Error: ' + emsg;
+        if (!reply && embedMessages.length && embedMessages[embedMessages.length - 1].role === 'user') embedMessages.pop();
+      } finally {
+        runEl.disabled = !engine.info();
+      }
+      if (hadErr) return;
+      embedMessages.push({ role: 'assistant', content: reply });
+      embedTurns++;
+      if (engine.trimMemory && (embedTurns % 10 === 0)) engine.trimMemory({ aggressive: false });
       const ms = performance.now() - t0;
       const ttft = tFirst ? ((tFirst - t0) / 1000).toFixed(2) : (ms / 1000).toFixed(2);
       const tps = (chunks * 1000 / Math.max(1, ms)).toFixed(1);
       statusEl.textContent = chunks + ' tok · ' + tps + ' tok/s · TTFT ' + ttft + 's [' + engine.backend() + ']';
-      runEl.disabled = false;
     });
     promptEl.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !runEl.disabled) { e.preventDefault(); runEl.click(); }
     });
   </script>
-  <template data-nj-wm="1">NJWM1|b32:PMRGC5LUNBXXE4ZCHJNSE23LHEZDQN3MN4RCYISQNBXWK3TJPBPUCUCUEJOSYITCOVUWYZC7NFSCEORCHA4WCNTEG44WCMRUMNQWCNRUHE4GENZWMU3TAMZTGIYTCMTCGNRSELBCMNXW45DFNZ2F643IMEZDKNRCHIRDKYJWMEYWMZTDMUZGCOJUGQ4DKMJTMY4TAYJVHA2WCYLEME2GCNRZGVSGCZJXME2DEMLBGEYDOYJVGVQTEMDGGYYTKNRWMEZTMOBWMQRCYITGNFWGKIR2EJSW2YTFMQXGQ5DNNQRCYITGN5ZG2YLUEI5CE3TBNZXWU43MNRWS24DSN53GK3TBNZRWKLLWGERCYITQOVRGY2LDL5VWK6JCHIRGCMRQGZSTMY3GGAYTSMRTHA2WGNZRMIZDEMJXHEZTMYRXME2DKMJYMU3WMOJWGFSTENDBGJRTGOBXMM2WEZJTGM4DGOLCGQ4TKOJZMERCYITTNFTW4YLUOVZGKIR2EJSWIOBWGEYTCOBRMNQTEOJQMEZTQMRZHEYWIYRVMI2WCMJSMJRWEODBMZTDEMBXHBSDSNDDMIYWGMTBHFRWMMLGGYZTEN3BGRRDOMJRMY2GGMJUMEYWIYJYMVSWCNBYMEYDGZRYMU2WMMZQMY3GENZVGEZDAOBZGZSWGMTEGE3WCMLFMY3DIZBZG44DEMRXGQYTMY3CHBSTANBCPU|ENDNJWM1</template>
-  <!-- NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiI4OWE2ZDc5YTI0Y2FhNjQ5OGI3NmU3MDMzMjExMmIzYyIsImNvbnRlbnRfc2hhMjU2IjoiNWE2YTFmZmNlMmE5NDQ4NTEzZjkwYTU4NWFhZGE0YTY5NWRhZTdhNDIxYTEwN2E1NWEyMGY2MTU2NmEzNjg2ZCIsImZpbGUiOiJlbWJlZC5odG1sIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiYTIwNmU2Y2YwMTkyMzg1YzcxYjIyMTc5MzZiN2E0NTE4ZTdmOTYxZTI0YTJjMzg3YzViZTMzODM5YjQ5NTk5YSIsInNpZ25hdHVyZSI6ImVkODYxMTE4MWNhMjkwYTM4Mjk5MWRiNWI1YTEyYmNiOGFmZjIwNzhkOTRjYjFjMmE5Y2YxZjYzMjdhNGI3MTFmNGMxNGExZGE4ZWVhNDhhMDNmOGU1ZjMwZjZiNzUxMjA4OTZlYzJkMTdhMWVmNjRkOTc4MjI3NDE2Y2I4ZTA0In0|ENDNJWM1 -->
+  <template data-nj-wm="1">NJWM1|b32:PMRGC5LUNBXXE4ZCHJNSE23LHEZDQN3MN4RCYISQNBXWK3TJPBPUCUCUEJOSYITCOVUWYZC7NFSCEORCMIYGKZRVMVSTCZLGGFQTKZBRGI4GIZLCMRRWMYTFHE4WCOLDMQZCELBCMNXW45DFNZ2F643IMEZDKNRCHIRGIZLDGZTDEZLGGU2TMMBTMVSDOM3GGM3WCNTCG4ZWEMZTGEZGIYJZGFQWMOJWMUZTINJSHFSWIMBUHE4DGMRUHBTGINZWGZTDOZLGGURCYITGNFWGKIR2EJSW2YTFMQXGQ5DNNQRCYITGN5ZG2YLUEI5CE3TBNZXWU43MNRWS24DSN53GK3TBNZRWKLLWGERCYITQOVRGY2LDL5VWK6JCHIRGKMRRMZRTKOBSG5TDAOJUGRRTENBTMM4TQYZYGA3TKMZWMI4WCOBTGM4WIMRXMRSWMNJSGA2DCOLDMY4TEZDEMRSGKNJZMMZTKN3CMMRCYITTNFTW4YLUOVZGKIR2EI3DGNDEGQ2TENJXGA2DMMBZMNRDGNBUMU4WEOLEGJRTEZTGMRTDAODFG4ZTAZLEMUZGINLFGQYTCMTFGU4DMZLBGZRGGYJUMJRGGOJRGZSTMOBQGEZWMZDEGA2GIM3GHAYDOZBZMVSTANJRMI3WMOLFGEYGMNLGMI2TKNRUMJRTKM3DGBQTCNBZHFTGIZBTGYZDCYZRHBTDAMZCPU|ENDNJWM1</template>
+  <!-- NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJiMGVmNWVlMWVmMWE1ZDEyOGRlYmRjZmJlOTlhOWNkMiIsImNvbnRlbnRfc2hhMjU2IjoiZGVjNmYyZWY1NTYwM2VkNzNmMzdhNmI3M2IzMzEyZGE5MWFmOTZlMzQ1MjllZDA0OTgzMjQ4ZmQ3NjZmN2VmNSIsImZpbGUiOiJlbWJlZC5odG1sIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiZTIxZmM1ODI3ZjA5NDRjMjQzYzk4YzgwNzUzNmI5YTgzMzlkMjdkZWY1MjA0MTljZjkyZGRkZGU1OWMzNTdiYyIsInNpZ25hdHVyZSI6IjYzNGQ0NTI1NzA0NjA5Y2IzNDRlOWI5ZDJjMmZmZGYwOGU3MzBlZGUyZDVlNDExMmU1ODZlYTZiY2E0YmJjOTE2ZTY4MDEzZmRkMDRkM2Y4MDdkOWVlMDUxYjdmOWUxMGY1ZmI1NTY0YmM1M2MwYTE0OTlmZGQzNjIxYzE4ZjAzIn0|ENDNJWM1 -->
 </body>
 </html>

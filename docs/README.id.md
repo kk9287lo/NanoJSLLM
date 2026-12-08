@@ -27,10 +27,10 @@ Berjalan di mana saja (Browser, WebWorker, Node.js (CJS / ESM), Bun, Deno, dan C
 <!-- NANOJSLLM_LATEST_START -->
 ## Fitur Terbaru (Arsitektur GGUF, API Transformers.js/MicroGPT, LoRA Portabel, Anti-Hijacking & Mobile)
 
-- Arsitektur & Multimodal: Llama 2/3/4, Mistral/Mixtral (MoE), Phi-3, Qwen 2/2.5/3/3.5, Gemma 2/3/4, LFM2/3, Granite 3/4/5 (Mamba-2), BitNet b1.58, GPT-2, BERT, RWKV, visi `mmproj`, WAV/Mel, 18 kuantisasi, streaming OPFS, dan `llama2.c` (`parseLlama2C`).
+- Arsitektur & Multimodal: NVIDIA Nemotron-3.5 (nemotron_h_moe), DFlash, Qwen4, LLM-jp 4.1, PLaMo-3, Inkling-2, Llama 2/3/4, Mistral/Mixtral (MoE), Phi-3, Qwen 2/2.5/3/3.5, Gemma 2/3/4, LFM2/3, Granite 3/4/5 (Mamba-2), BitNet b1.58, GPT-2, BERT, RWKV, visi `mmproj`, WAV/Mel, 28 kuantisasi, streaming OPFS, dan `llama2.c` (`parseLlama2C`).
 - API Tingkat Tinggi: `pipeline()` kompatibel Transformers.js, `AutoTokenizer`, `AutoModelForCausalLM`, `TextStreamer`, autograd `Value` / `createMicroGPT()`, serta adaptor LoRA portabel (`exportLoRA` / `applyLoRA`).
 - Performa & Keamanan: `pick()` zero-alloc, BPE O(N log N), RAG indeks terbalik, cache semantik O(1) (`createSemanticCache`), penghalang injeksi (`createInjectionBarrier`), `nanojsllm serve` diperkeras, dan `nanojsllm pack`.
-- Mobile & Persistensi Sesi (30 bahasa): deteksi otomatis HP/Tablet/PC, orientasi Auto/ON/OFF (`NanoLayout`), persistensi sesi opsional (`NanoSession`), dan 84 suite pengujian.
+- Mobile & Persistensi Sesi (30 bahasa): deteksi otomatis HP/Tablet/PC, orientasi Auto/ON/OFF (`NanoLayout`), persistensi sesi opsional (`NanoSession`), dan 116 suite pengujian.
 <!-- NANOJSLLM_LATEST_END -->
 ## Mulai Cepat
 
@@ -126,9 +126,8 @@ npm run verify:watermark
 
 Seluruh 27 berkas sumber/HTML (47 lapisan) dan 3 model bawaan (9 lapisan) dilengkapi tanda air atribusi multilapis ASCII pasif bertanda tangan Ed25519 (`PROVENANCE.json`).
 
-- Penulis: `kk9287lo` (a.k.a. `Phoenix_APT`)
-- Build ID: `4a2c350a3fb19f0fa6a7e2fd3a900049`
-- Ed25519 Public Key: `d4f8e4b962889d22dcdbb6db6f6f64f0ce6917a516af482880a22356a97b68a8`
+- Penulis: `kk9287lo` (a.k.a. `Phoenix_APT`)- Version: 1.2.0 (2026-12-09)\`b0ef5ee1ef1a5d128debdcfbe99a9cd2`
+- Ed25519 Public Key: `e21fc5827f0944c243c98c807536b9a8339d27def520419cf92dddde59c357bc`
 
 ## Penulis
 

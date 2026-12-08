@@ -27,10 +27,10 @@
 <!-- NANOJSLLM_LATEST_START -->
 ## Νεότερα χαρακτηριστικά (Αρχιτεκτονικές GGUF, API Transformers.js/MicroGPT, Φορητό LoRA, Ασφάλεια & Κινητά)
 
-- Αρχιτεκτονικές & Πολυτροπικότητα: Llama 2/3/4, Mistral/Mixtral (MoE), Phi-3, Qwen 2/2.5/3/3.5, Gemma 2/3/4, LFM2/3, Granite 3/4/5 (Mamba-2), BitNet b1.58, GPT-2, BERT, RWKV, όραση `mmproj`, WAV/Mel, 18 κβαντισμοί και `llama2.c` (`parseLlama2C`).
+- Αρχιτεκτονικές & Πολυτροπικότητα: NVIDIA Nemotron-3.5 (nemotron_h_moe), DFlash, Qwen4, LLM-jp 4.1, PLaMo-3, Inkling-2, Llama 2/3/4, Mistral/Mixtral (MoE), Phi-3, Qwen 2/2.5/3/3.5, Gemma 2/3/4, LFM2/3, Granite 3/4/5 (Mamba-2), BitNet b1.58, GPT-2, BERT, RWKV, όραση `mmproj`, WAV/Mel, 28 κβαντισμοί και `llama2.c` (`parseLlama2C`).
 - Υψηλού επιπέδου API: `pipeline()` συμβατό με Transformers.js, `AutoTokenizer`, `AutoModelForCausalLM`, `TextStreamer`, `Value` autograd / `createMicroGPT()` και φορητοί προσαρμογείς LoRA (`exportLoRA` / `applyLoRA`).
 - Απόδοση & Ασφάλεια: zero-alloc `pick()`, BPE O(N log N), offline RAG με ανεστραμμένο ευρετήριο, σημασιολογική cache O(1) (`createSemanticCache`), φράγμα έγχυσης (`createInjectionBarrier`), ενισχυμένο `nanojsllm serve` και `nanojsllm pack`.
-- Κινητά & Διατήρηση συνεδρίας (30 γλώσσες): αυτόματη ανίχνευση Κινητό/Tablet/PC, προσανατολισμός Αυτόματο/ΝΑΙ/ΟΧΙ (`NanoLayout`), επιλέξιμη διατήρηση συνεδρίας (`NanoSession`) και 84 σουίτες δοκιμών.
+- Κινητά & Διατήρηση συνεδρίας (30 γλώσσες): αυτόματη ανίχνευση Κινητό/Tablet/PC, προσανατολισμός Αυτόματο/ΝΑΙ/ΟΧΙ (`NanoLayout`), επιλέξιμη διατήρηση συνεδρίας (`NanoSession`) και 116 σουίτες δοκιμών.
 <!-- NANOJSLLM_LATEST_END -->
 ## Γρήγορη εκκίνηση
 
@@ -126,9 +126,8 @@ npm run verify:watermark
 
 Και τα 27 αρχεία κώδικα/HTML (47 επίπεδα) και τα 3 ενσωματωμένα μοντέλα (9 επίπεδα) φέρουν παθητικά, ασφαλή σε ASCII, υπογεγραμμένα με Ed25519 πολυεπίπεδα υδατογραφήματα (`PROVENANCE.json`).
 
-- Δημιουργοί: `kk9287lo` (a.k.a. `Phoenix_APT`)
-- Build ID: `4a2c350a3fb19f0fa6a7e2fd3a900049`
-- Ed25519 Public Key: `d4f8e4b962889d22dcdbb6db6f6f64f0ce6917a516af482880a22356a97b68a8`
+- Δημιουργοί: `kk9287lo` (a.k.a. `Phoenix_APT`)- Version: 1.2.0 (2026-12-09)\`b0ef5ee1ef1a5d128debdcfbe99a9cd2`
+- Ed25519 Public Key: `e21fc5827f0944c243c98c807536b9a8339d27def520419cf92dddde59c357bc`
 
 ## Δημιουργοί
 
