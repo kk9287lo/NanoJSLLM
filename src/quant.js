@@ -41,7 +41,7 @@
   const ST_TY = { F32: 1, F16: 1, BF16: 1, I8: 1, F64: 1, I16: 1, I32: 1, I64: 1, U8: 1, U16: 1, U32: 1, U64: 1, BOOL: 1, F8_E4M3: 1, F8_E5M2: 1 };
   /* ppuf の 型の 番号(GGUF と 同じ 番号) */
   const PP_TY = { 0: 'F32', 1: 'F16', 2: 'Q4_0', 3: 'Q4_1', 6: 'Q5_0', 7: 'Q5_1', 8: 'Q8_0', 9: 'Q8_1', 10: 'Q2_K', 11: 'Q3_K', 12: 'Q4_K', 13: 'Q5_K', 14: 'Q6_K', 15: 'Q8_K', 16: 'IQ2_XXS', 17: 'IQ2_XS', 18: 'IQ3_XXS', 19: 'IQ1_S', 20: 'IQ4_NL', 21: 'IQ3_S', 22: 'IQ2_S', 23: 'IQ4_XS', 24: 'I8', 25: 'I16', 26: 'I32', 27: 'I64', 28: 'F64', 29: 'IQ1_M', 30: 'BF16', 34: 'TQ1_0', 35: 'TQ2_0', 36: 'I2_S', 39: 'MXFP4', 40: 'NVFP4', 41: 'Q1_0', 42: 'Q2_0_g64', 43: 'F8_E4M3', 44: 'FQ4_G256', 143: 'PTQ1_0' };
-  const PP_NUM = {}; for (const k in PP_TY) PP_NUM[PP_TY[k]] = k | 0;
+  const PP_NUM = {}; for (const k in PP_TY) PP_NUM[PP_TY[k]] = k | 0; PP_NUM.Q2_0 = 42;
   const LE = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
   const bad = (why, at) => ({ ok: false, why: why, at: at === undefined ? -1 : at });
   const isInt = (v) => typeof v === 'number' && Number.isInteger(v);
@@ -857,4 +857,4 @@
   };
 
 
-/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiI3ODA0NzhmYWFhYmVlMDI5NzE2OGU5NThkMzJlYzUwNSIsImNvbnRlbnRfc2hhMjU2IjoiOGI2M2Y0YjcxMDg0YmQyODA5MDk2OWI4ZjgyMmRhY2M4ZGM3ZTE0ODQ1MTAyMDdlM2ZiODc4YmY0ODE0YWFjZSIsImZpbGUiOiJzcmMvcXVhbnQuanMiLCJmb3JtYXQiOiJuYW5vanNsbG0tcHJvdmVuYW5jZS12MSIsInB1YmxpY19rZXkiOiJkMTVmZTAwYmVlYzBkY2JkNGQ1OWU0ZWI2NzZlOGE3MWY0ZWU4ODI4OTFkY2I1Yjc5Y2Y5ZWRhOWJjOTMyY2I2Iiwic2lnbmF0dXJlIjoiOGMwY2ZjMzQ4ZDU1YjRmOTdiNDJiNTAzNTVjZDM0OWEzNGQ5MTRiNDA2N2ViYzlkNmZlNmQzYzNjOGFjNDI0MjNkNzZmN2U1OTMwOTk3ZTFlMTU1NzFhZmUxYTQ3MWNlYjA5MWQ5MmUyM2RiNGI5ZGMxYzE4N2UzYjgyOTZkMDkifQ */
+/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJlOTdjYjIyYzVlNTk5ZjFjNjZiYWFmZTk4MTBhM2MyNSIsImNvbnRlbnRfc2hhMjU2IjoiYzBiZjZlMWU0NmI3YzI5NDE2MjE0Y2YxMTgwYjAxMDM5NWQ2ZWI2NTlhMjhmNTVkOWZlZTU2NmEzNzUwYzRlOCIsImZpbGUiOiJzcmMvcXVhbnQuanMiLCJmb3JtYXQiOiJuYW5vanNsbG0tcHJvdmVuYW5jZS12MSIsInB1YmxpY19rZXkiOiI2MjUzZWI0NDM4MTI5YjFlZWM5Yzc5ZjFjNTFiMmRiMzMyNzg3ZWQ0Zjg5NmE1MWY5YjRkODQ5M2U5ZWRhZmYzIiwic2lnbmF0dXJlIjoiZGQwMDI5NDU4YTFhMmMxZTVlZTU0ZjdmZTQyZTZjNGY0ZmNlYjQ0ZGJlOWY0YzIwZTY4YmU0MmZkNTc5YWFiYmQyNjU1ZGZjNGRkOTdiM2I2NWM2NjllZmNhZDUyNjliN2U5MGE4ZTM2YzI5OGFlMzg5MTgxMDllYmQ1YjAzMDQifQ */

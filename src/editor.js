@@ -3324,11 +3324,12 @@
   };
 
   const encodeCheck = (ty, shape) => {
-    if (!['F32', 'F16', 'BF16', 'F8_E4M3', 'Q8_0', 'Q4_0', 'Q5_0', 'IQ4_NL', 'MXFP4', 'NVFP4', 'Q2_K', 'Q3_K', 'Q4_K', 'Q5_K', 'Q6_K'].includes(ty)) return false;
+    if (!['F32', 'F16', 'BF16', 'F8_E4M3', 'Q8_0', 'Q4_0', 'Q5_0', 'IQ4_NL', 'MXFP4', 'NVFP4', 'Q1_0', 'Q2_0', 'Q2_0_g64', 'FQ4_G256', 'Q2_K', 'Q3_K', 'Q4_K', 'Q5_K', 'Q6_K'].includes(ty)) return false;
     const inner = shape.length ? shape[shape.length - 1] : 1;
     if (ty === 'Q8_0' || ty === 'Q4_0' || ty === 'Q5_0' || ty === 'IQ4_NL' || ty === 'MXFP4') return inner % 32 === 0;
-    if (ty === 'NVFP4') return inner % 64 === 0;
-    if (ty === 'Q2_K' || ty === 'Q3_K' || ty === 'Q4_K' || ty === 'Q5_K' || ty === 'Q6_K') return inner % 256 === 0;
+    if (ty === 'NVFP4' || ty === 'Q2_0' || ty === 'Q2_0_g64') return inner % 64 === 0;
+    if (ty === 'Q1_0') return inner % 128 === 0;
+    if (ty === 'FQ4_G256' || ty === 'Q2_K' || ty === 'Q3_K' || ty === 'Q4_K' || ty === 'Q5_K' || ty === 'Q6_K') return inner % 256 === 0;
     return true;
   };
 
@@ -3977,4 +3978,4 @@
   };
 
 
-/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiI3ODA0NzhmYWFhYmVlMDI5NzE2OGU5NThkMzJlYzUwNSIsImNvbnRlbnRfc2hhMjU2IjoiODlkMzM2NjliZjE0YTI5MGI3OGE5NzAyMDk3ZmIzMWM0NTc3MjI0YzcxMmIzODQzMzgzZTFlNDdjZDRiNDhjOSIsImZpbGUiOiJzcmMvZWRpdG9yLmpzIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiZDE1ZmUwMGJlZWMwZGNiZDRkNTllNGViNjc2ZThhNzFmNGVlODgyODkxZGNiNWI3OWNmOWVkYTliYzkzMmNiNiIsInNpZ25hdHVyZSI6ImM3Zjk2YzIyZmJiZTdhNzM3YTU0MmVmMzcwMTY0OTczYmU5NmIzNWM3ZTAxMTg3NTJiZThmZWI1NzhjZjQ3MzM4NThkYjAxM2QwZWQ5ZWE3N2NhMTFhMzdkOWMzNjQzODNlNGMwMTk0NTZkZGE0ZDRhODM0NTYxODQwYWFkYjBiIn0 */
+/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJlOTdjYjIyYzVlNTk5ZjFjNjZiYWFmZTk4MTBhM2MyNSIsImNvbnRlbnRfc2hhMjU2IjoiNjMyZjIxYmYxZDVhZjI1ZmNjZGJlMGEyZDMyMmY0MWFkMGFkOWRmODk2YzA1ODdjYjQ1ZGJlOTM2ODk3YTZkMCIsImZpbGUiOiJzcmMvZWRpdG9yLmpzIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiNjI1M2ViNDQzODEyOWIxZWVjOWM3OWYxYzUxYjJkYjMzMjc4N2VkNGY4OTZhNTFmOWI0ZDg0OTNlOWVkYWZmMyIsInNpZ25hdHVyZSI6Ijc4YTNjYmQ1YjQzYTJkYzY3NmU0ZTMyZjhkNjFiOGI5YTY0ZjVhMDExZWNlYTVmYzQ0YWZmZGY0OGM2MmQ3N2Q3ZGNlZGJkNjI5NWM3MTMyYTZkNDQxNGZjNDE3NGJlYmUyMjE1MTJlMjA5NWI3NjYyOTJiY2U5OTNhOGYzMzA5In0 */

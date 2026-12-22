@@ -2578,19 +2578,12 @@ fn handle_openai_conn(stream: TcpStream, state: Arc<OpenAiServerState>) -> io::R
 
 fn record_completion_telemetry(
     state: &OpenAiServerState,
-    st: &crate::native_llm::NativeStats,
-    _finish_reason: &str,
+    _st: &crate::native_llm::NativeStats,
+    finish_reason: &str,
 ) {
     let tel = gpu_probe::global_telemetry();
-    let gen_ms = st.decode_ms.round().max(0.0) as u64;
-    if st.spec_proposed > 0 {
-        tel.record_speculative_round(
-            st.spec_proposed.min(u32::MAX as usize) as u32,
-            st.spec_proposed as u64,
-            st.spec_accepted as u64,
-            0,
-            gen_ms,
-        );
+    if finish_reason == "tool_calls" {
+        tel.override_last_finish_reason(finish_reason);
     }
     let gpu_kv_b = state
         .model

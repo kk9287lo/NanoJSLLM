@@ -8371,6 +8371,8 @@ impl NativeModel {
             let mut reply_ids: Vec<usize> = Vec::with_capacity(max_tokens.min(4096));
             let mut gen_tokens = 0usize;
             let mut step_counter = 0u64;
+            let mut hit_stop = false;
+            let mut cancelled = false;
             while gen_tokens < max_tokens && isess.pos < max_pos {
                 let next_id = if let Some(pid) = precomputed_next_id.take() {
                     pid
@@ -8382,6 +8384,7 @@ impl NativeModel {
                 };
                 step_counter += 1;
                 if self.stop_ids.contains(&next_id) {
+                    hit_stop = true;
                     break;
                 }
                 let grammar_done = if let Some(ref mut gr) = constraint {
@@ -8396,13 +8399,19 @@ impl NativeModel {
                 if !piece.is_empty() {
                     out_text.push_str(&piece);
                     if sample.stop_strings.iter().any(|s| !s.is_empty() && out_text.ends_with(s)) {
+                        hit_stop = true;
                         break;
                     }
                     if !on_piece(&piece) {
+                        cancelled = true;
                         break;
                     }
                 }
-                if grammar_done || gen_tokens >= max_tokens || isess.pos + 1 >= max_pos {
+                if grammar_done {
+                    hit_stop = true;
+                    break;
+                }
+                if gen_tokens >= max_tokens || isess.pos + 1 >= max_pos {
                     break;
                 }
                 precomputed_next_id = im.forward_one(
@@ -8435,7 +8444,13 @@ impl NativeModel {
                 prefill_ms.round().max(0.0) as u64,
                 decode_ms.round().max(0.0) as u64,
                 false,
-                if gen_tokens >= max_tokens { "length" } else { "stop" },
+                if cancelled {
+                    "cancelled"
+                } else if hit_stop {
+                    "stop"
+                } else {
+                    "length"
+                },
             );
             return (
                 out_text,
@@ -8515,6 +8530,8 @@ impl NativeModel {
             let mut reply_ids: Vec<usize> = Vec::with_capacity(max_tokens.min(4096));
             let mut gen_tokens = 0usize;
             let mut step_counter = 0u64;
+            let mut hit_stop = false;
+            let mut cancelled = false;
             while gen_tokens < max_tokens && nsess.pos < max_pos {
                 let next_id = if let Some(pid) = precomputed_next_id.take() {
                     pid
@@ -8526,6 +8543,7 @@ impl NativeModel {
                 };
                 step_counter += 1;
                 if self.stop_ids.contains(&next_id) {
+                    hit_stop = true;
                     break;
                 }
                 let grammar_done = if let Some(ref mut gr) = constraint {
@@ -8540,13 +8558,19 @@ impl NativeModel {
                 if !piece.is_empty() {
                     out_text.push_str(&piece);
                     if sample.stop_strings.iter().any(|s| !s.is_empty() && out_text.ends_with(s)) {
+                        hit_stop = true;
                         break;
                     }
                     if !on_piece(&piece) {
+                        cancelled = true;
                         break;
                     }
                 }
-                if grammar_done || gen_tokens >= max_tokens || nsess.pos + 1 >= max_pos {
+                if grammar_done {
+                    hit_stop = true;
+                    break;
+                }
+                if gen_tokens >= max_tokens || nsess.pos + 1 >= max_pos {
                     break;
                 }
                 precomputed_next_id = nm.forward_one(
@@ -8585,7 +8609,13 @@ impl NativeModel {
                 prefill_ms.round().max(0.0) as u64,
                 decode_ms.round().max(0.0) as u64,
                 false,
-                if gen_tokens >= max_tokens { "length" } else { "stop" },
+                if cancelled {
+                    "cancelled"
+                } else if hit_stop {
+                    "stop"
+                } else {
+                    "length"
+                },
             );
             return (
                 out_text,
@@ -8665,6 +8695,8 @@ impl NativeModel {
             let mut reply_ids: Vec<usize> = Vec::with_capacity(max_tokens.min(4096));
             let mut gen_tokens = 0usize;
             let mut step_counter = 0u64;
+            let mut hit_stop = false;
+            let mut cancelled = false;
             while gen_tokens < max_tokens && dsess.pos < max_pos {
                 let next_id = if let Some(pid) = precomputed_next_id.take() {
                     pid
@@ -8676,6 +8708,7 @@ impl NativeModel {
                 };
                 step_counter += 1;
                 if self.stop_ids.contains(&next_id) {
+                    hit_stop = true;
                     break;
                 }
                 let grammar_done = if let Some(ref mut gr) = constraint {
@@ -8690,13 +8723,19 @@ impl NativeModel {
                 if !piece.is_empty() {
                     out_text.push_str(&piece);
                     if sample.stop_strings.iter().any(|s| !s.is_empty() && out_text.ends_with(s)) {
+                        hit_stop = true;
                         break;
                     }
                     if !on_piece(&piece) {
+                        cancelled = true;
                         break;
                     }
                 }
-                if grammar_done || gen_tokens >= max_tokens || dsess.pos + 1 >= max_pos {
+                if grammar_done {
+                    hit_stop = true;
+                    break;
+                }
+                if gen_tokens >= max_tokens || dsess.pos + 1 >= max_pos {
                     break;
                 }
                 precomputed_next_id = dm.forward_one(
@@ -8735,7 +8774,13 @@ impl NativeModel {
                 prefill_ms.round().max(0.0) as u64,
                 decode_ms.round().max(0.0) as u64,
                 false,
-                if gen_tokens >= max_tokens { "length" } else { "stop" },
+                if cancelled {
+                    "cancelled"
+                } else if hit_stop {
+                    "stop"
+                } else {
+                    "length"
+                },
             );
             return (
                 out_text,
@@ -9293,6 +9338,7 @@ impl NativeModel {
             }
 
             // 1. Try Zero-Weight Suffix Speculative Verification (up to 8 tokens matching M<=8 AVX2 tile!)
+            let t_prop0 = Instant::now();
             let mut used_moe_spec = false;
             let mut draft = if allow_spec && sess.pos + 10 < max_pos {
                 sess.drafter.propose((max_tokens - gen_tokens).min(8))
@@ -9414,9 +9460,13 @@ impl NativeModel {
             }
 
             if !draft.is_empty() {
-                let mut verify_in = Vec::with_capacity(1 + draft.len());
-                verify_in.push(next_id);
-                verify_in.extend_from_slice(&draft);
+                let prop_ms = t_prop0.elapsed().as_millis() as u64;
+                let t_ver0 = Instant::now();
+                let d_n = draft.len().min(16);
+                let mut verify_in_arr = [0usize; 17];
+                verify_in_arr[0] = next_id;
+                verify_in_arr[1..1 + d_n].copy_from_slice(&draft[..d_n]);
+                let verify_in = &verify_in_arr[..1 + d_n];
                 let vlen = verify_in.len();
                 let mut all_l = std::mem::take(&mut sess.scratch.all_l);
                 ensure_len(&mut all_l, vlen * self.vocab);
@@ -9430,7 +9480,7 @@ impl NativeModel {
                     rope_off,
                     &mut sess.hybrid_states,
                     sess.moe_oracle.as_mut(),
-                    &verify_in,
+                    verify_in,
                     base_pos,
                     true,
                     true,
@@ -9442,17 +9492,19 @@ impl NativeModel {
                     &mut all_l[..vlen * self.vocab],
                     &mut sess.scratch,
                 );
+                let ver_ms = t_ver0.elapsed().as_millis() as u64;
                 if sess.cached_ids.len() == base_pos {
                     sess.cached_ids.push(next_id);
                 }
 
                 let mut accepted = 0usize;
                 let mut stopped = false;
-                for i in 0..draft.len() {
+                for i in 0..d_n {
                     let row_l = &all_l[i * self.vocab..(i + 1) * self.vocab];
                     let target_tok = sample_next(row_l, &reply_ids, sample, step_counter);
                     if target_tok == draft[i] {
                         if self.stop_ids.contains(&target_tok) {
+                            finish_reason = "stop";
                             stopped = true;
                             break;
                         }
@@ -9469,10 +9521,12 @@ impl NativeModel {
                         if !p.is_empty() {
                             out_text.push_str(&p);
                             if sample.stop_strings.iter().any(|s| !s.is_empty() && out_text.ends_with(s)) {
+                                finish_reason = "stop";
                                 stopped = true;
                                 break;
                             }
                             if !on_piece(&p) {
+                                finish_reason = "cancelled";
                                 stopped = true;
                                 break;
                             }
@@ -9486,7 +9540,7 @@ impl NativeModel {
                     }
                 }
                 if used_moe_spec {
-                    let acc_rate = (accepted as f32) / (draft.len().max(1) as f32);
+                    let acc_rate = (accepted as f32) / (d_n.max(1) as f32);
                     sess.moe_spec_ewma = sess.moe_spec_ewma * 0.7 + acc_rate * 0.3;
                     if accepted == 0 {
                         sess.moe_spec_misses += 1;
@@ -9496,11 +9550,18 @@ impl NativeModel {
                     } else {
                         sess.moe_spec_misses = 0;
                     }
-                    sess.drafter.total_proposed += draft.len();
+                    sess.drafter.total_proposed += d_n;
                     sess.drafter.total_accepted += accepted;
                 } else {
-                    sess.drafter.observe(draft.len(), accepted);
+                    sess.drafter.observe(d_n, accepted);
                 }
+                crate::gpu_probe::global_telemetry().record_speculative_round(
+                    d_n as u32,
+                    d_n as u64,
+                    accepted as u64,
+                    prop_ms,
+                    ver_ms,
+                );
                 sess.pos = base_pos + 1 + accepted;
                 let next_row = accepted;
                 cur_logits.copy_from_slice(&all_l[next_row * self.vocab..(next_row + 1) * self.vocab]);

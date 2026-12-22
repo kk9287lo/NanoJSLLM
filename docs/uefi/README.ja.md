@@ -125,6 +125,7 @@ cargo test --manifest-path uefi/Cargo.toml
 | `/reload` | ESP / NVRAM から設定を再読み込み（`gfx_mode`、テーマ、スケール、オーディオ、KV 量子化を適用） |
 | `/factory-reset` | ESP 設定と UEFI NVRAM を消去し、ハードウェア適応済みの既定値を再適用 |
 | `/hotload <path.efi>` | 再起動せずに別の `.efi` バイナリを直接チェーンロード |
+| `/mascot`（または `/bird` / `/logo`） | 内蔵 `32x32` 48色ゼロアロケーション青い鳥ドット絵マスコットのカードを表示（HUD 左上アイコンのクリックでも起動） |
 | `/clear` / `/reboot` / `/shutdown` | 画面消去、ウォーム再起動、または `ResetSystem` による ACPI シャットダウン |
 
 ## 永続設定（`\EFI\nanojsllm\config.ini` および UEFI NVRAM）

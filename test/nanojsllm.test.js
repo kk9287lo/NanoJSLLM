@@ -8472,8 +8472,39 @@ assert.strictEqual(NanoJSLLM.parse(ggufU8, { maxBytes: 16 }).why, 'file');
       assert.strictEqual(restoredNext.choices[0].message.content, expectedNext.choices[0].message.content, 'nvfp4 turn checkpoint restore must be bit-exact with uninterrupted nvfp4 session');
       engCk.unload();
     }
+
+    // 129g: Q2_0 / Q2_0_g64 / Q1_0 / FQ4_G256 editor.requantize + GGUF type-42 export + engine packed q2g64 kernel
+    {
+      const pSrcQ2 = NanoJSLLM.parse(new Uint8Array(fs.readFileSync(path.join(modelDir, 'js-nano.q4_0.gguf'))));
+      const edQ2 = NanoJSLLM.openEditor(pSrcQ2);
+      const rqRes = edQ2.requantize('Q2_0');
+      assert.strictEqual(rqRes.ok, true, 'openEditor.requantize(Q2_0) must succeed');
+      assert.ok(rqRes.changed > 0, 'requantize(Q2_0) must convert eligible 64-aligned 2D tensors');
+      assert.ok(edQ2.state().tensors.some(t => t.dtype === 'Q2_0'), 'in-memory edited state must retain Q2_0 dtype');
+      // In-memory loadModel() directly with dtype === 'Q2_0' must exercise packed 'q2g64' rowOf dispatch (not F32 fallback!)
+      const mMemQ2 = edQ2.loadModel();
+      assert.strictEqual(mMemQ2.ok, true);
+      assert.strictEqual(mMemQ2.blk[0].q.k, 'q2g64', 'rowOf must dispatch in-memory Q2_0 tensors to packed q2g64 kernel');
+      // Export to GGUF must map 'Q2_0' -> GGUF type 42 ('Q2_0_g64'), never falling back to F16
+      const expQ2 = edQ2.exportGGUF();
+      assert.strictEqual(expQ2.ok, true);
+      const pExpQ2 = NanoJSLLM.parse(expQ2.u8);
+      assert.strictEqual(pExpQ2.ok, true);
+      assert.ok(pExpQ2.tensors.some(t => t.dtype === 'Q2_0_g64'), 'exported GGUF must preserve type 42 (Q2_0_g64) rather than inflating to F16');
+      assert.ok(!pExpQ2.tensors.some(t => t.name === 'blk.0.attn_q.weight' && t.dtype === 'F16'), 'Q2_0 attn_q must not downgrade to F16');
+      const engExpQ2 = NanoJSLLM.createEngine({ gpu: false });
+      assert.strictEqual((await engExpQ2.load(pExpQ2)).ok, true);
+      const repExpQ2 = await engExpQ2.chat.completions.create({ messages: [{ role: 'user', content: 'hi' }], max_tokens: 2, temperature: 0 });
+      assert.ok(repExpQ2 && repExpQ2.choices && typeof repExpQ2.choices[0].message.content === 'string');
+      engExpQ2.unload();
+      // Also verify Q1_0 (128-aligned) and FQ4_G256 (256-aligned) encodeCheck acceptance via requantize
+      const edQ1 = NanoJSLLM.openEditor(pSrcQ2);
+      assert.strictEqual(edQ1.requantize('Q1_0').ok, true, 'openEditor.requantize(Q1_0) must succeed');
+      const edFq4 = NanoJSLLM.openEditor(pSrcQ2);
+      assert.strictEqual(edFq4.requantize('FQ4_G256').ok, true, 'openEditor.requantize(FQ4_G256) must succeed');
+    }
   }
 
   console.log('All NanoJSLLM tests passed!');
 })();
-/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiI3ODA0NzhmYWFhYmVlMDI5NzE2OGU5NThkMzJlYzUwNSIsImNvbnRlbnRfc2hhMjU2IjoiNmU0MDlhZDQ1ZTQ1NWRmMzhiOTdkMGI5NGU3MjIzODNkMzUwNjBiNzU3MDE2NTc1YzY2MjkzNDI3YWJlOTMwZCIsImZpbGUiOiJ0ZXN0L25hbm9qc2xsbS50ZXN0LmpzIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiZDE1ZmUwMGJlZWMwZGNiZDRkNTllNGViNjc2ZThhNzFmNGVlODgyODkxZGNiNWI3OWNmOWVkYTliYzkzMmNiNiIsInNpZ25hdHVyZSI6ImNlYmI4YjJkZTUxOGMxNmNmMTcwZTI5NDk1NDZjNzBmMmRhNDM5YzQ0MmVmNTljMWFmM2Q3ZDQ1MjFhZmM5NDFlOWQ5YjM4NGRmZGQxYWZlYjkwNjhlZTRkZjcyMDY2YTkzMTUyMGUxMzc5OTk1MWI4YzExOTdhMzJlNDM0OTA5In0 */
+/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJlOTdjYjIyYzVlNTk5ZjFjNjZiYWFmZTk4MTBhM2MyNSIsImNvbnRlbnRfc2hhMjU2IjoiMDczZTg5MmViYjExZjlmY2UzMWZiZDhlNmFkYmI2Y2EyMDMzMDExNTE3OWVhZjI1ZjFkMDZlNjg5OThlNTRmMyIsImZpbGUiOiJ0ZXN0L25hbm9qc2xsbS50ZXN0LmpzIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiNjI1M2ViNDQzODEyOWIxZWVjOWM3OWYxYzUxYjJkYjMzMjc4N2VkNGY4OTZhNTFmOWI0ZDg0OTNlOWVkYWZmMyIsInNpZ25hdHVyZSI6IjcxYWJmMzNkMTMzMzQwZmM4N2ViZTJiNTBmYjMyMDc3Yzk2NzMwYmFhYjM1YmI4NGEwMTljNDZhN2ZhY2NmYTNjZjljOWJjNDMxOTIzYjViNzk5Y2FhYTJjYTNjODMwNTgyMmNmNTcxMzZjMjllOTRjMmEwNTNmYjEyMjRkMzAyIn0 */

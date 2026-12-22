@@ -1570,6 +1570,42 @@ mod tests {
         gfx.draw_bitmap_glyph_16x16(4, 4, &glyph_a, 0xFFFFFF, 0x000000, 1);
         assert!(gfx.backbuf[6 * 128 + 5] != 0);
 
+        // 3b. Built-in 32x32 48-color Blue Bird Pixel-Art Mascot: transparent bg, scaling, clipping & HUD splash
+        let mut mgfx = GfxDriver::software(320, 240);
+        mgfx.fill_rect(0, 0, 320, 240, 0x112233);
+        let bg_px = mgfx.backbuf[0];
+        mgfx.draw_mascot(10, 12, 2);
+        // Corner pixel (0,0) of MASCOT_PIXELS is transparent (0) -> background must remain untouched
+        assert_eq!(mgfx.backbuf[12 * 320 + 10], bg_px);
+        // Center bird face pixels are opaque -> must differ from background
+        assert_ne!(mgfx.backbuf[(12 + 16 * 2) * 320 + (10 + 16 * 2)], bg_px);
+        // Edge-clipping, usize::MAX overflow safety & scale=0 must never panic or write out of bounds
+        mgfx.fill_rect(300, 220, usize::MAX, usize::MAX, 0x223344);
+        mgfx.fill_rect(0, 0, 320, 240, 0x112233);
+        mgfx.draw_mascot(305, 225, 2);
+        mgfx.draw_mascot(999, 999, 2);
+        mgfx.draw_mascot(0, 0, 0);
+        // Simulate exact `/mascot` -> `read_line` (`begin_edit_line`) lifecycle + click/key dismissal
+        let mut bcon = BareConsole::new(Some(GfxDriver::software(640, 480)), core::ptr::null_mut(), ThemeId::Obsidian, 1);
+        bcon.writeln("  ( o>o )  NanoJSLLM Blue Bird Ring-0 Pixel Mascot", TextRole::Accent);
+        bcon.present_mascot_splash("Unit Test Splash");
+        assert!(bcon.is_splash_active());
+        assert_eq!(bcon.hit_test_hud(20, 15), Some(crate::console::HudAction::Mascot));
+        assert_eq!(bcon.hit_test_hud(320, 240), Some(crate::console::HudAction::SnapLiveBottom));
+        let snap_splash = bcon.gfx.as_ref().unwrap().backbuf.clone();
+        bcon.begin_edit_line("nano-uefi> ");
+        assert!(bcon.is_splash_active(), "begin_edit_line must not wipe active /mascot splash");
+        assert_eq!(bcon.gfx.as_ref().unwrap().backbuf, snap_splash, "begin_edit_line must not slice prompt across splash card");
+        bcon.scroll_by(0);
+        assert!(!bcon.is_splash_active(), "scroll_by(0) must dismiss splash cleanly");
+        assert_ne!(bcon.gfx.as_ref().unwrap().backbuf, snap_splash);
+        // Scale=2 on compact 640x400 GOP must fit inside reserved body_bottom without bottom overflow
+        let mut bcon_hi = BareConsole::new(Some(GfxDriver::software(640, 400)), core::ptr::null_mut(), ThemeId::Obsidian, 2);
+        let bottom_bg = bcon_hi.gfx.as_ref().unwrap().backbuf[395 * 640 + 320];
+        bcon_hi.present_mascot_splash("HiDPI Compact 640x400 Splash");
+        assert!(bcon_hi.is_splash_active());
+        assert_eq!(bcon_hi.gfx.as_ref().unwrap().backbuf[395 * 640 + 320], bottom_bg);
+
         // 4. Multi-shard GGUF filename pattern (including UTF-8 Japanese names & uppercase FAT32)
         assert_eq!(
             parse_shard_pattern("models\\llama-7b-00001-of-00003.gguf"),

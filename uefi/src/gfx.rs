@@ -23,6 +23,53 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::ffi::c_void;
 
+pub const MASCOT_W: usize = 32;
+pub const MASCOT_H: usize = 32;
+/// 48-color pixel-art palette (+ index 0 = transparent) extracted from `shell/assets/nanojsllm.ico`.
+pub const MASCOT_PALETTE: [u32; 49] = [
+    0x000000, 0x7EA1BF, 0x361A1B, 0xE8F7FC, 0xD38345, 0x586066, 0xE7CD8F, 0x7D551B,
+    0xBBC4E0, 0xA0877A, 0xF5AB5D, 0x503E3D, 0x6683A6, 0x9F6D56, 0xC0B9B4, 0x8DC1D4,
+    0xBDA885, 0xE7D8BA, 0x9E7328, 0xD2E4EE, 0x74583B, 0x9F9590, 0xDCBC77, 0xB0DAEA,
+    0xB89147, 0x9DB1C8, 0x45312D, 0xAF805F, 0xDD914E, 0x7293B2, 0xCDAC67, 0xC3CED5,
+    0x99CADB, 0xD3BD91, 0x86B2CA, 0x94818C, 0x61452D, 0xB06D46, 0xA5BAD9, 0xF7BB72,
+    0xC8B49E, 0xCBD5E3, 0xE0EEF3, 0x422410, 0xD6CDC0, 0x675A5A, 0xE6A45D, 0xDFCCAC,
+    0xADACB0,
+];
+pub const MASCOT_PIXELS: [u8; 1024] = [
+     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1,15,32,23,23,32, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,34,32, 0, 0,25,23,23,32,32,32,23, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1,23,15,12,25,19,32,32,32,32,32,15, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+     0, 0, 0, 0, 0, 0, 0, 0, 0, 1,23,32, 1, 1,23,23,32,32,32,32,15,29, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+     0, 0, 0, 0, 0, 0, 0, 0, 0,34,23,15, 1,32,23,23,32,32,32,15, 1,29,34,32,32,15,34, 0, 0, 0, 0, 0,
+     0, 0, 0, 0, 0, 0, 0, 0, 0,34,23,34, 1,32,32,15,32,32,15, 1,34,23,23,32,32,32,23,34, 0, 0, 0, 0,
+     0, 0, 0, 0, 0, 0, 0, 0,12,15,32, 1,34,32,15,15,15,15,15,15,15,32,23,32,32,32,32, 1, 0, 0, 0, 0,
+     0, 0, 0, 0, 0, 0, 0, 1, 1, 1,15,34,34,15,34,15,15,34,34,34,15,15,15,15,34, 1,29, 0, 0, 0, 0, 0,
+     0, 0, 0, 0, 0,25,25,32,34, 1,15,15,34,34,34,15,34, 1,15,34,34,15, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0,
+     0, 0, 0, 0,29,23,32,15,15,15,15,15,15,34,34,15, 1,15,15,34,15,15,15,34,15,15,32,34, 0, 0, 0, 0,
+     0, 0, 0, 0, 1,23,32,15,15,15,15,15,32,15,15,15,15,32,15,32,32,15,15,15,15,34, 1,15, 1, 0, 0, 0,
+     0, 0, 0, 0, 1,32,15,15,15,15,15,32,32,32,32,15,32,32,32,32,32,15,15,15,15,15, 1,12, 0, 0, 0, 0,
+     0, 0, 0, 0,34,15,15,15,15,32,32,32,32,32,32,32,32,32,32,32,32,32,15,15,15,15,15, 1, 0, 0, 0, 0,
+     0, 0, 0, 1,32,15,15,15,15,32,32,32,32,32,32,32,32,32,32,32,32,32,32,15,15,15,15,32,29, 0, 0, 0,
+     0, 0, 0,34,32,15,15,15,15,34,29,34,32,32,32,32,32,32,32,32,34, 1,15,15,15,15,15,32,29, 0, 0, 0,
+     0, 0, 0, 1,15,15,15,32,19,42, 8, 1,34,32,32,32,32,32,32,34, 1, 8,42,19,32,15,15,15, 1, 0, 0, 0,
+     0, 0, 0, 1,15,15,32, 3,19,31, 3,19,15,32,32,32,32,32,32,15,42, 3,31,42, 3,32,15,15, 1, 0, 0, 0,
+     0, 0, 0,29,15,34, 1,21,11, 2,11,31,19,32,32,32,32,32,15,19,48,11,26,11,21, 1,34,15, 1, 0, 0, 0,
+     0, 0,29, 1,15,32, 5, 2,21,44,36,26,41,32,32,32,32,32,32,31,45,36,20,35, 2, 5,32,15,34, 1, 0, 0,
+     0, 0,29,15,15,15,25,35,40,16,20,43,48,23,15,32,32,15,23,21,21,20, 7,40,35,25,15,34,15,29, 0, 0,
+     0,29, 1,34,15,15,38,14,47,18,36,20, 9,23,15,34,34,15,23, 9,36,36,24,17,14,38,15,15,34, 1,29, 0,
+     0,29,32,15,15,32,19,14,44,22,30,22,14,23,21,46,46,21,23,14,30,30, 6,44,14,19,15,15,15,32,29, 0,
+     0, 0, 1,15,15,41, 3,31,48,14,33,44, 3,40,28,39,39,28,40, 3,44,33,14,48,41, 3,41,15,15, 1, 0, 0,
+     0, 0,12,34,15,42,42,42,42,19,19,19,40,46,10,39,39,10,46,14,19,19,19,42,42,42,42,15,34,12, 0, 0,
+     0, 0, 0,29, 1,38,42,42,42, 3,42,27, 4,10,10,10,10,10,10, 4,27,42, 3,42,42,42,15, 1,29, 0, 0, 0,
+     0, 0, 0,12, 1, 1, 8,42,42,42,42,14,13,37,28,10,10,28,37,13,14,42,42,42,19, 8, 1, 1, 0, 0, 0, 0,
+     0, 0, 0, 0,12,29,38, 8,41,19,19, 3,41, 9,37, 4, 4,37, 9,41, 3,19,19,41, 8,34,29,12, 0, 0, 0, 0,
+     0, 0, 0, 0, 0, 0,29, 1,38, 8, 8,41,19, 8,21,13,13,21, 8,19,41, 8, 8,38, 1,29, 0, 0, 0, 0, 0, 0,
+     0, 0, 0, 0, 0, 0, 0, 0,12, 1,38, 8, 8, 8, 8,25,25, 8, 8, 8, 8,38, 1,12, 0, 0, 0, 0, 0, 0, 0, 0,
+     0, 0, 0, 0, 0, 0, 0, 0, 0, 0,29, 1,25,25,38, 8, 8,38,25,25, 1,12, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+];
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ThemeId {
     Obsidian,
@@ -439,8 +486,8 @@ impl GfxDriver {
     }
 
     pub fn fill_rect(&mut self, x: usize, y: usize, w: usize, h: usize, rgb: u32) {
-        let x1 = (x + w).min(self.width);
-        let y1 = (y + h).min(self.height);
+        let x1 = x.saturating_add(w).min(self.width);
+        let y1 = y.saturating_add(h).min(self.height);
         if x >= x1 || y >= y1 {
             return;
         }
@@ -555,6 +602,51 @@ impl GfxDriver {
             }
         }
         self.mark_dirty(x, y, x.saturating_add(gw), y.saturating_add(gh));
+    }
+
+    /// Render the built-in 32x32 48-color blue bird pixel-art mascot at `(x, y)` with integer zoom `scale`
+    /// and transparent background (`index == 0` leaves existing framebuffer pixels untouched, zero heap allocs).
+    pub fn draw_mascot(&mut self, x: usize, y: usize, scale: usize) {
+        if scale == 0 || x >= self.width || y >= self.height {
+            return;
+        }
+        let mut packed = [0u32; 49];
+        let fmt = self.pixel_format;
+        let bm = self.bitmask;
+        for i in 1..49 {
+            packed[i] = pack_pixel(MASCOT_PALETTE[i], fmt, bm);
+        }
+        let width = self.width;
+        let height = self.height;
+        for sy_i in 0..MASCOT_H {
+            let row_base = sy_i * MASCOT_W;
+            let py0 = y.saturating_add(sy_i.saturating_mul(scale));
+            if py0 >= height {
+                break;
+            }
+            let py1 = py0.saturating_add(scale).min(height);
+            for sx_i in 0..MASCOT_W {
+                let cidx = MASCOT_PIXELS[row_base + sx_i] as usize;
+                if cidx == 0 || cidx >= packed.len() {
+                    continue;
+                }
+                let px0 = x.saturating_add(sx_i.saturating_mul(scale));
+                if px0 >= width {
+                    break;
+                }
+                let px1 = px0.saturating_add(scale).min(width);
+                let px_val = packed[cidx];
+                for yy in py0..py1 {
+                    let dst = &mut self.backbuf[yy * width + px0..yy * width + px1];
+                    for cell in dst.iter_mut() {
+                        *cell = px_val;
+                    }
+                }
+            }
+        }
+        let sw = MASCOT_W.saturating_mul(scale);
+        let sh = MASCOT_H.saturating_mul(scale);
+        self.mark_dirty(x, y, x.saturating_add(sw), y.saturating_add(sh));
     }
 
     /// Flush ONLY the dirty bounding rectangle from fast RAM backbuffer to GOP VRAM

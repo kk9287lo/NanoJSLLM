@@ -125,6 +125,7 @@ Type any prompt directly at `nano-uefi> ` to chat, or use built-in Ring-0 comman
 | `/reload` | Reload settings from ESP / NVRAM (applies `gfx_mode`, theme, scale, audio, and KV quant) |
 | `/factory-reset` | Clear ESP config + UEFI NVRAM and re-apply hardware-adapted defaults |
 | `/hotload <path.efi>` | Chainload another `.efi` binary directly without rebooting |
+| `/mascot` (or `/bird` / `/logo`) | Display the built-in 32x32 48-color zero-alloc Blue Bird pixel-art mascot splash card (also clickable in top-left HUD) |
 | `/clear` / `/reboot` / `/shutdown` | Clear screen, warm reboot, or ACPI power off via `ResetSystem` |
 
 ## Persistent Configuration (`\EFI\nanojsllm\config.ini` & UEFI NVRAM)

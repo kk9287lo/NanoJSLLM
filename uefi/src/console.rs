@@ -7,7 +7,7 @@
 extern crate alloc;
 
 use crate::efi::{SimpleTextOutputProtocol, str_to_utf16};
-use crate::gfx::{CjkFontAtlas, GfxDriver, ThemeId, ThemePalette};
+use crate::gfx::{CjkFontAtlas, GfxDriver, MASCOT_H, MASCOT_W, ThemeId, ThemePalette};
 use crate::hw::serial_write_str;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -124,6 +124,7 @@ pub const MAX_SCROLLBACK_LINES: usize = 512;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum HudAction {
+    Mascot,
     Models,
     UsbRescan,
     GpuStatus,
@@ -137,6 +138,7 @@ pub enum HudAction {
 impl HudAction {
     pub fn command_str(self) -> Option<&'static str> {
         match self {
+            HudAction::Mascot => Some("/mascot"),
             HudAction::Models => Some("/models"),
             HudAction::UsbRescan => Some("/usb rescan"),
             HudAction::GpuStatus => Some("/gpu status"),
@@ -180,6 +182,7 @@ pub struct BareConsole {
     edit_prev_win_start: usize,
     edit_prev_cursor: usize,
     hud_buttons: Vec<HudButtonRect>,
+    splash_active: bool,
     last_serial_line_len: usize,
     pad_x: usize,
     hud_h: usize,
@@ -217,7 +220,8 @@ impl BareConsole {
             edit_prev_buf_len: 0,
             edit_prev_win_start: 0,
             edit_prev_cursor: 0,
-            hud_buttons: Vec::with_capacity(8),
+            hud_buttons: Vec::with_capacity(10),
+            splash_active: false,
             last_serial_line_len: 0,
             pad_x: 16,
             hud_h: 76,
@@ -266,7 +270,8 @@ impl BareConsole {
         } else {
             self.scroll_offset.saturating_sub((-delta_lines) as usize)
         };
-        if next != self.scroll_offset {
+        if next != self.scroll_offset || self.splash_active {
+            self.splash_active = false;
             self.scroll_offset = next;
             self.redraw_hud();
             self.redraw_body();
@@ -276,13 +281,18 @@ impl BareConsole {
         }
     }
 
+    #[inline]
+    pub fn is_splash_active(&self) -> bool {
+        self.splash_active
+    }
+
     pub fn hit_test_hud(&self, x: i32, y: i32) -> Option<HudAction> {
         for b in &self.hud_buttons {
             if x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1 {
                 return Some(b.action);
             }
         }
-        if self.scroll_offset > 0 && y >= self.hud_h as i32 {
+        if (self.scroll_offset > 0 || self.splash_active) && y >= self.hud_h as i32 {
             return Some(HudAction::SnapLiveBottom);
         }
         None
@@ -428,6 +438,8 @@ impl BareConsole {
         let mut title_max_x = usize::MAX;
         let mut full_max_x = usize::MAX;
         let mut screen_w = 0usize;
+        let mut text_x = pad_x;
+        let mut mascot_rect: Option<HudButtonRect> = None;
         if let Some(ref mut g) = self.gfx {
             g.restore_pointer_cursor();
             let w = g.width;
@@ -435,6 +447,20 @@ impl BareConsole {
             full_max_x = w.saturating_sub(pad_x);
             g.fill_rect(0, 0, w, hud_h, pal.hud_bg);
             g.fill_rect(0, hud_h - 2, w, 2, pal.hud_border);
+            // Draw built-in 32x32 pixel-art blue bird mascot in the top-left HUD bar
+            if w >= 320 * sc {
+                let mx = pad_x;
+                let my = 7 * sc;
+                g.draw_mascot(mx, my, sc);
+                text_x = pad_x + (MASCOT_W + 6) * sc;
+                mascot_rect = Some(HudButtonRect {
+                    x0: mx as i32,
+                    y0: my as i32,
+                    x1: (mx + MASCOT_W * sc).saturating_sub(1) as i32,
+                    y1: (my + MASCOT_H * sc).saturating_sub(1) as i32,
+                    action: HudAction::Mascot,
+                });
+            }
             // Live RAM & KV progress bars on the right side of the HUD
             let bar_w = (120 * sc).min(w / 6);
             if w > bar_w * 2 + pad_x * 4 {
@@ -447,11 +473,18 @@ impl BareConsole {
         }
         let title = self.hud_title.clone();
         let status = self.hud_status.clone();
-        self.draw_str_gfx(pad_x, 6 * sc, &title, pal.accent, pal.hud_bg, title_max_x);
-        self.draw_str_gfx(pad_x, 27 * sc, &status, pal.muted, pal.hud_bg, full_max_x);
+        if text_x < title_max_x {
+            self.draw_str_gfx(text_x, 6 * sc, &title, pal.accent, pal.hud_bg, title_max_x);
+        }
+        if text_x < full_max_x {
+            self.draw_str_gfx(text_x, 27 * sc, &status, pal.muted, pal.hud_bg, full_max_x);
+        }
 
         // Row 3: Interactive Mouse/Touch Quick-Action Toolbar Pills
         self.hud_buttons.clear();
+        if let Some(mr) = mascot_rect {
+            self.hud_buttons.push(mr);
+        }
         if screen_w > 0 {
             let pills: &[(&str, HudAction)] = &[
                 ("Models", HudAction::Models),
@@ -522,6 +555,7 @@ impl BareConsole {
         self.lines.clear();
         self.cur_line.clear();
         self.scroll_offset = 0;
+        self.splash_active = false;
         self.cursor_col = None;
         self.edit_prompt_cols = 0;
         self.edit_active = false;
@@ -536,6 +570,7 @@ impl BareConsole {
     }
 
     pub fn full_redraw(&mut self) {
+        self.splash_active = false;
         let pal = self.palette;
         if let Some(ref mut g) = self.gfx {
             g.restore_pointer_cursor();
@@ -548,6 +583,87 @@ impl BareConsole {
         if let Some(ref mut g) = self.gfx {
             g.present();
         }
+    }
+
+    /// Render a centered pixel-art blue bird mascot showcase / boot splash card onto the GOP screen.
+    /// Automatically dismissed with zero ghost artifacts on the next console print, scroll, or key edit.
+    pub fn present_mascot_splash(&mut self, subtitle: &str) {
+        let sc = self.scale.clamp(1, 2);
+        let pal = self.palette;
+        let cw = self.cell_w.max(8);
+        let ch = self.cell_h.max(16);
+        let hud_h = self.hud_h;
+        let title = "NanoJSLLM-UEFI v2.0.0";
+        let title_cols = self.str_display_cols(title);
+        let sub_cols = self.str_display_cols(subtitle);
+        let (card_x, card_y, card_w, title_x, title_y, sub_x, sub_y) = {
+            let Some(ref mut g) = self.gfx else {
+                return;
+            };
+            let w = g.width;
+            let h = g.height;
+            let body_top = hud_h;
+            let body_bottom = h.saturating_sub(ch + 12 * sc);
+            let max_card_w = w.saturating_sub(16);
+            let avail_h = body_bottom.saturating_sub(body_top);
+            let max_card_h = avail_h.saturating_sub(8);
+            let mut sp_sc = 0usize;
+            for cand in [if sc >= 2 { 6 } else { 4 }, 4, 3, 2, 1] {
+                let need_h = MASCOT_H * cand + ch + 44 * sc;
+                let need_w = MASCOT_W * cand + 24 * sc;
+                if max_card_h >= need_h && max_card_w >= need_w {
+                    sp_sc = cand;
+                    break;
+                }
+            }
+            if w < 240 || sp_sc == 0 {
+                return;
+            }
+            g.restore_pointer_cursor();
+            let bird_w = MASCOT_W * sp_sc;
+            let bird_h = MASCOT_H * sp_sc;
+            let text_cols = title_cols.max(sub_cols).saturating_add(4);
+            let card_w = (text_cols * cw).max(bird_w + 48 * sc).min(max_card_w);
+            let card_h = (bird_h + ch + 44 * sc).min(max_card_h);
+            let card_x = (w - card_w) / 2;
+            let card_y = body_top + (avail_h - card_h) / 2;
+            let brd = 2 * sc;
+            g.fill_rect(card_x, card_y, card_w, card_h, pal.hud_border);
+            g.fill_rect(
+                card_x + brd,
+                card_y + brd,
+                card_w.saturating_sub(brd * 2),
+                card_h.saturating_sub(brd * 2),
+                pal.hud_bg,
+            );
+            g.fill_rect(
+                card_x + brd,
+                card_y + brd,
+                card_w.saturating_sub(brd * 2),
+                3 * sc,
+                pal.accent,
+            );
+            let bird_x = card_x + (card_w.saturating_sub(bird_w)) / 2;
+            let bird_y = card_y + 12 * sc;
+            g.draw_mascot(bird_x, bird_y, sp_sc);
+            let inner_pad = 6 * sc;
+            let inner_w = card_w.saturating_sub(inner_pad * 2);
+            let t_w = (title_cols * cw).min(inner_w);
+            let s_w = (sub_cols * cw).min(inner_w);
+            let title_x = card_x + inner_pad + (inner_w - t_w) / 2;
+            let sub_x = card_x + inner_pad + (inner_w - s_w) / 2;
+            let title_y = bird_y + bird_h + 8 * sc;
+            let sub_y = title_y + ch + 2 * sc;
+            (card_x, card_y, card_w, title_x, title_y, sub_x, sub_y)
+        };
+        let max_x = card_x + card_w.saturating_sub(6 * sc);
+        self.draw_str_gfx(title_x, title_y, title, pal.accent, pal.hud_bg, max_x);
+        self.draw_str_gfx(sub_x, sub_y, subtitle, pal.ok, pal.hud_bg, max_x);
+        self.splash_active = true;
+        if let Some(ref mut g) = self.gfx {
+            g.present();
+        }
+        let _ = card_y;
     }
 
     /// Current soft-wrap column width of the framebuffer text console.
@@ -578,6 +694,7 @@ impl BareConsole {
             }
         }
         if self.gfx.is_some() {
+            self.splash_active = false;
             self.redraw_body();
             if let Some(ref mut g) = self.gfx {
                 g.present();
@@ -610,7 +727,7 @@ impl BareConsole {
 
         self.cur_role = role;
         self.cursor_col = None;
-        let was_scrolled = self.scroll_offset > 0;
+        let was_scrolled = self.scroll_offset > 0 || core::mem::replace(&mut self.splash_active, false);
         self.scroll_offset = 0;
         let mut need_full = was_scrolled;
         for ch in s.chars() {
@@ -668,7 +785,23 @@ impl BareConsole {
     /// column width and displaying the GOP edit cursor at column `prompt.chars().count()`.
     pub fn begin_edit_line(&mut self, prompt: &str) {
         if !self.cur_line.is_empty() || !self.lines.is_empty() {
-            self.write_role("\n", TextRole::Normal);
+            if self.splash_active {
+                let done = core::mem::take(&mut self.cur_line);
+                self.lines.push((done, TextRole::Normal));
+                while self.lines.len() > MAX_SCROLLBACK_LINES {
+                    self.lines.remove(0);
+                }
+                self.last_serial_line_len = 0;
+                if self.gfx.is_some() || self.con_out.is_null() {
+                    serial_write_str("\n");
+                }
+                if self.gfx.is_none() && !self.con_out.is_null() {
+                    let u = str_to_utf16("\r\n");
+                    let _ = unsafe { ((*self.con_out).output_string)(self.con_out, u.as_ptr()) };
+                }
+            } else {
+                self.write_role("\n", TextRole::Normal);
+            }
         }
         let plen = prompt.chars().count();
         let serial_cols: usize = prompt.chars().map(|c| if (c as u32) >= 0x80 { 2 } else { 1 }).sum();
@@ -689,7 +822,7 @@ impl BareConsole {
             let u = str_to_utf16(prompt);
             let _ = unsafe { ((*self.con_out).output_string)(self.con_out, u.as_ptr()) };
         }
-        if self.gfx.is_some() {
+        if self.gfx.is_some() && !self.splash_active {
             self.redraw_current_line();
             if let Some(ref mut g) = self.gfx {
                 g.present();
@@ -735,7 +868,7 @@ impl BareConsole {
         }
 
         let vis_cursor_col = plen + (cur - win_start);
-        let was_scrolled = self.scroll_offset > 0;
+        let was_scrolled = self.scroll_offset > 0 || core::mem::replace(&mut self.splash_active, false);
         self.scroll_offset = 0;
         self.cur_line = composed.clone();
         self.cur_role = TextRole::Normal;
@@ -853,6 +986,7 @@ impl BareConsole {
         self.edit_prev_cursor = 0;
         self.last_serial_line_len = 0;
         self.scroll_offset = 0;
+        self.splash_active = false;
 
         if need_replace {
             if self.gfx.is_some() || self.con_out.is_null() {

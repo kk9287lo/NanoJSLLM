@@ -291,7 +291,7 @@
   const ST_TY = { F32: 1, F16: 1, BF16: 1, I8: 1, F64: 1, I16: 1, I32: 1, I64: 1, U8: 1, U16: 1, U32: 1, U64: 1, BOOL: 1, F8_E4M3: 1, F8_E5M2: 1 };
   /* ppuf の 型の 番号(GGUF と 同じ 番号) */
   const PP_TY = { 0: 'F32', 1: 'F16', 2: 'Q4_0', 3: 'Q4_1', 6: 'Q5_0', 7: 'Q5_1', 8: 'Q8_0', 9: 'Q8_1', 10: 'Q2_K', 11: 'Q3_K', 12: 'Q4_K', 13: 'Q5_K', 14: 'Q6_K', 15: 'Q8_K', 16: 'IQ2_XXS', 17: 'IQ2_XS', 18: 'IQ3_XXS', 19: 'IQ1_S', 20: 'IQ4_NL', 21: 'IQ3_S', 22: 'IQ2_S', 23: 'IQ4_XS', 24: 'I8', 25: 'I16', 26: 'I32', 27: 'I64', 28: 'F64', 29: 'IQ1_M', 30: 'BF16', 34: 'TQ1_0', 35: 'TQ2_0', 36: 'I2_S', 39: 'MXFP4', 40: 'NVFP4', 41: 'Q1_0', 42: 'Q2_0_g64', 43: 'F8_E4M3', 44: 'FQ4_G256', 143: 'PTQ1_0' };
-  const PP_NUM = {}; for (const k in PP_TY) PP_NUM[PP_TY[k]] = k | 0;
+  const PP_NUM = {}; for (const k in PP_TY) PP_NUM[PP_TY[k]] = k | 0; PP_NUM.Q2_0 = 42;
   const LE = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
   const bad = (why, at) => ({ ok: false, why: why, at: at === undefined ? -1 : at });
   const isInt = (v) => typeof v === 'number' && Number.isInteger(v);
@@ -4273,7 +4273,7 @@
       const nb128 = r * c / 128;
       return { k: 'ptq1', r: r, c: c, raw: ownSlice(wt.off, nb128 * 28) };
     }
-    if (wt.dtype === 'Q2_0_g64' && c % 64 === 0) {
+    if ((wt.dtype === 'Q2_0_g64' || wt.dtype === 'Q2_0') && c % 64 === 0) {
       const nb64 = r * c / 64;
       return { k: 'q2g64', r: r, c: c, raw: ownSlice(wt.off, nb64 * 18) };
     }
@@ -35179,11 +35179,12 @@
   };
 
   const encodeCheck = (ty, shape) => {
-    if (!['F32', 'F16', 'BF16', 'F8_E4M3', 'Q8_0', 'Q4_0', 'Q5_0', 'IQ4_NL', 'MXFP4', 'NVFP4', 'Q2_K', 'Q3_K', 'Q4_K', 'Q5_K', 'Q6_K'].includes(ty)) return false;
+    if (!['F32', 'F16', 'BF16', 'F8_E4M3', 'Q8_0', 'Q4_0', 'Q5_0', 'IQ4_NL', 'MXFP4', 'NVFP4', 'Q1_0', 'Q2_0', 'Q2_0_g64', 'FQ4_G256', 'Q2_K', 'Q3_K', 'Q4_K', 'Q5_K', 'Q6_K'].includes(ty)) return false;
     const inner = shape.length ? shape[shape.length - 1] : 1;
     if (ty === 'Q8_0' || ty === 'Q4_0' || ty === 'Q5_0' || ty === 'IQ4_NL' || ty === 'MXFP4') return inner % 32 === 0;
-    if (ty === 'NVFP4') return inner % 64 === 0;
-    if (ty === 'Q2_K' || ty === 'Q3_K' || ty === 'Q4_K' || ty === 'Q5_K' || ty === 'Q6_K') return inner % 256 === 0;
+    if (ty === 'NVFP4' || ty === 'Q2_0' || ty === 'Q2_0_g64') return inner % 64 === 0;
+    if (ty === 'Q1_0') return inner % 128 === 0;
+    if (ty === 'FQ4_G256' || ty === 'Q2_K' || ty === 'Q3_K' || ty === 'Q4_K' || ty === 'Q5_K' || ty === 'Q6_K') return inner % 256 === 0;
     return true;
   };
 
@@ -41904,4 +41905,4 @@
   if (typeof module !== 'undefined' && module.exports) module.exports = CN;
 })(typeof self !== 'undefined' ? self : typeof window !== 'undefined' ? window : typeof globalThis !== 'undefined' ? globalThis : this);
 
-/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiI3ODA0NzhmYWFhYmVlMDI5NzE2OGU5NThkMzJlYzUwNSIsImNvbnRlbnRfc2hhMjU2IjoiZWVjOTRhYTZhZGE4M2FhZWY3YWFjMDFkYjNkOGVhOTZhMjkwNzJhMDI1ZjZmYjZjNWQ3NDkxYjFhYTRkZDg1OSIsImZpbGUiOiJuYW5vanNsbG0uanMiLCJmb3JtYXQiOiJuYW5vanNsbG0tcHJvdmVuYW5jZS12MSIsInB1YmxpY19rZXkiOiJkMTVmZTAwYmVlYzBkY2JkNGQ1OWU0ZWI2NzZlOGE3MWY0ZWU4ODI4OTFkY2I1Yjc5Y2Y5ZWRhOWJjOTMyY2I2Iiwic2lnbmF0dXJlIjoiNjRjNWEyMGJhNzA4OGMyZTE3ZDM4NzhiOGFlOTRjMGI5YjRlNGI4NmYzNzc2MGMwMmEyZDg2OTE4MDM3NWU1YmI4YTNjODFmMGI0ZjU2ZDYwNWQ2NzAxYTM5YTBiZDBkOTU2MmQyMmIyYzQyZWFkYmYwZWZkMWVmZGM0ZjY1MDUifQ */
+/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJlOTdjYjIyYzVlNTk5ZjFjNjZiYWFmZTk4MTBhM2MyNSIsImNvbnRlbnRfc2hhMjU2IjoiODhmOTk3YTMwZTgzMjQxZjE2NDVkMmM1YzJjYjE2NjE2ZjVkZWVjOWZiMmU3MmY5MWFiNDNmYTg0ZjE2MTQyMSIsImZpbGUiOiJuYW5vanNsbG0uanMiLCJmb3JtYXQiOiJuYW5vanNsbG0tcHJvdmVuYW5jZS12MSIsInB1YmxpY19rZXkiOiI2MjUzZWI0NDM4MTI5YjFlZWM5Yzc5ZjFjNTFiMmRiMzMyNzg3ZWQ0Zjg5NmE1MWY5YjRkODQ5M2U5ZWRhZmYzIiwic2lnbmF0dXJlIjoiMTM1ZGIwNjFmMTliOTFhMDY3ODhiNmFmNWJhNzZjZWY0OGVmNGM0YmQyODk3ZWMwZTU5YjQ5ZDViYjU0NWM2NDRlMGIyMTdlMDgyYmQ1NWVlYzNjMzg0MTI3ZTE0ZWIzNzAxMGRmZTEwMDRmZDUxNDlhZjRkOWViNGRiYzBmMDUifQ */

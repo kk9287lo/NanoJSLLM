@@ -4372,6 +4372,21 @@ pub fn generate_with_standalone_draft(
     } else {
         prompt_ids
     };
+    let k_step = draft_k.clamp(1, 16);
+    let max_verify_len = 1 + k_step;
+    let Some(all_l_cap) = max_verify_len.checked_mul(target.vocab) else {
+        let (txt, _, st) = target.generate_with_session(target_sess, prompt_ids, max_tokens, sample, on_piece);
+        return (txt, st);
+    };
+
+    struct TelemetryReqGuard;
+    impl Drop for TelemetryReqGuard {
+        fn drop(&mut self) {
+            global_telemetry().request_finished();
+        }
+    }
+    global_telemetry().request_started();
+    let _tel_guard = TelemetryReqGuard;
 
     let mut target_logits = vec![0.0f32; target.vocab];
     let mut draft_logits = vec![0.0f32; draft.vocab];
@@ -4391,15 +4406,11 @@ pub fn generate_with_standalone_draft(
     let mut spec_proposed = 0usize;
     let mut spec_accepted = 0usize;
     let mut step_counter = 0u64;
-    let k_step = draft_k.clamp(1, 16);
+    let mut hit_stop = false;
+    let mut cancelled = false;
     let probabilistic = sample.temperature.is_finite() && sample.temperature > 0.0;
 
     // Pre-allocate all verification & probabilistic rejection scratch buffers ONCE outside decode loop
-    let max_verify_len = 1 + k_step;
-    let Some(all_l_cap) = max_verify_len.checked_mul(target.vocab) else {
-        let (txt, _, st) = target.generate_with_session(target_sess, prompt_ids, max_tokens, sample, on_piece);
-        return (txt, st);
-    };
     let mut all_l = vec![0.0f32; all_l_cap];
     let mut draft_hist = Vec::<usize>::with_capacity(max_tokens.min(4096) + k_step);
     let mut proposed = Vec::<usize>::with_capacity(k_step);
@@ -4421,6 +4432,8 @@ pub fn generate_with_standalone_draft(
                     pending_utf8: &mut Vec<u8>,
                     reply_ids: &mut Vec<usize>,
                     gen_tokens: &mut usize,
+                    hit_stop: &mut bool,
+                    cancelled: &mut bool,
                     on_piece: &mut dyn FnMut(&str) -> bool| -> bool {
         reply_ids.push(tid);
         *gen_tokens += 1;
@@ -4433,10 +4446,12 @@ pub fn generate_with_standalone_draft(
                 let scan_from = prev_len.saturating_sub(max_stop_len);
                 let tail = &out_text[out_text.floor_char_boundary_compat(scan_from)..];
                 if sample.stop_strings.iter().any(|s| !s.is_empty() && tail.contains(s.as_str())) {
+                    *hit_stop = true;
                     return false;
                 }
             }
             if !on_piece(&piece) {
+                *cancelled = true;
                 return false;
             }
         }
@@ -4453,6 +4468,7 @@ pub fn generate_with_standalone_draft(
             tid
         };
         if target.stop_ids.contains(&next_id) {
+            hit_stop = true;
             break;
         }
         if !emit_tok(
@@ -4461,6 +4477,8 @@ pub fn generate_with_standalone_draft(
             &mut pending_utf8,
             &mut reply_ids,
             &mut gen_tokens,
+            &mut hit_stop,
+            &mut cancelled,
             &mut on_piece,
         ) {
             break;
@@ -4537,6 +4555,7 @@ pub fn generate_with_standalone_draft(
             );
             for &cand in &proposed[..vres.accepted] {
                 if target.stop_ids.contains(&cand) {
+                    hit_stop = true;
                     stopped = true;
                     break;
                 }
@@ -4549,6 +4568,8 @@ pub fn generate_with_standalone_draft(
                     &mut pending_utf8,
                     &mut reply_ids,
                     &mut gen_tokens,
+                    &mut hit_stop,
+                    &mut cancelled,
                     &mut on_piece,
                 ) || gen_tokens >= max_tokens
                 {
@@ -4565,6 +4586,7 @@ pub fn generate_with_standalone_draft(
                 let target_tok = sample_next(row, &reply_ids, sample, step_counter);
                 if target_tok == cand {
                     if target.stop_ids.contains(&target_tok) {
+                        hit_stop = true;
                         stopped = true;
                         break;
                     }
@@ -4577,6 +4599,8 @@ pub fn generate_with_standalone_draft(
                         &mut pending_utf8,
                         &mut reply_ids,
                         &mut gen_tokens,
+                        &mut hit_stop,
+                        &mut cancelled,
                         &mut on_piece,
                     ) || gen_tokens >= max_tokens
                     {
@@ -4633,6 +4657,22 @@ pub fn generate_with_standalone_draft(
     } else {
         0.0
     };
+    let finish_reason = if cancelled {
+        "cancelled"
+    } else if hit_stop {
+        "stop"
+    } else {
+        "length"
+    };
+    global_telemetry().record_request(
+        pf_ids.len() as u64,
+        0,
+        gen_tokens as u64,
+        prefill_ms.round().max(0.0) as u64,
+        decode_ms.round().max(0.0) as u64,
+        spec_proposed > 0,
+        finish_reason,
+    );
     (
         out_text,
         NativeStats {
@@ -4695,6 +4735,15 @@ pub fn generate_with_dflash_draft(
         prompt_ids
     };
 
+    struct TelemetryReqGuard;
+    impl Drop for TelemetryReqGuard {
+        fn drop(&mut self) {
+            global_telemetry().request_finished();
+        }
+    }
+    global_telemetry().request_started();
+    let _tel_guard = TelemetryReqGuard;
+
     let tap_stride = dflash.target_layers.len() * target.dim;
     let mut target_logits = vec![0.0f32; target.vocab];
     let pf_chunk = 64usize;
@@ -4726,6 +4775,8 @@ pub fn generate_with_dflash_draft(
     let mut spec_proposed = 0usize;
     let mut spec_accepted = 0usize;
     let mut step_counter = 0u64;
+    let mut hit_stop = false;
+    let mut cancelled = false;
     let k_max = dflash.block_size.saturating_sub(1).max(1);
     let max_vlen = 1 + k_max;
     let probabilistic = sample.temperature.is_finite() && sample.temperature > 0.0;
@@ -4754,6 +4805,8 @@ pub fn generate_with_dflash_draft(
                     pending_utf8: &mut Vec<u8>,
                     reply_ids: &mut Vec<usize>,
                     gen_tokens: &mut usize,
+                    hit_stop: &mut bool,
+                    cancelled: &mut bool,
                     on_piece: &mut dyn FnMut(&str) -> bool| -> bool {
         reply_ids.push(tid);
         *gen_tokens += 1;
@@ -4766,10 +4819,12 @@ pub fn generate_with_dflash_draft(
                 let scan_from = prev_len.saturating_sub(max_stop_len);
                 let tail = &out_text[out_text.floor_char_boundary_compat(scan_from)..];
                 if sample.stop_strings.iter().any(|s| !s.is_empty() && tail.contains(s.as_str())) {
+                    *hit_stop = true;
                     return false;
                 }
             }
             if !on_piece(&piece) {
+                *cancelled = true;
                 return false;
             }
         }
@@ -4786,6 +4841,7 @@ pub fn generate_with_dflash_draft(
             tid
         };
         if target.stop_ids.contains(&next_id) {
+            hit_stop = true;
             break;
         }
         if !emit_tok(
@@ -4794,6 +4850,8 @@ pub fn generate_with_dflash_draft(
             &mut pending_utf8,
             &mut reply_ids,
             &mut gen_tokens,
+            &mut hit_stop,
+            &mut cancelled,
             &mut on_piece,
         ) {
             break;
@@ -4865,6 +4923,7 @@ pub fn generate_with_dflash_draft(
             );
             for &cand in &proposed[..vres.accepted] {
                 if target.stop_ids.contains(&cand) {
+                    hit_stop = true;
                     stopped = true;
                     break;
                 }
@@ -4877,6 +4936,8 @@ pub fn generate_with_dflash_draft(
                     &mut pending_utf8,
                     &mut reply_ids,
                     &mut gen_tokens,
+                    &mut hit_stop,
+                    &mut cancelled,
                     &mut on_piece,
                 ) || gen_tokens >= max_tokens
                 {
@@ -4893,6 +4954,7 @@ pub fn generate_with_dflash_draft(
                 let target_tok = sample_next(row, &reply_ids, sample, step_counter);
                 if target_tok == cand {
                     if target.stop_ids.contains(&target_tok) {
+                        hit_stop = true;
                         stopped = true;
                         break;
                     }
@@ -4905,6 +4967,8 @@ pub fn generate_with_dflash_draft(
                         &mut pending_utf8,
                         &mut reply_ids,
                         &mut gen_tokens,
+                        &mut hit_stop,
+                        &mut cancelled,
                         &mut on_piece,
                     ) || gen_tokens >= max_tokens
                     {
@@ -4952,6 +5016,22 @@ pub fn generate_with_dflash_draft(
     } else {
         0.0
     };
+    let finish_reason = if cancelled {
+        "cancelled"
+    } else if hit_stop {
+        "stop"
+    } else {
+        "length"
+    };
+    global_telemetry().record_request(
+        pf_ids.len() as u64,
+        0,
+        gen_tokens as u64,
+        prefill_ms.round().max(0.0) as u64,
+        decode_ms.round().max(0.0) as u64,
+        spec_proposed > 0,
+        finish_reason,
+    );
     (
         out_text,
         NativeStats {
@@ -5010,6 +5090,15 @@ pub fn generate_with_mtp_draft(
         prompt_ids
     };
 
+    struct TelemetryReqGuard;
+    impl Drop for TelemetryReqGuard {
+        fn drop(&mut self) {
+            global_telemetry().request_finished();
+        }
+    }
+    global_telemetry().request_started();
+    let _tel_guard = TelemetryReqGuard;
+
     let tap_layers = [target.layers - 1];
     let mut target_logits = vec![0.0f32; target.vocab];
     let pf_chunk = 64usize;
@@ -5042,6 +5131,8 @@ pub fn generate_with_mtp_draft(
     let mut spec_proposed = 0usize;
     let mut spec_accepted = 0usize;
     let mut step_counter = 0u64;
+    let mut hit_stop = false;
+    let mut cancelled = false;
     let probabilistic = sample.temperature.is_finite() && sample.temperature > 0.0;
 
     let max_vlen = 1 + k_step;
@@ -5066,6 +5157,8 @@ pub fn generate_with_mtp_draft(
                     pending_utf8: &mut Vec<u8>,
                     reply_ids: &mut Vec<usize>,
                     gen_tokens: &mut usize,
+                    hit_stop: &mut bool,
+                    cancelled: &mut bool,
                     on_piece: &mut dyn FnMut(&str) -> bool| -> bool {
         reply_ids.push(tid);
         *gen_tokens += 1;
@@ -5078,10 +5171,12 @@ pub fn generate_with_mtp_draft(
                 let scan_from = prev_len.saturating_sub(max_stop_len);
                 let tail = &out_text[out_text.floor_char_boundary_compat(scan_from)..];
                 if sample.stop_strings.iter().any(|s| !s.is_empty() && tail.contains(s.as_str())) {
+                    *hit_stop = true;
                     return false;
                 }
             }
             if !on_piece(&piece) {
+                *cancelled = true;
                 return false;
             }
         }
@@ -5098,6 +5193,7 @@ pub fn generate_with_mtp_draft(
             tid
         };
         if target.stop_ids.contains(&next_id) {
+            hit_stop = true;
             break;
         }
         if !emit_tok(
@@ -5106,6 +5202,8 @@ pub fn generate_with_mtp_draft(
             &mut pending_utf8,
             &mut reply_ids,
             &mut gen_tokens,
+            &mut hit_stop,
+            &mut cancelled,
             &mut on_piece,
         ) {
             break;
@@ -5172,6 +5270,7 @@ pub fn generate_with_mtp_draft(
             );
             for &cand in &proposed[..vres.accepted] {
                 if target.stop_ids.contains(&cand) {
+                    hit_stop = true;
                     stopped = true;
                     break;
                 }
@@ -5184,6 +5283,8 @@ pub fn generate_with_mtp_draft(
                     &mut pending_utf8,
                     &mut reply_ids,
                     &mut gen_tokens,
+                    &mut hit_stop,
+                    &mut cancelled,
                     &mut on_piece,
                 ) || gen_tokens >= max_tokens
                 {
@@ -5200,6 +5301,7 @@ pub fn generate_with_mtp_draft(
                 let target_tok = sample_next(row, &reply_ids, sample, step_counter);
                 if target_tok == cand {
                     if target.stop_ids.contains(&target_tok) {
+                        hit_stop = true;
                         stopped = true;
                         break;
                     }
@@ -5212,6 +5314,8 @@ pub fn generate_with_mtp_draft(
                         &mut pending_utf8,
                         &mut reply_ids,
                         &mut gen_tokens,
+                        &mut hit_stop,
+                        &mut cancelled,
                         &mut on_piece,
                     ) || gen_tokens >= max_tokens
                     {
@@ -5259,6 +5363,22 @@ pub fn generate_with_mtp_draft(
     } else {
         0.0
     };
+    let finish_reason = if cancelled {
+        "cancelled"
+    } else if hit_stop {
+        "stop"
+    } else {
+        "length"
+    };
+    global_telemetry().record_request(
+        pf_ids.len() as u64,
+        0,
+        gen_tokens as u64,
+        prefill_ms.round().max(0.0) as u64,
+        decode_ms.round().max(0.0) as u64,
+        spec_proposed > 0,
+        finish_reason,
+    );
     (
         out_text,
         NativeStats {

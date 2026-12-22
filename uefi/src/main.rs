@@ -412,7 +412,11 @@ mod uefi_app {
                     .editor
                     .apply(act, &mut input.history, model_count, ramfs_files)
                 {
-                    EditOutcome::NoChange => {}
+                    EditOutcome::NoChange => {
+                        if con.is_splash_active() {
+                            con.scroll_by(0);
+                        }
+                    }
                     EditOutcome::AppendedEnd(_)
                     | EditOutcome::PoppedEnd
                     | EditOutcome::RedrawLine => {
@@ -464,7 +468,7 @@ mod uefi_app {
                         }
                     }
                     if pev.right_click {
-                        if con.scroll_offset > 0 {
+                        if con.scroll_offset > 0 || con.is_splash_active() {
                             con.scroll_by(-10_000);
                         } else if input.editor.buf.is_empty() {
                             if let Some(last) = input.history.last() {
@@ -672,6 +676,7 @@ mod uefi_app {
         let eff_scale = cfg.effective_ui_scale(&hub.profile);
         let gop_fb = gfx.as_ref().and_then(|g| g.active_framebuffer_range());
         let mut con = BareConsole::new(gfx, con_out, cfg.theme, eff_scale);
+        con.present_mascot_splash("Zero-OS Bare-Metal AI Computer - Booting Ring-0 Drivers...");
 
         // 5a. Lazily load optional external RLE 16x16 CJK bitmap font (`\EFI\nanojsllm\font.bin`)
         let mut cjk_glyphs = 0usize;
@@ -688,6 +693,9 @@ mod uefi_app {
         let mut audio = unsafe { AudioDriver::init(&hub, bs, &cfg.audio_mode, cfg.audio_volume) };
         if cfg.boot_chime {
             audio.play_boot_chime();
+        }
+        if con.gfx.is_some() && !bs.is_null() {
+            let _ = unsafe { ((*bs).stall)(220_000) };
         }
 
         // 7. Restore RAMFS snapshot from ESP if present
@@ -741,6 +749,11 @@ mod uefi_app {
         };
 
         refresh_hud(&mut con, &cfg, &gpu_mgr, &audio, "(booting...)", 0, 2048, last_tps);
+        if con.gfx.is_none() {
+            con.writeln("     .---.    ", TextRole::Accent);
+            con.writeln("    ( o>o )   NanoJSLLM-UEFI Blue Bird Mascot", TextRole::Ok);
+            con.writeln("    /)___(\\   ", TextRole::Accent);
+        }
         con.writeln("======================================================================", TextRole::Accent);
         con.writeln("  NanoJSLLM-UEFI v2.0.0 - Self-Adapting Zero-OS Bare-Metal AI Computer", TextRole::Accent);
         con.writeln("  0 Linux | 0 Windows | 0 libc | 0 Chrome | Universal Multi-Vendor GPU", TextRole::Ok);
@@ -882,7 +895,16 @@ mod uefi_app {
                 con.writeln("  /models [rescan] | /load N | /kv f32|q8 | /temp F | /max N | /smp on|off | /reset", TextRole::Normal);
                 con.writeln("  /bench | /ls | /cat F | /write F TXT | /rm F | /eval EXPR | /run F", TextRole::Normal);
                 con.writeln("  /agent <goal>               Autonomous bare-metal LLM + Ring-0 hardware tools", TextRole::Normal);
-                con.writeln("  /hotload <path.efi> | /clear | /reboot | /shutdown", TextRole::Normal);
+                con.writeln("  /mascot | /hotload <path.efi> | /clear | /reboot | /shutdown", TextRole::Normal);
+                continue;
+            }
+            if cmd == "/mascot" || cmd == "/bird" || cmd == "/logo" {
+                con.writeln("  ( o>o )  NanoJSLLM Blue Bird Ring-0 Pixel Mascot (32x32 48-color zero-alloc)", TextRole::Accent);
+                if con.gfx.is_none() {
+                    con.writeln("  /)___(\\  Zero-OS Bare-Metal AI Computer", TextRole::Ok);
+                }
+                con.present_mascot_splash("Blue Bird Ring-0 Pixel Mascot  (type or click to continue)");
+                audio.play_done_chime();
                 continue;
             }
             if cmd == "/usb" || cmd.starts_with("/usb ") || cmd == "/models rescan" {

@@ -146,8 +146,8 @@ Toate cele 29 de fișiere sursă/HTML (53 de straturi) și 3 modele incluse (9 s
 
 - Versiune: `v2.0.0` (`2026-12-22`, consultați [`RELEASE_NOTES.md`](../RELEASE_NOTES.md), [`CHANGELOG.md`](../CHANGELOG.md) și [`VERIFIED_MODELS.md`](../VERIFIED_MODELS.md))
 - Autor: `kk9287lo` (cunoscut și ca `Phoenix_APT`)
-- Build ID: `780478faaabee0297168e958d32ec505`
-- Cheie publică Ed25519: `d15fe00beec0dcbd4d59e4eb676e8a71f4ee882891dcb5b79cf9eda9bc932cb6`
+- Build ID: `e97cb22c5e599f1c66baafe9810a3c25`
+- Cheie publică Ed25519: `6253eb4438129b1eec9c79f1c51b2db332787ed4f896a51f9b4d8493e9edaff3`
 
 ## Susținere
 

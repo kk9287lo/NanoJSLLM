@@ -42,8 +42,8 @@ Support ongoing development on Ko-fi: [https://ko-fi.com/phoenix_apt](https://ko
 
 - Format: `nanojsllm-provenance-v1`
 - Author: `kk9287lo` (a.k.a. `Phoenix_APT`)
-- Build ID: `780478faaabee0297168e958d32ec505`
-- Ed25519 Public Key: `d15fe00beec0dcbd4d59e4eb676e8a71f4ee882891dcb5b79cf9eda9bc932cb6`
+- Build ID: `e97cb22c5e599f1c66baafe9810a3c25`
+- Ed25519 Public Key: `6253eb4438129b1eec9c79f1c51b2db332787ed4f896a51f9b4d8493e9edaff3`
 
 ```bash
 npm run verify:watermark

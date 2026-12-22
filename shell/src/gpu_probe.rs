@@ -819,6 +819,16 @@ impl RecentRequestRing {
         }
     }
 
+    fn update_last_finish_reason(&mut self, finish_reason: &str) {
+        if self.count > 0 {
+            let last_idx = (self.next + 15) % 16;
+            if let Some(ref mut m) = self.slots[last_idx] {
+                m.finish_reason.clear();
+                m.finish_reason.push_str(finish_reason);
+            }
+        }
+    }
+
     fn snapshot(&self) -> Vec<RecentRequestMetric> {
         let mut out = Vec::with_capacity(self.count);
         let start = (self.next + 16 - self.count) % 16;
@@ -1102,6 +1112,12 @@ impl LiveInferenceTelemetry {
                 speculative,
                 finish_reason: finish_reason.to_string(),
             });
+        }
+    }
+
+    pub fn override_last_finish_reason(&self, finish_reason: &str) {
+        if let Ok(mut ring) = self.recent.lock() {
+            ring.update_last_finish_reason(finish_reason);
         }
     }
 
@@ -1720,12 +1736,14 @@ mod tests {
         assert!(json.contains("\"active\":true"));
         assert!(json.contains("\"recent_requests\":[{\"id\":1,"));
 
-        // Verify ring buffer caps at 16 entries cleanly
+        // Verify ring buffer caps at 16 entries cleanly and supports tool_calls finish_reason override
         for _ in 0..20 {
             tel.record_request(10, 0, 5, 10, 50, true, "length");
         }
-        let ring_len = tel.recent.lock().unwrap().snapshot().len();
-        assert_eq!(ring_len, 16);
+        tel.override_last_finish_reason("tool_calls");
+        let snap16 = tel.recent.lock().unwrap().snapshot();
+        assert_eq!(snap16.len(), 16);
+        assert_eq!(snap16.last().unwrap().finish_reason, "tool_calls");
 
         // Smoke test global_telemetry().to_betelgeuse_json()
         let global_json = global_telemetry().to_betelgeuse_json();

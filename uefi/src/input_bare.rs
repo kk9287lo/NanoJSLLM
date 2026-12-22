@@ -1451,6 +1451,7 @@ impl CommandHistory {
 
 pub const SLASH_COMPLETIONS: &[&str] = &[
     "/help",
+    "/mascot",
     "/sys",
     "/devices",
     "/time",
