@@ -41,7 +41,23 @@ jobs:
             lib_dst: libnanojsllm-macos-arm64.dylib
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository (SHA-256 & SHA-1 compatible)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          AUTH_B64=$(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 | tr -d '\r\n')
+          for FMT in sha256 sha1; do
+            rm -rf .git
+            git init --object-format="$FMT" .
+            git config core.autocrlf false
+            git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+            if git -c http.extraheader="AUTHORIZATION: basic ${AUTH_B64}" fetch --no-tags --depth=1 origin "${GITHUB_SHA}"; then
+              git checkout --force --detach FETCH_HEAD
+              exit 0
+            fi
+          done
+          exit 1
       - uses: dtolnay/rust-toolchain@stable
       - name: Build zero-crate native shell & C ABI shared library
         env:
@@ -62,7 +78,23 @@ jobs:
     name: Build UEFI Bare-Metal & Web Bundles
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository (SHA-256 & SHA-1 compatible)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          AUTH_B64=$(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 | tr -d '\r\n')
+          for FMT in sha256 sha1; do
+            rm -rf .git
+            git init --object-format="$FMT" .
+            git config core.autocrlf false
+            git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+            if git -c http.extraheader="AUTHORIZATION: basic ${AUTH_B64}" fetch --no-tags --depth=1 origin "${GITHUB_SHA}"; then
+              git checkout --force --detach FETCH_HEAD
+              exit 0
+            fi
+          done
+          exit 1
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -96,7 +128,23 @@ jobs:
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/v')
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository (SHA-256 & SHA-1 compatible)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          AUTH_B64=$(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 | tr -d '\r\n')
+          for FMT in sha256 sha1; do
+            rm -rf .git
+            git init --object-format="$FMT" .
+            git config core.autocrlf false
+            git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+            if git -c http.extraheader="AUTHORIZATION: basic ${AUTH_B64}" fetch --no-tags --depth=1 origin "${GITHUB_SHA}"; then
+              git checkout --force --detach FETCH_HEAD
+              exit 0
+            fi
+          done
+          exit 1
       - uses: actions/download-artifact@v4
         with:
           path: all-assets

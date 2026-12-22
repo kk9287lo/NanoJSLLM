@@ -12,7 +12,23 @@ jobs:
     name: Repo Hygiene & Supply-Chain Audit
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository (SHA-256 & SHA-1 compatible)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          AUTH_B64=$(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 | tr -d '\r\n')
+          for FMT in sha256 sha1; do
+            rm -rf .git
+            git init --object-format="$FMT" .
+            git config core.autocrlf false
+            git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+            if git -c http.extraheader="AUTHORIZATION: basic ${AUTH_B64}" fetch --no-tags --depth=1 origin "${GITHUB_SHA}"; then
+              git checkout --force --detach FETCH_HEAD
+              exit 0
+            fi
+          done
+          exit 1
       - name: Block shortcut, copy, and tracked binary leaks
         run: |
           BAD=$(git ls-files | grep -E '(\.lnk$|コピー| - Copy|^(nanojsllm-shell(\.exe)?|nanojsllm\.dll|libnanojsllm\.(so|dylib))$)' || true)
@@ -31,7 +47,23 @@ jobs:
         node-version: [18, 20, 22]
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository (SHA-256 & SHA-1 compatible)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          AUTH_B64=$(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 | tr -d '\r\n')
+          for FMT in sha256 sha1; do
+            rm -rf .git
+            git init --object-format="$FMT" .
+            git config core.autocrlf false
+            git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+            if git -c http.extraheader="AUTHORIZATION: basic ${AUTH_B64}" fetch --no-tags --depth=1 origin "${GITHUB_SHA}"; then
+              git checkout --force --detach FETCH_HEAD
+              exit 0
+            fi
+          done
+          exit 1
       - name: Use Node.js ${{ matrix.node-version }}
         uses: actions/setup-node@v4
         with:
@@ -52,7 +84,23 @@ jobs:
     name: Rust + UEFI + Cross-Runtime Differential Logits
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository (SHA-256 & SHA-1 compatible)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          AUTH_B64=$(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 | tr -d '\r\n')
+          for FMT in sha256 sha1; do
+            rm -rf .git
+            git init --object-format="$FMT" .
+            git config core.autocrlf false
+            git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+            if git -c http.extraheader="AUTHORIZATION: basic ${AUTH_B64}" fetch --no-tags --depth=1 origin "${GITHUB_SHA}"; then
+              git checkout --force --detach FETCH_HEAD
+              exit 0
+            fi
+          done
+          exit 1
       - uses: actions/setup-node@v4
         with:
           node-version: 22
