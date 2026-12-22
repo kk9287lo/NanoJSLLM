@@ -2397,10 +2397,10 @@ unsafe fn dot_nvfp4_q8_0_2row_avx2(row0: &[u8], row1: &[u8], act: &[BlockActQ8_0
 
 /// AVX-512 VNNI 512-bit `vpdpbusd` Q4_K x Q8_K kernel (64 Int8 MACs per instruction!).
 #[cfg(target_arch = "x86_64")]
-#[target_feature(enable = "avx512f", enable = "avx512bw", enable = "avx512vl", enable = "avx512vnni", enable = "f16c")]
+#[target_feature(enable = "avx2", enable = "fma", enable = "avx512f", enable = "avx512bw", enable = "avx512vl", enable = "avx512vnni", enable = "f16c")]
 unsafe fn dot_q4_k_q8_k_avx512_vnni(row: &[u8], act: &[BlockActQ8K]) -> f32 {
     use std::arch::x86_64::*;
-    let mut sum_v = _mm512_setzero_ps();
+    let mut sum_v = _mm256_setzero_ps();
     let mut min_total = 0.0f32;
     let rp = row.as_ptr();
     for (b, ab) in act.iter().enumerate() {
@@ -2435,15 +2435,20 @@ unsafe fn dot_q4_k_q8_k_avx512_vnni(row: &[u8], act: &[BlockActQ8K]) -> f32 {
             );
             acc_i32 = _mm512_add_epi32(acc_i32, _mm512_mullo_epi32(dot512, sc512));
         }
-        sum_v = _mm512_fmadd_ps(_mm512_cvtepi32_ps(acc_i32), _mm512_set1_ps(d * ab.d), sum_v);
+        // Fold upper & lower 256-bit halves in exact i32 before f32 conversion (zero cancellation loss, bit-exact with AVX2 tile GEMM)
+        let acc256 = _mm256_add_epi32(
+            _mm512_castsi512_si256(acc_i32),
+            _mm512_extracti64x4_epi64(acc_i32, 1),
+        );
+        sum_v = _mm256_fmadd_ps(_mm256_cvtepi32_ps(acc256), _mm256_set1_ps(d * ab.d), sum_v);
         min_total -= (dmin * ab.d) * (min_sum as f32);
     }
-    _mm512_reduce_add_ps(sum_v) + min_total
+    hsum_f32_avx2(sum_v) + min_total
 }
 
 /// AVX-512 VNNI 512-bit `vpdpbusd` Q4_0 x Q8_0 kernel (2 blocks = 64 elements per iteration!).
 #[cfg(target_arch = "x86_64")]
-#[target_feature(enable = "avx512f", enable = "avx512bw", enable = "avx512vl", enable = "avx512vnni", enable = "f16c")]
+#[target_feature(enable = "avx2", enable = "fma", enable = "avx512f", enable = "avx512bw", enable = "avx512vl", enable = "avx512vnni", enable = "f16c")]
 unsafe fn dot_q4_0_q8_0_avx512_vnni(row: &[u8], act: &[BlockActQ8_0]) -> f32 {
     use std::arch::x86_64::*;
     let mask0f = _mm256_set1_epi8(0x0f);
