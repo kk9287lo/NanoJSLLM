@@ -8426,8 +8426,54 @@ assert.strictEqual(NanoJSLLM.parse(ggufU8, { maxBytes: 16 }).why, 'file');
         fs.rmSync(tmpDir129, { recursive: true, force: true });
       }
     }
+
+    // 129e: FQ4_G256 zero-scale (d=0) + non-finite offset (+Inf/NaN) must produce 0.0 (no NaN) & Q2_0/Q2_0_g64 roundtrip
+    {
+      const rawZ = new Uint8Array(132);
+      rawZ[0] = 0x00; rawZ[1] = 0x00; // d = +0.0
+      rawZ[2] = 0x00; rawZ[3] = 0x7c; // off = +Inf
+      rawZ.fill(0xaf, 4);
+      const decZ = NanoJSLLM.toF32({
+        ok: true, u8: rawZ,
+        by: { w: { name: 'w', dtype: 'FQ4_G256', shape: [1, 256], n: 256, off: 0, nbytes: 132, run: true } }
+      }, 'w');
+      for (let i = 0; i < 256; i++) assert.strictEqual(decZ[i], 0, `FQ4_G256 d=0 off=+Inf must be 0 at ${i}`);
+
+      const srcQ2 = Float32Array.from({ length: 128 }, (_, i) => ((i % 4) - 1) * 1.5);
+      for (const dtName of ['Q2_0', 'Q2_0_g64']) {
+        const encQ2 = new Uint8Array(36);
+        assert.strictEqual(NanoJSLLM.encodeTensorTo(dtName, srcQ2, encQ2, 0), 36);
+        const decQ2 = NanoJSLLM.toF32({
+          ok: true, u8: encQ2,
+          by: { w: { name: 'w', dtype: dtName, shape: [1, 128], n: 128, off: 0, nbytes: 36, run: true } }
+        }, 'w');
+        for (let i = 0; i < 128; i++) {
+          assert.ok(Number.isFinite(decQ2[i]) && Math.abs(decQ2[i] - srcQ2[i]) < 0.02, `${dtName} mismatch at ${i}: ${decQ2[i]} vs ${srcQ2[i]}`);
+        }
+      }
+    }
+
+    // 129f: saveTurnCheckpoint / restoreTurnCheckpoint native nvfp4 roundtrip (zero lossy k8v4 cross-transcode)
+    {
+      const pNanoCk = NanoJSLLM.parse(new Uint8Array(fs.readFileSync(path.join(modelDir, 'js-nano.q4_0.gguf'))));
+      const engCk = NanoJSLLM.createEngine({ gpu: false, kvQuant: 'nvfp4', autoBoundaryCache: false });
+      assert.strictEqual((await engCk.load(pNanoCk)).ok, true);
+      const t1 = [{ role: 'user', content: 'Checkpoint nvfp4 test' }];
+      const out1 = await engCk.chat.completions.create({ messages: t1, max_tokens: 3, temperature: 0 });
+      const svCk = engCk.saveTurnCheckpoint('nvfp4_ck', { exact: false });
+      assert.strictEqual(svCk.ok, true);
+      const contMsgs = t1.concat([{ role: 'assistant', content: out1.choices[0].message.content }, { role: 'user', content: 'next' }]);
+      const expectedNext = await engCk.chat.completions.create({ messages: contMsgs, max_tokens: 4, temperature: 0 });
+      // Mutate session with an unrelated prompt, then restore 'nvfp4_ck' checkpoint
+      await engCk.chat.completions.create({ messages: [{ role: 'user', content: 'Unrelated diverging prompt XYZ 123' }], max_tokens: 3, temperature: 0 });
+      const rsCk = engCk.restoreTurnCheckpoint('nvfp4_ck');
+      assert.strictEqual(rsCk.ok, true);
+      const restoredNext = await engCk.chat.completions.create({ messages: contMsgs, max_tokens: 4, temperature: 0 });
+      assert.strictEqual(restoredNext.choices[0].message.content, expectedNext.choices[0].message.content, 'nvfp4 turn checkpoint restore must be bit-exact with uninterrupted nvfp4 session');
+      engCk.unload();
+    }
   }
 
   console.log('All NanoJSLLM tests passed!');
 })();
-/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJhNjUwNDI4YmRjYzA0YWE0NGI5M2JlNzZkZjJiN2NjZCIsImNvbnRlbnRfc2hhMjU2IjoiZGUyNTgzZTQ0ZTAyMzBlMzZhZGMyZTE2NzVkYzA2MGUxMWQ0NDllZjgxNDRmMmMxNmRhMmNmNTdhYmU2MTZmZCIsImZpbGUiOiJ0ZXN0L25hbm9qc2xsbS50ZXN0LmpzIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiMWM2NThkN2M5ZWNjNjJlZDI0ODkwM2NlOGMyYzEwY2YyZmQ3NDQ0ZDRhNTA1NjdhOTNlZDQ2ZGIzYzBiZjVhNSIsInNpZ25hdHVyZSI6IjkzOTJlZWVmYTI3ZWZkOWZiMzk2MTNhMWJjOTNmOTU1YjhmYjQ3Y2U4MjkzNWQzMDc3YTEyNDMzOTA0OTg4YmU4OTEwYjMzYWE5ZDI5MjAyNjRhOGQ3NGNlZDI3N2JmOTE4ODVhMzRmYjMzODFmNjIzMWE1ZTkyMjM1ZjFjMTBmIn0 */
+/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiI3ODA0NzhmYWFhYmVlMDI5NzE2OGU5NThkMzJlYzUwNSIsImNvbnRlbnRfc2hhMjU2IjoiNmU0MDlhZDQ1ZTQ1NWRmMzhiOTdkMGI5NGU3MjIzODNkMzUwNjBiNzU3MDE2NTc1YzY2MjkzNDI3YWJlOTMwZCIsImZpbGUiOiJ0ZXN0L25hbm9qc2xsbS50ZXN0LmpzIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiZDE1ZmUwMGJlZWMwZGNiZDRkNTllNGViNjc2ZThhNzFmNGVlODgyODkxZGNiNWI3OWNmOWVkYTliYzkzMmNiNiIsInNpZ25hdHVyZSI6ImNlYmI4YjJkZTUxOGMxNmNmMTcwZTI5NDk1NDZjNzBmMmRhNDM5YzQ0MmVmNTljMWFmM2Q3ZDQ1MjFhZmM5NDFlOWQ5YjM4NGRmZGQxYWZlYjkwNjhlZTRkZjcyMDY2YTkzMTUyMGUxMzc5OTk1MWI4YzExOTdhMzJlNDM0OTA5In0 */

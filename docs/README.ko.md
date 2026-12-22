@@ -146,8 +146,8 @@ npm run verify:watermark                     # 29개 파일(53개 레이어) Ed2
 
 - 버전: `v2.0.0` (`2026-12-22`, [`RELEASE_NOTES.md`](../RELEASE_NOTES.md), [`CHANGELOG.md`](../CHANGELOG.md), [`VERIFIED_MODELS.md`](../VERIFIED_MODELS.md) 참조)
 - 작성자: `kk9287lo` (별칭 `Phoenix_APT`)
-- Build ID: `a650428bdcc04aa44b93be76df2b7ccd`
-- Ed25519 공개 키: `1c658d7c9ecc62ed248903ce8c2c10cf2fd7444d4a50567a93ed46db3c0bf5a5`
+- Build ID: `780478faaabee0297168e958d32ec505`
+- Ed25519 공개 키: `d15fe00beec0dcbd4d59e4eb676e8a71f4ee882891dcb5b79cf9eda9bc932cb6`
 
 ## 후원
 

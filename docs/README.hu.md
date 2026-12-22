@@ -146,8 +146,8 @@ Mind a 29 forrás-/HTML-fájl (53 réteg) és a 3 mellékelt modell (9 réteg) p
 
 - Verzió: `v2.0.0` (`2026-12-22`, lásd [`RELEASE_NOTES.md`](../RELEASE_NOTES.md), [`CHANGELOG.md`](../CHANGELOG.md) és [`VERIFIED_MODELS.md`](../VERIFIED_MODELS.md))
 - Szerző: `kk9287lo` (más néven `Phoenix_APT`)
-- Build ID: `a650428bdcc04aa44b93be76df2b7ccd`
-- Ed25519 nyilvános kulcs: `1c658d7c9ecc62ed248903ce8c2c10cf2fd7444d4a50567a93ed46db3c0bf5a5`
+- Build ID: `780478faaabee0297168e958d32ec505`
+- Ed25519 nyilvános kulcs: `d15fe00beec0dcbd4d59e4eb676e8a71f4ee882891dcb5b79cf9eda9bc932cb6`
 
 ## Támogatás
 

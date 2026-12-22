@@ -7380,9 +7380,53 @@ impl NativeModel {
                             if qk_dim < l_hd {
                                 scratch.mla_q_pad[qk_dim..l_hd].fill(0.0);
                             }
+                            let mla_basin = match basin_kv {
+                                Some((ref bk, bk_kvh, bk_hd))
+                                    if bk_kvh == mla.heads
+                                        && bk_hd == l_hd
+                                        && bk.cold_blocks_layer(l) > 0 =>
+                                {
+                                    Some(bk)
+                                }
+                                _ => None,
+                            };
                             for hi in 0..mla.heads {
                                 scratch.mla_q_pad[..qk_dim].copy_from_slice(&scratch.mla_q_tok[hi * qk_dim..(hi + 1) * qk_dim]);
-                                kv.flash_gqa_head_ext(l, n_pos, hi, &scratch.mla_q_pad[..l_hd], mla_scale, 0, self.attn_softcap, &mut scratch.mla_o_pad[..l_hd]);
+                                if let Some(bk) = mla_basin {
+                                    let q_head = &scratch.mla_q_pad[..l_hd];
+                                    let o_head = &mut scratch.mla_o_pad[..l_hd];
+                                    let (mut m_acc, mut l_acc) = kv.flash_gqa_head_state(
+                                        l, n_pos, hi, q_head, mla_scale, 0, self.attn_softcap, o_head,
+                                    );
+                                    bk.select_top_blocks(
+                                        l,
+                                        hi,
+                                        q_head,
+                                        32,
+                                        &mut scratch.basin_blocks_tmp,
+                                    );
+                                    bk.attend_cold_selected(
+                                        l,
+                                        hi,
+                                        q_head,
+                                        mla_scale,
+                                        self.attn_softcap,
+                                        &scratch.basin_blocks_tmp,
+                                        &mut m_acc,
+                                        &mut l_acc,
+                                        o_head,
+                                    );
+                                    if l_acc > 0.0 {
+                                        let inv_l = 1.0f32 / l_acc;
+                                        for v in o_head.iter_mut() {
+                                            *v *= inv_l;
+                                        }
+                                    } else {
+                                        o_head.fill(0.0);
+                                    }
+                                } else {
+                                    kv.flash_gqa_head_ext(l, n_pos, hi, &scratch.mla_q_pad[..l_hd], mla_scale, 0, self.attn_softcap, &mut scratch.mla_o_pad[..l_hd]);
+                                }
                                 scratch.mla_attn_v[hi * mla.v_head_dim..(hi + 1) * mla.v_head_dim]
                                     .copy_from_slice(&scratch.mla_o_pad[..mla.v_head_dim]);
                             }
@@ -8384,6 +8428,15 @@ impl NativeModel {
             } else {
                 0.0
             };
+            crate::gpu_probe::global_telemetry().record_request(
+                pf_ids.len() as u64,
+                lcp as u64,
+                gen_tokens as u64,
+                prefill_ms.round().max(0.0) as u64,
+                decode_ms.round().max(0.0) as u64,
+                false,
+                if gen_tokens >= max_tokens { "length" } else { "stop" },
+            );
             return (
                 out_text,
                 first_logits,
@@ -8525,6 +8578,15 @@ impl NativeModel {
             } else {
                 0.0
             };
+            crate::gpu_probe::global_telemetry().record_request(
+                pf_ids.len() as u64,
+                lcp as u64,
+                gen_tokens as u64,
+                prefill_ms.round().max(0.0) as u64,
+                decode_ms.round().max(0.0) as u64,
+                false,
+                if gen_tokens >= max_tokens { "length" } else { "stop" },
+            );
             return (
                 out_text,
                 first_logits,
@@ -8666,6 +8728,15 @@ impl NativeModel {
             } else {
                 0.0
             };
+            crate::gpu_probe::global_telemetry().record_request(
+                pf_ids.len() as u64,
+                lcp as u64,
+                gen_tokens as u64,
+                prefill_ms.round().max(0.0) as u64,
+                decode_ms.round().max(0.0) as u64,
+                false,
+                if gen_tokens >= max_tokens { "length" } else { "stop" },
+            );
             return (
                 out_text,
                 first_logits,

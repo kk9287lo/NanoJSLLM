@@ -515,7 +515,10 @@
       const nbK = n / 256;
       for (let b = 0, yo = 0; b < nbK; b++) {
         const o = t.off + b * 132;
-        const d = T[u8[o] | (u8[o + 1] << 8)], off = T[u8[o + 2] | (u8[o + 3] << 8)];
+        const d = T[u8[o] | (u8[o + 1] << 8)];
+        if (d === 0 || !Number.isFinite(d)) { yo += 256; continue; }
+        const off = T[u8[o + 2] | (u8[o + 3] << 8)];
+        if (!Number.isFinite(off)) { yo += 256; continue; }
         for (let j = 0; j < 128; j++) {
           const v = u8[o + 4 + j];
           out[yo++] = ((v & 15) + off) * d;
@@ -524,7 +527,7 @@
       }
       return out;
     }
-    if (t.dtype === 'Q2_0_g64') {
+    if (t.dtype === 'Q2_0_g64' || t.dtype === 'Q2_0') {
       const nb64 = n / 64;
       for (let b = 0, yo = 0; b < nb64; b++) {
         const o = t.off + b * 18, d = T[u8[o] | (u8[o + 1] << 8)];
@@ -2252,4 +2255,4 @@
     };
   };
 
-/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJhNjUwNDI4YmRjYzA0YWE0NGI5M2JlNzZkZjJiN2NjZCIsImNvbnRlbnRfc2hhMjU2IjoiYjA1YmIzZTI0MDNiZDA0MjRiMmQ3NDcxNzc5MzMwZmU5YTU5NjZmNTNiMmZhNjU0Y2U3MGI4ZTE3NWNjM2Y4NiIsImZpbGUiOiJzcmMvcGFyc2VyLmpzIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiMWM2NThkN2M5ZWNjNjJlZDI0ODkwM2NlOGMyYzEwY2YyZmQ3NDQ0ZDRhNTA1NjdhOTNlZDQ2ZGIzYzBiZjVhNSIsInNpZ25hdHVyZSI6IjM0N2ViNTZiOTMyYzNiMjcyNzJiYzU0ZWFmZmNhZTVjYjJhMTJhNTg4MWI3ZjQwODFlMzNkNDZlNDYwZTFhZDU5MjUwNGI0ODAxNjI0YWI0NGRlNjhhZjY1NDI5OWZjYjY3YzY3ZTU0NTQ3ZmFkZmU0ODZiNzkyYTE2ODNhNDA1In0 */
+/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiI3ODA0NzhmYWFhYmVlMDI5NzE2OGU5NThkMzJlYzUwNSIsImNvbnRlbnRfc2hhMjU2IjoiOTYzNjlhMDIxOTM4Y2I3Y2IwNWViNDg2OTgzMTM4YTU1MDA3ZGUzZDg2ZTdlYzk0ZTFhZTY5MTU0ODdkYzc1MyIsImZpbGUiOiJzcmMvcGFyc2VyLmpzIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiZDE1ZmUwMGJlZWMwZGNiZDRkNTllNGViNjc2ZThhNzFmNGVlODgyODkxZGNiNWI3OWNmOWVkYTliYzkzMmNiNiIsInNpZ25hdHVyZSI6IjgzOWEzYThiM2Y5NGZkN2Q0N2RhMDJjYzAwZWE5ZTRhZmM0NWRiYjY1MGM3MmJlZGRiZDA5YTNiODRlNDBmY2Q2MzVmMjJkZjA5OTkwZjlhZDM3MjdhMmQ5NjM5MGY0ZDVjN2I2Y2ZiYTJkMGU5MTUwYWVlMTk0MjA5OWQ2ZTA4In0 */

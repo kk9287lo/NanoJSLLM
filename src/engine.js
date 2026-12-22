@@ -26608,6 +26608,20 @@
             }
             kSnap[l] = kf; vSnap[l] = vf;
             bytes += kf.byteLength + vf.byteLength;
+          } else if (kvS.kvQuant === 'nvfp4') {
+            const nb = pos * _nvfp4TokBytes(M, l, kvD);
+            const kn = kvS.K[l].slice(0, nb), vn = kvS.Vc[l].slice(0, nb);
+            kSnap[l] = kn; vSnap[l] = vn; ksSnap[l] = null; vsSnap[l] = null;
+            bytes += kn.byteLength + vn.byteLength;
+          } else if ((kvD & 1) !== 0) {
+            const kf = new Float32Array(pos * kvD), vf = new Float32Array(pos * kvD);
+            for (let p = 0; p < pos; p++) {
+              _kvReadSlotF32(kvS, l, kvD, p, kTmp, 0, vTmp, 0);
+              kf.set(kTmp.subarray(0, kvD), p * kvD);
+              vf.set(vTmp.subarray(0, kvD), p * kvD);
+            }
+            kSnap[l] = kf; vSnap[l] = vf; ksSnap[l] = null; vsSnap[l] = null;
+            bytes += kf.byteLength + vf.byteLength;
           } else if (kvS.kvQuant === 'k8v4') {
             const vSt = kvD >> 1, vg = _v4Grp(M, l, kvD), nVg = (kvD / vg) | 0;
             const k8 = kvS.K[l].slice(0, pos * kvD), v4 = kvS.Vc[l].slice(0, pos * vSt);
@@ -26686,11 +26700,26 @@
           const ks0 = ck.kSnap[l];
           if (!ks0 || !_ensureCpuKvSlot(kvS, l)) continue;
           const bl = _blkForKv(M, l), kvD = (bl && bl.kvDim) || M.kvDim || M.D;
-          if (ck.exact) {
+          if (ck.exact || ks0 instanceof Float32Array) {
             const kf = ks0, vf = ck.vSnap[l];
             for (let p = 0; p < pos; p++) {
               const off = p * kvD;
               _kvWriteSlotF32(kvS, l, kvD, p, kf.subarray(off, off + kvD), vf.subarray(off, off + kvD));
+            }
+          } else if (ks0 instanceof Uint8Array) {
+            const kn = ks0, vn = ck.vSnap[l];
+            if (kvS.kvQuant === 'nvfp4') {
+              kvS.K[l].set(kn, 0); kvS.Vc[l].set(vn, 0);
+            } else {
+              const hd = _nvfp4Hd(M, l, kvD), hkv = hd > 0 ? ((kvD / hd) | 0) : 1, rb = _nvfp4RowBytes(hd), tokB = hkv * rb;
+              for (let p = 0; p < pos; p++) {
+                const baseB = p * tokB;
+                for (let kh = 0; kh < hkv; kh++) {
+                  _dequantNvfp4Row(kn, baseB + kh * rb, hd, kTmp, kh * hd);
+                  _dequantNvfp4Row(vn, baseB + kh * rb, hd, vTmp, kh * hd);
+                }
+                _kvWriteSlotF32(kvS, l, kvD, p, kTmp, vTmp);
+              }
             }
           } else {
             const k8 = ks0, v4 = ck.vSnap[l], ks = ck.ksSnap[l], vs = ck.vsSnap[l], vSt = kvD >> 1;
@@ -28461,4 +28490,4 @@
   createEngine.createNgramModPool = createNgramModPool;
 
 
-/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJhNjUwNDI4YmRjYzA0YWE0NGI5M2JlNzZkZjJiN2NjZCIsImNvbnRlbnRfc2hhMjU2IjoiMzQ1YmE3NGNmYjRhZjI4ZWNkZjc1NzU1OTJjYjBhYzY0Zjk2YmIzYTZkZjI0ZDY4M2M5NmU1NjA2OTA5ODU5OCIsImZpbGUiOiJzcmMvZW5naW5lLmpzIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiMWM2NThkN2M5ZWNjNjJlZDI0ODkwM2NlOGMyYzEwY2YyZmQ3NDQ0ZDRhNTA1NjdhOTNlZDQ2ZGIzYzBiZjVhNSIsInNpZ25hdHVyZSI6ImM2ZTZlMGVjN2Q0MmNlYzJlYzg4ZjdhNTY2NmQyMWZmMDA0NDAyNDlkZjIxMTRkYTU1NmRiZGM5MWUzNDMzMWRmM2RkNWQxZDA2ODk1MzBmYmZjNTlmYmU3ZjBiMDI5NThkYTgwZjM5OGZlYjFjODcwMmUxNzk3N2QwZGYzYjA0In0 */
+/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiI3ODA0NzhmYWFhYmVlMDI5NzE2OGU5NThkMzJlYzUwNSIsImNvbnRlbnRfc2hhMjU2IjoiODU0M2VjMjU0ODBlZTEyZGJmZDAzODc2ZDc2ZGRiMGViNjU4OTMwYTZlOGFkZTdhYjlhZDQwMjZjZWE1MmI3ZSIsImZpbGUiOiJzcmMvZW5naW5lLmpzIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiZDE1ZmUwMGJlZWMwZGNiZDRkNTllNGViNjc2ZThhNzFmNGVlODgyODkxZGNiNWI3OWNmOWVkYTliYzkzMmNiNiIsInNpZ25hdHVyZSI6IjNmMDYwMzI5N2QxNzg1MzRhZmJlZDJkNjFiZjI3YjI1MWM4NjNjNzM2YTdmY2EzYmYyZWEwYjZlZjBhOGNmNDQ5N2YwOTNjN2QxOWY2NTBlYWEwNjBkMmE5ZmExOWNlOTAxNzhkMjIxOWJmMjgwM2Y2MTQ0MDYwZDZjYTMwNjBiIn0 */

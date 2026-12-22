@@ -1560,7 +1560,6 @@ pub struct BatchStats {
 
 impl BatchStats {
     pub fn enter_request(&self) -> usize {
-        gpu_probe::global_telemetry().request_started();
         let cur = self.in_flight.fetch_add(1, Ordering::AcqRel) + 1;
         let mut prev = self.max_batch_size.load(Ordering::Relaxed);
         while cur > prev {
@@ -1582,7 +1581,6 @@ impl BatchStats {
         self.total_requests.fetch_add(1, Ordering::Relaxed);
         self.total_batches.fetch_add(1, Ordering::Relaxed);
         self.total_tokens.fetch_add(gen_tokens as u64, Ordering::Relaxed);
-        gpu_probe::global_telemetry().request_finished();
     }
 
     pub fn to_json(&self) -> String {
@@ -2581,20 +2579,10 @@ fn handle_openai_conn(stream: TcpStream, state: Arc<OpenAiServerState>) -> io::R
 fn record_completion_telemetry(
     state: &OpenAiServerState,
     st: &crate::native_llm::NativeStats,
-    finish_reason: &str,
+    _finish_reason: &str,
 ) {
     let tel = gpu_probe::global_telemetry();
-    let prompt_ms = st.prefill_ms.round().max(0.0) as u64;
     let gen_ms = st.decode_ms.round().max(0.0) as u64;
-    tel.record_request(
-        st.prompt_tokens as u64,
-        st.cached_prefix_tokens as u64,
-        st.gen_tokens as u64,
-        prompt_ms,
-        gen_ms,
-        st.spec_proposed > 0,
-        finish_reason,
-    );
     if st.spec_proposed > 0 {
         tel.record_speculative_round(
             st.spec_proposed.min(u32::MAX as usize) as u32,
@@ -2924,7 +2912,6 @@ pub fn run_embed_stdio_with_opts(
                 };
                 let ids = format_chat_with_reasoning(m, &msgs, eff_effort, false);
                 let tel = gpu_probe::global_telemetry();
-                tel.request_started();
                 let (_txt, _logits, st) = m.generate_with_session_constrained(
                     sess,
                     &ids,
@@ -2935,16 +2922,6 @@ pub fn run_embed_stdio_with_opts(
                         emit(&format!("{{\"ev\":\"delta\",\"text\":{}}}", json_escape(piece)));
                         true
                     },
-                );
-                tel.request_finished();
-                tel.record_request(
-                    st.prompt_tokens as u64,
-                    st.cached_prefix_tokens as u64,
-                    st.gen_tokens as u64,
-                    st.prefill_ms.round().max(0.0) as u64,
-                    st.decode_ms.round().max(0.0) as u64,
-                    st.spec_proposed > 0,
-                    if st.gen_tokens >= max_tokens { "length" } else { "stop" },
                 );
                 tel.update_kv_cache(0, sess.kv.byte_size() as u64, 0, sess.pos as u64);
                 emit(&format!(

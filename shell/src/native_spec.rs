@@ -4016,7 +4016,7 @@ pub struct ReasoningBudgetGuard {
     span_style: ReasoningSpanStyle,
     budget_total: usize,
     budget_remaining: usize,
-    close_tokens: [usize; 16],
+    close_tokens: [usize; 64],
     close_len: usize,
     close_cursor: usize,
     utf8_expected_cont: u8,
@@ -4031,7 +4031,7 @@ impl ReasoningBudgetGuard {
             span_style: ReasoningSpanStyle::None,
             budget_total: budget,
             budget_remaining: budget,
-            close_tokens: [0; 16],
+            close_tokens: [0; 64],
             close_len: 0,
             close_cursor: 0,
             utf8_expected_cont: 0,
@@ -5103,5 +5103,18 @@ mod tests {
         let mut g9 = ReasoningBudgetGuard::new(4, &[500]);
         g9.on_token_emitted(1, b"<think>brief</think>");
         assert_eq!(g9.state(), ReasoningGuardState::Closed);
+
+        // SPEC-10: 24-token ATEM forced-close sequence (>16 tokens) must NOT truncate mid-header
+        let close24: Vec<usize> = (100..124).collect();
+        let mut g10 = ReasoningBudgetGuard::new(1, &close24);
+        g10.on_token_emitted(1, b"to=self<|message|>");
+        g10.on_token_emitted(2, b"x");
+        assert_eq!(g10.state(), ReasoningGuardState::ForcingClose);
+        let mut lg24 = vec![0.0f32; 256];
+        for &exp_id in &close24 {
+            assert_eq!(g10.mask_logits(&mut lg24), Some(exp_id));
+            g10.on_token_emitted(exp_id, b"c");
+        }
+        assert_eq!(g10.state(), ReasoningGuardState::Closed);
     }
 }

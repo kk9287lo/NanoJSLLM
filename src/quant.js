@@ -11,6 +11,7 @@
     IQ1_M: { blk: 256, bb: 56, run: 1 },
     TQ1_0: { blk: 256, bb: 54, run: 1 }, TQ2_0: { blk: 256, bb: 66, run: 1 }, MXFP4: { blk: 32, bb: 17, run: 1 }, NVFP4: { blk: 64, bb: 36, run: 1 },
     Q1_0: { blk: 128, bb: 18, run: 1 },
+    Q2_0: { blk: 64, bb: 18, run: 1 },
     Q2_0_g64: { blk: 64, bb: 18, run: 1 },
     FQ4_G256: { blk: 256, bb: 132, run: 1 },
     PTQ1_0: { blk: 128, bb: 28, run: 1 },
@@ -797,6 +798,32 @@
       }
       return nb128 * 18;
     }
+    if (dtype === 'Q2_0_g64' || dtype === 'Q2_0') {
+      const nb64 = n / 64, F16 = f16tab();
+      for (let b = 0; b < nb64; b++) {
+        const qo = b * 64, bo = dstOff + b * 18;
+        let maxP = 0, maxN = 0;
+        for (let j = 0; j < 64; j++) {
+          const v = fin(f32[qo + j]);
+          if (v > maxP) maxP = v;
+          else if (-v > maxN) maxN = -v;
+        }
+        const d = Math.max(maxP / 2, maxN);
+        const h = f2h(Math.min(d, 65504)), dEff = F16[h];
+        const id = (dEff && Number.isFinite(dEff)) ? (1 / dEff) : 0;
+        dstU8[bo] = h & 0xff; dstU8[bo + 1] = h >> 8;
+        for (let j = 0; j < 16; j++) {
+          let pk = 0;
+          for (let k = 0; k < 4; k++) {
+            let q = Math.round(fin(f32[qo + j * 4 + k]) * id) + 1;
+            if (q < 0) q = 0; else if (q > 3) q = 3;
+            pk |= (q << (k * 2));
+          }
+          dstU8[bo + 2 + j] = pk;
+        }
+      }
+      return nb64 * 18;
+    }
     if (dtype === 'FQ4_G256') {
       const nbK = n / 256, F16 = f16tab();
       for (let b = 0; b < nbK; b++) {
@@ -830,4 +857,4 @@
   };
 
 
-/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJhNjUwNDI4YmRjYzA0YWE0NGI5M2JlNzZkZjJiN2NjZCIsImNvbnRlbnRfc2hhMjU2IjoiOGY5NTE3OGRkNmQzNjY3NzY2OGE4NTA4YTkwZjZjY2ZlZDIxMDQ3MmI1YjIyODg0MWExMWEwMjM5ZWVjYTUzOSIsImZpbGUiOiJzcmMvcXVhbnQuanMiLCJmb3JtYXQiOiJuYW5vanNsbG0tcHJvdmVuYW5jZS12MSIsInB1YmxpY19rZXkiOiIxYzY1OGQ3YzllY2M2MmVkMjQ4OTAzY2U4YzJjMTBjZjJmZDc0NDRkNGE1MDU2N2E5M2VkNDZkYjNjMGJmNWE1Iiwic2lnbmF0dXJlIjoiMDU1NjVkOWU4YWUxMzYzOTRlNjIyZmZhZDcyYTRhZDFhNmU2YjY1OTM1N2UzNGY0YjIzZDIwNTZlMDZlNjM3ZDY0ZWVkNTlmZWNmYTczZTQzNTA4NTViNzBhZTE1ZjM2M2I0YTU2OTZlZWZjZmVmOTkxZTRjZWI5ZjFlYmVkMDUifQ */
+/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiI3ODA0NzhmYWFhYmVlMDI5NzE2OGU5NThkMzJlYzUwNSIsImNvbnRlbnRfc2hhMjU2IjoiOGI2M2Y0YjcxMDg0YmQyODA5MDk2OWI4ZjgyMmRhY2M4ZGM3ZTE0ODQ1MTAyMDdlM2ZiODc4YmY0ODE0YWFjZSIsImZpbGUiOiJzcmMvcXVhbnQuanMiLCJmb3JtYXQiOiJuYW5vanNsbG0tcHJvdmVuYW5jZS12MSIsInB1YmxpY19rZXkiOiJkMTVmZTAwYmVlYzBkY2JkNGQ1OWU0ZWI2NzZlOGE3MWY0ZWU4ODI4OTFkY2I1Yjc5Y2Y5ZWRhOWJjOTMyY2I2Iiwic2lnbmF0dXJlIjoiOGMwY2ZjMzQ4ZDU1YjRmOTdiNDJiNTAzNTVjZDM0OWEzNGQ5MTRiNDA2N2ViYzlkNmZlNmQzYzNjOGFjNDI0MjNkNzZmN2U1OTMwOTk3ZTFlMTU1NzFhZmUxYTQ3MWNlYjA5MWQ5MmUyM2RiNGI5ZGMxYzE4N2UzYjgyOTZkMDkifQ */

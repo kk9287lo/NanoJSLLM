@@ -146,8 +146,8 @@ Kaikki 29 lähde-/HTML-tiedostoa (53 kerrosta) ja 3 mukana toimitettua mallia (9
 
 - Versio: `v2.0.0` (`2026-12-22`, katso [`RELEASE_NOTES.md`](../RELEASE_NOTES.md), [`CHANGELOG.md`](../CHANGELOG.md) ja [`VERIFIED_MODELS.md`](../VERIFIED_MODELS.md))
 - Tekijä: `kk9287lo` (tunnetaan myös nimellä `Phoenix_APT`)
-- Build ID: `a650428bdcc04aa44b93be76df2b7ccd`
-- Ed25519 julkinen avain: `1c658d7c9ecc62ed248903ce8c2c10cf2fd7444d4a50567a93ed46db3c0bf5a5`
+- Build ID: `780478faaabee0297168e958d32ec505`
+- Ed25519 julkinen avain: `d15fe00beec0dcbd4d59e4eb676e8a71f4ee882891dcb5b79cf9eda9bc932cb6`
 
 ## Tuki
 

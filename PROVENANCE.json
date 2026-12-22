@@ -4,11 +4,11 @@
     "kk9287lo",
     "Phoenix_APT"
   ],
-  "build_id": "a650428bdcc04aa44b93be76df2b7ccd",
-  "public_key": "1c658d7c9ecc62ed248903ce8c2c10cf2fd7444d4a50567a93ed46db3c0bf5a5",
+  "build_id": "780478faaabee0297168e958d32ec505",
+  "public_key": "d15fe00beec0dcbd4d59e4eb676e8a71f4ee882891dcb5b79cf9eda9bc932cb6",
   "files": {
     "nanojsllm.js": {
-      "content_sha256": "0f4e31e958add5975d8ad3d18cb1f79ba515c00b5232309c9af7c35dfdfdbb82",
+      "content_sha256": "eec94aa6ada83aaef7aac01db3d8ea96a29072a025f6fb6c5d7491b1aa4dd859",
       "layers": 1
     },
     "i18n.js": {
@@ -60,7 +60,7 @@
       "layers": 1
     },
     "test/nanojsllm.test.js": {
-      "content_sha256": "de2583e44e0230e36adc2e1675dc060e11d449ef8144f2c16da2cf57abe616fd",
+      "content_sha256": "6e409ad45e455df38b97d0b94e722383d35060b757016575c66293427abe930d",
       "layers": 1
     },
     "src/runtime.js": {
@@ -68,15 +68,15 @@
       "layers": 1
     },
     "src/quant.js": {
-      "content_sha256": "8f95178dd6d36677668a8508a90f6ccfed210472b5b228841a11a0239eeca539",
+      "content_sha256": "8b63f4b71084bd28090969b8f822dacc8dc7e1484510207e3fb878bf4814aace",
       "layers": 1
     },
     "src/parser.js": {
-      "content_sha256": "b05bb3e2403bd0424b2d7471779330fe9a5966f53b2fa654ce70b8e175cc3f86",
+      "content_sha256": "96369a021938cb7cb05eb486983138a55007de3d86e7ec94e1ae6915487dc753",
       "layers": 1
     },
     "src/engine.js": {
-      "content_sha256": "345ba74cfb4af28ecdf7575592cb0ac64f96bb3a6df24d683c96e56069098598",
+      "content_sha256": "8543ec25480ee12dbfd03876d76ddb0eb658930a6e8ade7ab9ad4026cea52b7e",
       "layers": 1
     },
     "src/editor.js": {

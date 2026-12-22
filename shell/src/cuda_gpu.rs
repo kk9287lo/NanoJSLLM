@@ -5981,6 +5981,7 @@ FQ4F_BLK:
     setp.ge.u32 %p2, %r13, %r9; @%p2 bra FQ4F_RED;
     mul.wide.u32 %rd8, %r13, 132; add.u64 %rd9, %rd5, %rd8;
     ld.global.b16 %h1, [%rd9]; cvt.f32.f16 %f2, %h1;     // d
+    setp.eq.f32 %p3, %f2, 0f00000000; @%p3 add.u32 %r13, %r13, 1; @%p3 bra FQ4F_BLK;
     ld.global.b16 %h2, [%rd9+2]; cvt.f32.f16 %f3, %h2;   // o
     add.u64 %rd10, %rd9, %rd12; ld.global.u32 %r14, [%rd10];
     mul.wide.u32 %rd11, %r13, 1024; add.u64 %rd11, %rd7, %rd11; add.u64 %rd11, %rd11, %rd13;
@@ -6057,6 +6058,7 @@ FQ4D_BLK:
     setp.ge.u32 %p2, %r16, %r9; @%p2 bra FQ4D_RED;
     mul.wide.u32 %rd6, %r16, 132; add.u64 %rd7, %rd4, %rd6; // blk ptr
     ld.global.b16 %h1, [%rd7]; cvt.f32.f16 %f2, %h1;     // d
+    setp.eq.f32 %p2, %f2, 0f00000000; @%p2 add.u32 %r16, %r16, 1; @%p2 bra FQ4D_BLK;
     ld.global.b16 %h2, [%rd7+2]; cvt.f32.f16 %f3, %h2;   // o
     mul.f32 %f4, %f2, %f3;           // d * o
 
@@ -7470,8 +7472,11 @@ I8MMA_FQ4:
     and.b32 %r22, %r20, 7;           // sub32 = kb & 7
     mul.wide.u32 %rd9, %r21, 132; add.u64 %rd9, %rd6, %rd9;
     ld.global.b16 %hd, [%rd9]; cvt.f32.f16 %f4, %hd;     // dw
-    ld.global.b16 %ho, [%rd9+2]; cvt.f32.f16 %f5, %ho;   // ow
-    mul.f32 %f5, %f4, %f5;                               // dow = dw * ow
+    setp.eq.f32 %p3, %f4, 0f00000000;
+    @%p3 mov.f32 %f5, 0f00000000;
+    @!%p3 ld.global.b16 %ho, [%rd9+2];
+    @!%p3 cvt.f32.f16 %f5, %ho;                          // ow
+    @!%p3 mul.f32 %f5, %f4, %f5;                         // dow = (dw == 0) ? 0 : dw * ow
     shl.b32 %r23, %r22, 4; add.u32 %r23, %r23, 4;
     cvt.u64.u32 %rd10, %r23;
     add.u64 %rd10, %rd9, %rd10; add.u64 %rd10, %rd10, %rd15;
@@ -14044,6 +14049,18 @@ mod tests {
             assert_eq!(am_i, ref_i, "FQ4_G256 head_argmax_resident idx mismatch");
             assert!((am_v - y_ref[ref_i]).abs() <= 0.05 + 0.01 * w_norms[ref_i] * x_norm);
             rt.free_dev_ptr(d_w);
+
+            // Zero-scale (d=0.0) superblock with non-finite offset (+Inf/-Inf/NaN) must produce 0.0, NEVER NaN!
+            let mut raw_z = vec![0u8; 2 * 132];
+            raw_z[0..2].copy_from_slice(&0x0000u16.to_le_bytes()); // d = +0.0
+            raw_z[2..4].copy_from_slice(&0x7C00u16.to_le_bytes()); // o = +Inf
+            raw_z[132..134].copy_from_slice(&0x8000u16.to_le_bytes()); // d = -0.0
+            raw_z[134..136].copy_from_slice(&0x7E00u16.to_le_bytes()); // o = NaN
+            let d_wz = rt.upload_bytes(&raw_z).expect("upload zero FQ4_G256");
+            let mut y_z = vec![123.0f32; 2];
+            assert!(rt.matmul_resident(44, d_wz, &x[..256], 1, 2, 256, &mut y_z));
+            assert!(y_z[0] == 0.0 && y_z[1] == 0.0, "FQ4_G256 dp4a d=0 o=Inf/NaN poisoned: {:?}", y_z);
+            rt.free_dev_ptr(d_wz);
         }
     }
 
@@ -14101,6 +14118,21 @@ mod tests {
                     }
                 }
                 rt.free_dev_ptr(d_w);
+
+                // Zero-scale (dw=0.0) superblocks with non-finite ow (+Inf/NaN) in INT8 Tensor Core MMA must output 0.0!
+                let mut w_fq4_z = vec![0u8; 16 * 132];
+                for r in 0..16 {
+                    let p = r * 132;
+                    let d_h: u16 = if (r & 1) == 0 { 0x0000 } else { 0x8000 };
+                    let o_h: u16 = if (r & 2) == 0 { 0x7C00 } else { 0x7E00 };
+                    w_fq4_z[p..p + 2].copy_from_slice(&d_h.to_le_bytes());
+                    w_fq4_z[p + 2..p + 4].copy_from_slice(&o_h.to_le_bytes());
+                }
+                let d_wz = rt.upload_bytes(&w_fq4_z).expect("upload zero MMA FQ4_G256");
+                let mut y_z = vec![99.0f32; m * 16];
+                assert!(rt.matmul_q4_int8_mma(44, d_wz, 16, 256, &x, m, &mut y_z));
+                assert!(y_z.iter().all(|&v| v == 0.0), "INT8 MMA FQ4_G256 d=0 o=Inf/NaN poisoned!");
+                rt.free_dev_ptr(d_wz);
             }
 
             // 2. FQ4_G256 (dtype 44) via mma.sync.aligned.m16n8k32.row.col.s32.s8.s8.s32
@@ -14145,6 +14177,21 @@ mod tests {
                     }
                 }
                 rt.free_dev_ptr(d_w);
+
+                // Zero-scale (dw=0.0) superblocks with non-finite ow (+Inf/NaN) in INT8 Tensor Core MMA must output 0.0!
+                let mut w_fq4_z = vec![0u8; 16 * 132];
+                for r in 0..16 {
+                    let p = r * 132;
+                    let d_h: u16 = if (r & 1) == 0 { 0x0000 } else { 0x8000 };
+                    let o_h: u16 = if (r & 2) == 0 { 0x7C00 } else { 0x7E00 };
+                    w_fq4_z[p..p + 2].copy_from_slice(&d_h.to_le_bytes());
+                    w_fq4_z[p + 2..p + 4].copy_from_slice(&o_h.to_le_bytes());
+                }
+                let d_wz = rt.upload_bytes(&w_fq4_z).expect("upload zero MMA FQ4_G256");
+                let mut y_z = vec![99.0f32; m * 16];
+                assert!(rt.matmul_q4_int8_mma(44, d_wz, 16, 256, &x, m, &mut y_z));
+                assert!(y_z.iter().all(|&v| v == 0.0), "INT8 MMA FQ4_G256 d=0 o=Inf/NaN poisoned!");
+                rt.free_dev_ptr(d_wz);
             }
         }
     }

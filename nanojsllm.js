@@ -261,6 +261,7 @@
     IQ1_M: { blk: 256, bb: 56, run: 1 },
     TQ1_0: { blk: 256, bb: 54, run: 1 }, TQ2_0: { blk: 256, bb: 66, run: 1 }, MXFP4: { blk: 32, bb: 17, run: 1 }, NVFP4: { blk: 64, bb: 36, run: 1 },
     Q1_0: { blk: 128, bb: 18, run: 1 },
+    Q2_0: { blk: 64, bb: 18, run: 1 },
     Q2_0_g64: { blk: 64, bb: 18, run: 1 },
     FQ4_G256: { blk: 256, bb: 132, run: 1 },
     PTQ1_0: { blk: 128, bb: 28, run: 1 },
@@ -1047,6 +1048,32 @@
       }
       return nb128 * 18;
     }
+    if (dtype === 'Q2_0_g64' || dtype === 'Q2_0') {
+      const nb64 = n / 64, F16 = f16tab();
+      for (let b = 0; b < nb64; b++) {
+        const qo = b * 64, bo = dstOff + b * 18;
+        let maxP = 0, maxN = 0;
+        for (let j = 0; j < 64; j++) {
+          const v = fin(f32[qo + j]);
+          if (v > maxP) maxP = v;
+          else if (-v > maxN) maxN = -v;
+        }
+        const d = Math.max(maxP / 2, maxN);
+        const h = f2h(Math.min(d, 65504)), dEff = F16[h];
+        const id = (dEff && Number.isFinite(dEff)) ? (1 / dEff) : 0;
+        dstU8[bo] = h & 0xff; dstU8[bo + 1] = h >> 8;
+        for (let j = 0; j < 16; j++) {
+          let pk = 0;
+          for (let k = 0; k < 4; k++) {
+            let q = Math.round(fin(f32[qo + j * 4 + k]) * id) + 1;
+            if (q < 0) q = 0; else if (q > 3) q = 3;
+            pk |= (q << (k * 2));
+          }
+          dstU8[bo + 2 + j] = pk;
+        }
+      }
+      return nb64 * 18;
+    }
     if (dtype === 'FQ4_G256') {
       const nbK = n / 256, F16 = f16tab();
       for (let b = 0; b < nbK; b++) {
@@ -1596,7 +1623,10 @@
       const nbK = n / 256;
       for (let b = 0, yo = 0; b < nbK; b++) {
         const o = t.off + b * 132;
-        const d = T[u8[o] | (u8[o + 1] << 8)], off = T[u8[o + 2] | (u8[o + 3] << 8)];
+        const d = T[u8[o] | (u8[o + 1] << 8)];
+        if (d === 0 || !Number.isFinite(d)) { yo += 256; continue; }
+        const off = T[u8[o + 2] | (u8[o + 3] << 8)];
+        if (!Number.isFinite(off)) { yo += 256; continue; }
         for (let j = 0; j < 128; j++) {
           const v = u8[o + 4 + j];
           out[yo++] = ((v & 15) + off) * d;
@@ -1605,7 +1635,7 @@
       }
       return out;
     }
-    if (t.dtype === 'Q2_0_g64') {
+    if (t.dtype === 'Q2_0_g64' || t.dtype === 'Q2_0') {
       const nb64 = n / 64;
       for (let b = 0, yo = 0; b < nb64; b++) {
         const o = t.off + b * 18, d = T[u8[o] | (u8[o + 1] << 8)];
@@ -29942,6 +29972,20 @@
             }
             kSnap[l] = kf; vSnap[l] = vf;
             bytes += kf.byteLength + vf.byteLength;
+          } else if (kvS.kvQuant === 'nvfp4') {
+            const nb = pos * _nvfp4TokBytes(M, l, kvD);
+            const kn = kvS.K[l].slice(0, nb), vn = kvS.Vc[l].slice(0, nb);
+            kSnap[l] = kn; vSnap[l] = vn; ksSnap[l] = null; vsSnap[l] = null;
+            bytes += kn.byteLength + vn.byteLength;
+          } else if ((kvD & 1) !== 0) {
+            const kf = new Float32Array(pos * kvD), vf = new Float32Array(pos * kvD);
+            for (let p = 0; p < pos; p++) {
+              _kvReadSlotF32(kvS, l, kvD, p, kTmp, 0, vTmp, 0);
+              kf.set(kTmp.subarray(0, kvD), p * kvD);
+              vf.set(vTmp.subarray(0, kvD), p * kvD);
+            }
+            kSnap[l] = kf; vSnap[l] = vf; ksSnap[l] = null; vsSnap[l] = null;
+            bytes += kf.byteLength + vf.byteLength;
           } else if (kvS.kvQuant === 'k8v4') {
             const vSt = kvD >> 1, vg = _v4Grp(M, l, kvD), nVg = (kvD / vg) | 0;
             const k8 = kvS.K[l].slice(0, pos * kvD), v4 = kvS.Vc[l].slice(0, pos * vSt);
@@ -30020,11 +30064,26 @@
           const ks0 = ck.kSnap[l];
           if (!ks0 || !_ensureCpuKvSlot(kvS, l)) continue;
           const bl = _blkForKv(M, l), kvD = (bl && bl.kvDim) || M.kvDim || M.D;
-          if (ck.exact) {
+          if (ck.exact || ks0 instanceof Float32Array) {
             const kf = ks0, vf = ck.vSnap[l];
             for (let p = 0; p < pos; p++) {
               const off = p * kvD;
               _kvWriteSlotF32(kvS, l, kvD, p, kf.subarray(off, off + kvD), vf.subarray(off, off + kvD));
+            }
+          } else if (ks0 instanceof Uint8Array) {
+            const kn = ks0, vn = ck.vSnap[l];
+            if (kvS.kvQuant === 'nvfp4') {
+              kvS.K[l].set(kn, 0); kvS.Vc[l].set(vn, 0);
+            } else {
+              const hd = _nvfp4Hd(M, l, kvD), hkv = hd > 0 ? ((kvD / hd) | 0) : 1, rb = _nvfp4RowBytes(hd), tokB = hkv * rb;
+              for (let p = 0; p < pos; p++) {
+                const baseB = p * tokB;
+                for (let kh = 0; kh < hkv; kh++) {
+                  _dequantNvfp4Row(kn, baseB + kh * rb, hd, kTmp, kh * hd);
+                  _dequantNvfp4Row(vn, baseB + kh * rb, hd, vTmp, kh * hd);
+                }
+                _kvWriteSlotF32(kvS, l, kvD, p, kTmp, vTmp);
+              }
             }
           } else {
             const k8 = ks0, v4 = ck.vSnap[l], ks = ck.ksSnap[l], vs = ck.vsSnap[l], vSt = kvD >> 1;
@@ -41845,4 +41904,4 @@
   if (typeof module !== 'undefined' && module.exports) module.exports = CN;
 })(typeof self !== 'undefined' ? self : typeof window !== 'undefined' ? window : typeof globalThis !== 'undefined' ? globalThis : this);
 
-/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJhNjUwNDI4YmRjYzA0YWE0NGI5M2JlNzZkZjJiN2NjZCIsImNvbnRlbnRfc2hhMjU2IjoiMGY0ZTMxZTk1OGFkZDU5NzVkOGFkM2QxOGNiMWY3OWJhNTE1YzAwYjUyMzIzMDljOWFmN2MzNWRmZGZkYmI4MiIsImZpbGUiOiJuYW5vanNsbG0uanMiLCJmb3JtYXQiOiJuYW5vanNsbG0tcHJvdmVuYW5jZS12MSIsInB1YmxpY19rZXkiOiIxYzY1OGQ3YzllY2M2MmVkMjQ4OTAzY2U4YzJjMTBjZjJmZDc0NDRkNGE1MDU2N2E5M2VkNDZkYjNjMGJmNWE1Iiwic2lnbmF0dXJlIjoiZTYyODgxZmE4OWQ5OGY5MzdhYzA2MmFhNWU2ZjNiMDhkOGUxN2FmMzQwNzg3YjMxOWIzMDUyNzM2MzVjNDk0MzViNGJlNDU5MjAwOGU5ZDMwNGRjOGU3YTM1NGIwYzllZjg3NGRkYjgxMWYzMzg2YWQ3MTJmNDBlNDk1YTEyMDMifQ */
+/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiI3ODA0NzhmYWFhYmVlMDI5NzE2OGU5NThkMzJlYzUwNSIsImNvbnRlbnRfc2hhMjU2IjoiZWVjOTRhYTZhZGE4M2FhZWY3YWFjMDFkYjNkOGVhOTZhMjkwNzJhMDI1ZjZmYjZjNWQ3NDkxYjFhYTRkZDg1OSIsImZpbGUiOiJuYW5vanNsbG0uanMiLCJmb3JtYXQiOiJuYW5vanNsbG0tcHJvdmVuYW5jZS12MSIsInB1YmxpY19rZXkiOiJkMTVmZTAwYmVlYzBkY2JkNGQ1OWU0ZWI2NzZlOGE3MWY0ZWU4ODI4OTFkY2I1Yjc5Y2Y5ZWRhOWJjOTMyY2I2Iiwic2lnbmF0dXJlIjoiNjRjNWEyMGJhNzA4OGMyZTE3ZDM4NzhiOGFlOTRjMGI5YjRlNGI4NmYzNzc2MGMwMmEyZDg2OTE4MDM3NWU1YmI4YTNjODFmMGI0ZjU2ZDYwNWQ2NzAxYTM5YTBiZDBkOTU2MmQyMmIyYzQyZWFkYmYwZWZkMWVmZGM0ZjY1MDUifQ */
