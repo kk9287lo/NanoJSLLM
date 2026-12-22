@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="ja" data-nj-wm="NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiI0OTdlZDNkODgxYmVmYmUyNmI1NDA5OGNiMWE5MzI5ZiIsImNvbnRlbnRfc2hhMjU2IjoiZjY5NjU4MGQ0NTU2MzNmZThiNzMxZGU4YjFjMmIxNjAzOTE3YmM1MjVlODg2ZTFlMzRlMWI5NWUyYTAwNjFjYyIsImZpbGUiOiJleGFtcGxlcy9icm93c2VyLWRlbW8uaHRtbCIsImZvcm1hdCI6Im5hbm9qc2xsbS1wcm92ZW5hbmNlLXYxIiwicHVibGljX2tleSI6Ijk4ZDgxOTVjZWQzZDE0MTE1N2ZlODhmODMzNzdlNTc4ZTliZGM0ODQ4OTI1NGE0YzhiYmYwNWNmNTI0NzIyYmEiLCJzaWduYXR1cmUiOiI5NWFlNmU4MzhkODkwZTcwNzFiOTZiNjM0YmJkY2EwNThmYjg4NDg3NTU2N2M2NWIwZDhhOGJjYTBiMGZmMDIzNjljMjY2NTNkNGRiOTVkNDQ0OWYwNzVjYjgwZDc1NmM1NDljOTI2MGNmYjIyNWQ1M2ZkYTRmMjExYjhlOTMwZiJ9|ENDNJWM1">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="author" content="kk9287lo (Phoenix_APT)">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' https: blob:; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; worker-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self';">
+  <title data-i18n="demoTitle">NanoJSLLM 最小サンプル</title>
+  <link rel="icon" type="image/png" href="../assets/favicon.png">
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 24px 18px 40px;
+      background: #f6f4ef;
+      color: #1a2230;
+      font-family: "Inter", "BIZ UDPGothic", "Hiragino Kaku Gothic ProN", system-ui, sans-serif;
+      font-size: 14px;
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+    h1 { font-size: 1.25rem; font-weight: 700; margin: 0; color: #1c2b45; letter-spacing: -0.01em; }
+    fieldset { background: #ffffff; border: 1px solid #e2dcd0; border-radius: 12px; box-shadow: 0 1px 3px rgba(28, 43, 69, 0.05); padding: 16px 18px; margin: 0 0 16px; }
+    legend { padding: 2px 10px; font-weight: 600; font-size: 0.82rem; color: #1c2b45; background: #f2efe8; border: 1px solid #e2dcd0; border-radius: 999px; }
+    label { display: block; margin: 6px 0 4px; font-size: 0.8rem; font-weight: 500; color: #5d6574; }
+    input[type="text"], select { background: #ffffff; color: #1a2230; border: 1px solid #e2dcd0; border-radius: 8px; padding: 7px 10px; font-family: inherit; font-size: 0.86rem; }
+    input[type="text"] { width: 100%; }
+    input[type="text"]:focus { outline: none; border-color: #b08d57; box-shadow: 0 0 0 3px rgba(176, 141, 87, 0.2); }
+    button { background: #1c2b45; color: #ffffff; border: 1px solid #1c2b45; border-radius: 8px; padding: 7px 14px; cursor: pointer; font-size: 0.84rem; font-weight: 500; margin-top: 10px; }
+    button:hover:not(:disabled) { background: #293e63; }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+    pre { background: #faf9f6; border: 1px solid #e2dcd0; border-radius: 8px; padding: 12px; overflow: auto; max-height: 260px; font-family: ui-monospace, Consolas, monospace; font-size: 0.82rem; white-space: pre-wrap; margin: 10px 0 0; }
+    .note { font-size: 0.82rem; color: #5d6574; margin-top: 6px; }
+  </style>
+  <meta name="x-nanojsllm-provenance" content="NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiI0OTdlZDNkODgxYmVmYmUyNmI1NDA5OGNiMWE5MzI5ZiIsImNvbnRlbnRfc2hhMjU2IjoiZjY5NjU4MGQ0NTU2MzNmZThiNzMxZGU4YjFjMmIxNjAzOTE3YmM1MjVlODg2ZTFlMzRlMWI5NWUyYTAwNjFjYyIsImZpbGUiOiJleGFtcGxlcy9icm93c2VyLWRlbW8uaHRtbCIsImZvcm1hdCI6Im5hbm9qc2xsbS1wcm92ZW5hbmNlLXYxIiwicHVibGljX2tleSI6Ijk4ZDgxOTVjZWQzZDE0MTE1N2ZlODhmODMzNzdlNTc4ZTliZGM0ODQ4OTI1NGE0YzhiYmYwNWNmNTI0NzIyYmEiLCJzaWduYXR1cmUiOiI5NWFlNmU4MzhkODkwZTcwNzFiOTZiNjM0YmJkY2EwNThmYjg4NDg3NTU2N2M2NWIwZDhhOGJjYTBiMGZmMDIzNjljMjY2NTNkNGRiOTVkNDQ0OWYwNzVjYjgwZDc1NmM1NDljOTI2MGNmYjIyNWQ1M2ZkYTRmMjExYjhlOTMwZiJ9|ENDNJWM1">
+  <!-- NJWM1|hex:7b22617574686f7273223a5b226b6b393238376c6f222c2250686f656e69785f415054225d2c226275696c645f6964223a223439376564336438383162656662653236623534303938636231613933323966222c22636f6e74656e745f736861323536223a2266363936353830643435353633336665386237333164653862316332623136303339313762633532356538383665316533346531623935653261303036316363222c2266696c65223a226578616d706c65732f62726f777365722d64656d6f2e68746d6c222c22666f726d6174223a226e616e6f6a736c6c6d2d70726f76656e616e63652d7631222c227075626c69635f6b6579223a2239386438313935636564336431343131353766653838663833333737653537386539626463343834383932353461346338626266303563663532343732326261222c227369676e6174757265223a223935616536653833386438393065373037316239366236333462626463613035386662383834383735353637633635623064386138626361306230666630323336396332363635336434646239356434343439663037356362383064373536633534396339323630636662323235643533666461346632313162386539333066227d|ENDNJWM1 -->
+</head>
+<body>
+  <div style="display:flex;justify-content:space-between;align-items:baseline;border-bottom:2px solid #1c1b18;padding-bottom:8px;margin-bottom:14px;">
+    <h1 style="border:0;margin:0;padding:0;">NanoJSLLM</h1>
+    <select id="langSel" aria-label="Language" style="padding:3px 6px;border:1px solid #cfc8b8;background:#fff;color:#1c1b18;font-size:0.8rem;"></select>
+  </div>
+
+  <fieldset>
+    <legend data-i18n="secModel">モデル読み込み</legend>
+    <label for="file" data-i18n="btnFile">ファイル選択</label>
+    <input id="file" type="file" accept=".safetensors,.gguf,.ppuf,.photon" multiple>
+    <div id="hw" class="note">-</div>
+    <div id="status" class="note" data-i18n="lblIdle">未読み込み</div>
+  </fieldset>
+
+  <fieldset>
+    <legend data-i18n="secChat">チャット</legend>
+    <label for="prompt" data-i18n="lblInput">メッセージ</label>
+    <input id="prompt" type="text" data-i18n-val="defaultPrompt" value="Windowsで開いているポートを確認したい">
+    <button id="run" disabled data-i18n="btnRun">実行</button>
+    <pre id="out">(-)</pre>
+  </fieldset>
+
+  <script src="../i18n.js"></script>
+  <script src="../nanojsllm.js"></script>
+  <script>
+    if (window.NanoI18n) NanoI18n.mountSelect(document.getElementById('langSel'));
+    const fileEl = document.getElementById('file');
+    const hwEl = document.getElementById('hw');
+    const statusEl = document.getElementById('status');
+    const promptEl = document.getElementById('prompt');
+    const runEl = document.getElementById('run');
+    const outEl = document.getElementById('out');
+
+    const tr = (k, v) => (window.NanoI18n ? NanoI18n.t(k, v) : k);
+    const fmtMB = (b) => b ? Math.round(b / (1024 * 1024)) + ' MB' : tr('hwUnknown');
+    NanoJSLLM.probe().then(({ hw, limits }) => {
+      const gpu = hw.gpuName || tr('hwNone');
+      hwEl.textContent = tr('hwSummary', { file: fmtMB(limits.file), ram: fmtMB(hw.ramTotal), vram: '', gpu: gpu, ctx: limits.ctx });
+    }).catch(() => { hwEl.textContent = tr('hwSkip'); });
+
+    let eng = null;
+
+    const _pendingDemoShards = new Map();
+    async function handleFiles(rawFiles) {
+      const list = Array.from(rawFiles || []).filter(Boolean);
+      if (!list.length) return;
+      const g = NanoJSLLM.groupShards(list, _pendingDemoShards);
+      if (!g.ready.length) {
+        if (g.pending.length) {
+          const p = g.pending[g.pending.length - 1];
+          statusEl.dataset.i18nLock = '1';
+          statusEl.textContent = p.baseName + ': ' + p.got + '/' + p.total + ' shards staged (' + p.missing.join(', ') + ')';
+        }
+        return;
+      }
+      const item = g.ready[g.ready.length - 1];
+      const totB = item.shards.reduce((a, s) => a + (s.size || 0), 0);
+      statusEl.dataset.i18nLock = '1';
+      statusEl.textContent = item.displayName + ' ...';
+      const parsed = item.sharded
+        ? await NanoJSLLM.parseShardedStream(item.shards, { maxBytes: totB + item.shards.length * 2097152 })
+        : await NanoJSLLM.parseStream(item.shards[0], { maxBytes: totB + 1024 });
+      if (!parsed.ok) {
+        statusEl.textContent = 'Error: ' + parsed.why;
+        runEl.disabled = true;
+        return;
+      }
+      if (eng) await eng.unload();
+      eng = NanoJSLLM.createEngine();
+      const res = await eng.load(parsed);
+      if (!res.ok) {
+        statusEl.textContent = 'Error: ' + res.why;
+        runEl.disabled = true;
+        return;
+      }
+      statusEl.textContent = 'OK (' + res.backend + '): ' + JSON.stringify(res.info);
+      runEl.disabled = false;
+    }
+
+    fileEl.addEventListener('click', () => { fileEl.value = ''; });
+    fileEl.addEventListener('change', async () => { await handleFiles(fileEl.files); });
+    window.addEventListener('dragover', (e) => { e.preventDefault(); });
+    window.addEventListener('drop', async (e) => {
+      e.preventDefault();
+      const fs = NanoJSLLM.extractDropFiles ? await NanoJSLLM.extractDropFiles(e.dataTransfer) : Array.from((e.dataTransfer && e.dataTransfer.files) || []);
+      await handleFiles(fs);
+    });
+
+    runEl.addEventListener('click', async () => {
+      if (!eng) return;
+      const qTxt = promptEl.value.trim();
+      if (!qTxt) return;
+      promptEl.value = '';
+      runEl.disabled = true;
+      outEl.textContent = '';
+      const textNode = document.createTextNode('');
+      outEl.appendChild(textNode);
+      let pendingTxt = '', rafPending = false;
+      const flushDemo = () => {
+        rafPending = false;
+        if (pendingTxt) { textNode.appendData(pendingTxt); pendingTxt = ''; }
+      };
+      try {
+        const stream = eng.chat.completions.create({
+          messages: [{ role: 'user', content: qTxt }],
+          stream: true,
+          max_tokens: 128,
+          temperature: 0,
+          seed: 1
+        });
+        for await (const ch of stream) {
+          const d = ch.choices[0].delta.content || '';
+          if (d) {
+            pendingTxt += d;
+            if (!rafPending) {
+              rafPending = true;
+              if (typeof requestAnimationFrame === 'function') requestAnimationFrame(flushDemo);
+              else flushDemo();
+            }
+          }
+        }
+        flushDemo();
+      } catch (err) {
+        outEl.textContent = 'Error: ' + ((err && err.message) || err);
+      }
+      runEl.disabled = false;
+    });
+  </script>
+  <template data-nj-wm="1">NJWM1|b32:PMRGC5LUNBXXE4ZCHJNSE23LHEZDQN3MN4RCYISQNBXWK3TJPBPUCUCUEJOSYITCOVUWYZC7NFSCEORCGQ4TOZLEGNSDQOBRMJSWMYTFGI3GENJUGA4TQY3CGFQTSMZSHFTCELBCMNXW45DFNZ2F643IMEZDKNRCHIRGMNRZGY2TQMDEGQ2TKNRTGNTGKODCG4ZTCZDFHBRDCYZSMIYTMMBTHEYTOYTDGUZDKZJYHA3GKMLFGM2GKMLCHE2WKMTBGAYDMMLDMMRCYITGNFWGKIR2EJSXQYLNOBWGK4ZPMJZG653TMVZC2ZDFNVXS42DUNVWCELBCMZXXE3LBOQRDUITOMFXG62TTNRWG2LLQOJXXMZLOMFXGGZJNOYYSELBCOB2WE3DJMNPWWZLZEI5CEOJYMQ4DCOJVMNSWIM3EGE2DCMJVG5TGKOBYMY4DGMZXG5STKNZYMU4WEZDDGQ4DIOBZGI2TIYJUMM4GEYTGGA2WGZRVGI2DOMRSMJQSELBCONUWO3TBOR2XEZJCHIRDSNLBMU3GKOBTHBSDQOJQMU3TANZRMI4TMYRWGM2GEYTEMNQTANJYMZRDQOBUHA3TKNJWG5RTMNLCGBSDQYJYMJRWCMDCGBTGMMBSGM3DSYZSGY3DKM3EGRSGEOJVMQ2DINBZMYYDONLDMI4DAZBXGU3GGNJUHFRTSMRWGBRWMYRSGI2WINJTMZSGCNDGGIYTCYRYMU4TGMDGEJ6Q|ENDNJWM1</template>
+  <!-- NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiI0OTdlZDNkODgxYmVmYmUyNmI1NDA5OGNiMWE5MzI5ZiIsImNvbnRlbnRfc2hhMjU2IjoiZjY5NjU4MGQ0NTU2MzNmZThiNzMxZGU4YjFjMmIxNjAzOTE3YmM1MjVlODg2ZTFlMzRlMWI5NWUyYTAwNjFjYyIsImZpbGUiOiJleGFtcGxlcy9icm93c2VyLWRlbW8uaHRtbCIsImZvcm1hdCI6Im5hbm9qc2xsbS1wcm92ZW5hbmNlLXYxIiwicHVibGljX2tleSI6Ijk4ZDgxOTVjZWQzZDE0MTE1N2ZlODhmODMzNzdlNTc4ZTliZGM0ODQ4OTI1NGE0YzhiYmYwNWNmNTI0NzIyYmEiLCJzaWduYXR1cmUiOiI5NWFlNmU4MzhkODkwZTcwNzFiOTZiNjM0YmJkY2EwNThmYjg4NDg3NTU2N2M2NWIwZDhhOGJjYTBiMGZmMDIzNjljMjY2NTNkNGRiOTVkNDQ0OWYwNzVjYjgwZDc1NmM1NDljOTI2MGNmYjIyNWQ1M2ZkYTRmMjExYjhlOTMwZiJ9|ENDNJWM1 -->
+</body>
+</html>

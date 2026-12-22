@@ -1,0 +1,157 @@
+<p align="center"><img src="../assets/logo.png" alt="NanoJSLLM" width="220"></p>
+
+# NanoJSLLM
+
+भाषाएँ: [English](../README.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [한국어](README.ko.md) | [Español](README.es.md) | [Français](README.fr.md) | [Deutsch](README.de.md) | [Italiano](README.it.md) | [Português](README.pt.md) | [Русский](README.ru.md) | [العربية](README.ar.md) | हिन्दी | [Bahasa Indonesia](README.id.md) | [Tiếng Việt](README.vi.md) | [ไทย](README.th.md) | [Türkçe](README.tr.md) | [Nederlands](README.nl.md) | [Polski](README.pl.md) | [Українська](README.uk.md) | [Svenska](README.sv.md) | [Dansk](README.da.md) | [Suomi](README.fi.md) | [Norsk](README.nb.md) | [Čeština](README.cs.md) | [Ελληνικά](README.el.md) | [עברית](README.he.md) | [فارسی](README.fa.md) | [Română](README.ro.md) | [Magyar](README.hu.md)
+
+शून्य-निर्भरता शुद्ध JavaScript LLM रनटाइम, मॉडल एडिटर और लोकल/बाहरी मेश — जिसके साथ 100% Zero-Node Pure-Rust मल्टी-GPU इंजन (`nanojsllm-shell`) और बिना OS वाला `#![no_std]` बेयर-मेटल UEFI AI कंप्यूटर (`BOOTX64.EFI`) शामिल है।
+
+यह बिना किसी बाहरी रनटाइम पैकेज ([`sbom.cdx.json`](../sbom.cdx.json)) के ब्राउज़र, WebWorkers, Node.js (CJS/ESM), Bun, Deno और Cloudflare Workers में चलता है, या Windows, Linux, macOS, Docker और बेयर-मेटल x86_64 UEFI फ़र्मवेयर पर 0 Chrome, 0 Node.js और 0 बाहरी Cargo क्रेट्स के साथ पूरी तरह स्टैंडअलोन चलता है। Pure-JS वैकल्पिक WebGPU त्वरण (85 लेज़ी-कंपाइल्ड WGSL पाइपलाइन), 42 इनलाइन WASM SIMD128 कर्नेल और लॉक-फ़्री मल्टी-कोर `WorkerPool` का उपयोग करता है, तथा अपने-आप साफ़ तरीके से टाइल्ड CPU कर्नेल पर फ़ॉलबैक करता है।
+
+## क्षमताएँ
+
+| क्षेत्र | विवरण |
+| --- | --- |
+| आर्किटेक्चर | अनदेखे/भविष्य के Transformers व Hybrids के लिए आर्किटेक्चर-निरपेक्ष संरचनात्मक ऑटो-डिस्कवरी (LayerNorm/RMSNorm, Parallel Attn+FFN, Dual MoE+Dense FFN, प्रति-लेयर NoPE, स्प्लिट 2D/3D MLA, टाइड K=V, QK/V-Norm, वेक्टर LayerScale, linear/FFN/router/head बायस), साथ ही NVIDIA Nemotron-3.5 (`nemotron_h_moe`) व DFlash (`dflash`), Llama 2/3/4, Mistral/Ministral-3/Mixtral, Phi-3/4, Qwen 2/2.5/3/3.5/4 (`qwen4exp`), LLM-jp 4.1 Thinking, MiniCPM5 MoE, PLaMo-3, Inkling-2/Loop, Gemma 2/3/4, DeepSeek V2/V3/R1, LFM2/2.5/3, Granite 3/4/5, PrismML `Ternary-Bonsai` (`PTQ1_0` + FWHT), BitNet b1.58 (`I2_S`), GPT-2, BERT, RWKV के लिए सत्यापित समर्थन (Pure-JS और Pure-Rust दोनों में) |
+| क्वांटाइज़ेशन (34 निष्पादन योग्य फ़ॉर्मेट) | `F32`, `F16`, `BF16`, `F8_E4M3`, `F8_E5M2`, `I8`, `Q8_0`, `Q8_1`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `Q8_K`, `IQ4_NL`, `IQ4_XS`, `IQ3_XXS`, `IQ3_S`, `IQ2_XXS`, `IQ2_XS`, `IQ2_S`, `IQ1_S`, `IQ1_M`, `TQ1_0`, `TQ2_0`, `I2_S`, `PTQ1_0`, `MXFP4`, `NVFP4`, `Q2_0_g64` (15 एन्कोड योग्य dtypes + 9 मिक्स्ड-प्रिसिजन `QUANT_RECIPES`; Pure-Rust में `MXFP4`/`NVFP4`/`PTQ1_0` सहित 17 नेटिव GGUF dtypes) |
+| फ़ॉर्मेट व स्टोरेज | `.gguf` (मल्टी-शार्ड `-NNNNN-of-NNNNN` स्ट्रीमिंग व OPFS सहित), `.safetensors`, `.photon` v1 पदानुक्रमित कंटेनर, `llama2.c .bin`, Pure-JS व Pure-Rust GGUF `mmproj` Vision (`gemma4uv` / `qwen3vl_merger` / Pixtral / LFM3-VL, ज़ीरो-क्रेट PNG/BMP/PPM डिकोडर), WAV/Log-Mel ऑडियो |
+| त्वरण व KV | Pure-JS: 85 लेज़ी-कंपाइल्ड WebGPU WGSL पाइपलाइन, 42 इनलाइन WASM SIMD128 कर्नेल, लॉक-फ़्री `WorkerPool`; Pure-Rust Zero-Crate Multi-GPU: NVIDIA CUDA PTX 7.0 (`dp4a`, Hardware Tensor Core MMA `m16n8k16`, CUDA Graph Capture), Vulkan 1.1+ SPIR-V 1.3 Compute (AMD/Intel/NVIDIA), Apple Metal MSL (macOS), AVX-512 VNNI / AVX2+FMA+F16C / NEON DotProd; `f16`/`q8`/`k8v4` KV-कैश व `NJKV2` SSD KV स्नैपशॉट |
+| उच्च-स्तरीय APIs, प्रशिक्षण व MCP | OpenAI-संगत `createEngine` व `--serve` (Continuous Batching `GET /v1/batch/stats`, नेटिव `tools`/`tool_calls`, स्टैंडअलोन व Gemma-4 `nextn` MTP/DFlash स्पेक्युलेटिव डिकोडिंग), MCP 2025-03-26 सर्वर व क्लाइंट (`--mcp-server`, `POST /mcp`, `nanojsllm mcp-server`, `createMcpClient`), Pure-Rust QLoRA/DoRA ट्रेनर (`--train-lora`, AdamW + RSLoRA + LoRA+ + PEFT/GGUF एक्सपोर्ट), Transformers.js `pipeline()`, स्क्रैच से प्रशिक्षण (`Value`, `createMicroGPT`) |
+| मॉडल एडिटर | सिंगल-पास व >2 GB स्ट्रीमिंग `.gguf` / `.safetensors` (`F32`/`F16`/`BF16`/`FP8` + शार्डेड) एक्सपोर्ट, मेमोरी व IndexedDB बैकअप (CRC32/SHA-256), Undo/Redo, 15-dtype + 9-रेसिपी री-क्वांटाइज़ेशन व imatrix, लेयर एडिटिंग व `frankenmerge`, Linear/SLERP/TIES/DARE/Model Stock/DELLA मर्ज, SVD `extractLoRA`, `abliterate`, `inspectLoRA`, `diffModels`, पोर्टेबल LoRA/DoRA (`finetuneLoRA`, `exportLoRA`, `applyLoRA`, `mergeLoRAs`, `resizeLoRA`) व नॉन-म्यूटेटिंग Runtime Multi-LoRA/DoRA हॉट-स्टैकिंग |
+| मल्टी-मॉडल व लाइव मीडिया | ऑफ़लाइन Hybrid RAG (BM25 + Dense + RRF + फ़ोल्डर लोडर), O(1) LRU Semantic Cache, स्पेक्युलेटिव डिकोडिंग, Multi-Model Loader, Adaptive Replica Pool, Model Council (`createModelCouncil`), वॉइस इनपुट/WAV रिकॉर्डिंग/TTS/वेबकैम (`createLiveMedia`) |
+| सुरक्षा | पार्सिंग से पहले `.pt` / `.pkl` को अस्वीकार करता है, AES-256-GCM मॉडल एन्क्रिप्शन, 5-स्तरीय प्रॉम्प्ट/RAG/टूल इंजेक्शन बैरियर (`createInjectionBarrier`), realm-आइसोलेटेड `runJsSandboxAsync`, PII फ़ायरवॉल (`createPrivacyFirewall`), कठोरकृत `nanojsllm serve` / MCP / Pure-Rust वर्कस्पेस (सिमलिंक, ADS व आरक्षित डिवाइस नाम अवरोधन, सीमित सैंडबॉक्स, लूपबैक SSRF/CRLF सुरक्षा, केवल HTTPS एटॉमिक अपडेट) और PE32+/GPT/FAT32/SHA-256 UEFI सत्यापन ([`SECURITY.md`](../SECURITY.md)) |
+
+## त्वरित शुरुआत
+
+### क्लोन करने के बाद लोकल में आज़माएँ (`npm install` की आवश्यकता नहीं)
+
+```bash
+git clone https://github.com/kk9287lo/NanoJSLLM.git
+cd NanoJSLLM
+
+# बंडल किए गए js-nano मॉडल के साथ Node.js डेमो चलाएँ
+npm run demo
+
+# या Web UI के लिए लोकल स्टैटिक सर्वर शुरू करें (http://localhost:8000/index.html खोलें)
+npx http-server . -p 8000
+# विकल्प: python -m http.server 8000
+# या बिना सर्वर के सीधे ब्राउज़र में NanoJSLLM-all.html खोलें
+```
+
+### `pipeline()` (Transformers.js-संगत)
+
+```js
+import { pipeline, TextStreamer } from 'nanojsllm';
+
+const gen = await pipeline('text-generation', './model/js-nano.q4_0.gguf', { device: 'cpu' });
+const streamer = new TextStreamer(null, { callback_function: (t) => process.stdout.write(t) });
+await gen([{ role: 'user', content: '1+1は？' }], { max_new_tokens: 32, streamer });
+gen.dispose();
+```
+
+### इंजेक्शन बैरियर के साथ OpenAI-संगत चैट
+
+```js
+import fs from 'node:fs';
+import NanoJSLLM from 'nanojsllm';
+
+const engine = NanoJSLLM.createEngine();
+await engine.load(fs.readFileSync('model/js-nano.q4_0.gguf'));
+const safeEngine = NanoJSLLM.createInjectionBarrier({ blockOnHighRisk: true }).wrapEngine(engine);
+
+const res = await safeEngine.chat.completions.create({
+  messages: [{ role: 'user', content: 'Windowsで開いているポートを確認したい' }],
+  max_tokens: 64,
+  temperature: 0
+});
+console.log(res.choices[0].message.content);
+```
+
+### CLI (`bin/nanojsllm.mjs`)
+
+```bash
+npx nanojsllm probe
+npx nanojsllm inspect model/js-nano.q4_0.gguf
+npx nanojsllm inspect-lora adapter_model.safetensors
+npx nanojsllm chat model/js-nano.q4_0.gguf "Windowsで開いているポートを確認したい" --lora adapter.safetensors:1.0
+npx nanojsllm convert model/js-nano.q4_0.gguf out.safetensors
+npx nanojsllm requant model/js-nano.q8_0.gguf out.q4km.gguf Q4_K_M
+npx nanojsllm merge base.gguf tuned.gguf merged.gguf --mode slerp --alpha 0.5
+npx nanojsllm apply-lora base.gguf adapter.safetensors baked.gguf --scale 1.0
+npx nanojsllm extract-lora tuned.gguf base.gguf extracted.safetensors --rank 8
+npx nanojsllm serve model/js-nano.q4_0.gguf --port 11435 --lora adapter.safetensors --token my-secret --rpm 120
+npx nanojsllm mcp-server model/js-nano.q4_0.gguf
+npx nanojsllm uefi-image model/js-nano.q4_0.gguf --out dist/uefi/nanojsllm-uefi.img
+npx nanojsllm pack model/js-nano.q4_0.gguf offline-ai.html --title "Offline AI"
+```
+
+## Web UI और Embed Kit
+
+सभी पृष्ठों में पूर्ण 30-भाषा स्थानीयकरण (`i18n.js` में 449 कुंजियाँ x 30 भाषाएँ, शून्य फ़ॉलबैक), ज़ीरो-अनलोड पेज कीप-अलाइव (`NanoKeepAlive`), रिस्पॉन्सिव फ़ोन/टैबलेट/डेस्कटॉप लेआउट (`NanoLayout`), वैकल्पिक सेशन पर्सिस्टेंस (`NanoSession`), और मल्टी-शार्ड/DFlash/Vision/LoRA ड्रैग-एंड-ड्रॉप लोडिंग शामिल है।
+
+- [`index.html`](../index.html): Chat व ऑटोनॉमस Code Agent मोड, लाइव टेलीमेट्री रिबन (tok/s, TPM, ETA, GPU उपयोग, कॉन्टेक्स्ट गेज), मल्टी-शार्ड/DFlash/Vision mmproj लोडर, फ़ोल्डर RAG, वॉइस/कैमरा मीडिया, टेंसर इंस्पेक्टर और एम्बेड कोड जनरेटर के साथ पूर्ण वर्कस्पेस।
+- [`chat.html`](../chat.html): बिना Code/Agent पैनल वाला सरल केवल-चैट UI (ऑफ़लाइन सिंगल-फ़ाइल `NanoJSLLM-chat.html` के रूप में भी बंडल किया गया)।
+- [`editor.html`](../editor.html): बैकअप, आँकड़े, री-क्वांटाइज़ेशन, लेयर रिमूवल, मर्जिंग और LoRA/DoRA फ़ाइन-ट्यूनिंग वाला सिंगल-पास मॉडल एडिटर।
+- [`multi.html`](../multi.html): मल्टी-मॉडल वर्चुअल पेजिंग, बाहरी AI कनेक्टर, Broadcast / Pipeline / Debate और Model Council।
+- [`embed.html`](../embed.html) / [`embed-kit.js`](../embed-kit.js): कॉम्पैक्ट एम्बेड करने योग्य विजेट और एक-पंक्ति लोडर स्क्रिप्ट।
+- [`examples/browser-demo.html`](../examples/browser-demo.html): न्यूनतम स्टैंडअलोन ब्राउज़र उदाहरण।
+
+## सिंगल-फ़ाइल या मॉड्यूलर इम्पोर्ट
+
+सिंगल-फ़ाइल बंडल (`nanojsllm.js` / `import NanoJSLLM from 'nanojsllm'`) या अलग-अलग सबपाथ (`nanojsllm/parser`, `nanojsllm/quant`, `nanojsllm/engine`, `nanojsllm/editor`, `nanojsllm/mesh`) इम्पोर्ट करें।
+
+```bash
+npm run build
+```
+
+## Zero-Node Pure-Rust नेटिव और बेयर-मेटल UEFI (`nanojsllm-shell` / `BOOTX64.EFI`)
+
+संपूर्ण 7-टैब डेस्कटॉप ब्राउज़र इंजन, इन्फ़रेंस CLI, OpenAI सर्वर, MCP 2025-03-26 सर्वर, QLoRA/DoRA ट्रेनर, लोकल RAG/Workspace/Editor/Council मेश और `#![no_std]` बेयर-मेटल UEFI OS इमेज बिल्डर (`BOOTX64.EFI`, 748.0 KB, सार्वभौमिक मल्टी-वेंडर बेयर-मेटल PCIe GPU इंजन, एकीकृत कीबोर्ड `SimpleTextInputEx`+COM1 VT100+PS/2 `i8042`, माउस/टच `SimplePointer`+`AbsolutePointer`+PS/2 IntelliMouse, और `EFI_USB_IO_PROTOCOL` लाइव एन्यूमरेशन + बूट के बाद USB हॉट-प्लग रीस्कैन) को 0 Node.js, 0 Chrome और 0 बाहरी Cargo क्रेट्स के साथ चलाएँ (Windows, `node`-रहित Linux x86_64 Docker और लाइव ड्यूल-GPU + xHCI USB/PS2 QEMU/OVMF UEFI फ़र्मवेयर बूट पर सत्यापित — संपूर्ण USB/QEMU/Docker बूट और Ring-0 कमांड गाइड के लिए [`shell/README.md`](../shell/README.md) और [`uefi/README.hi.md`](uefi/README.hi.md) देखें):
+
+```bash
+./nanojsllm-shell                                         # 7-टैब 30-भाषा Win32 GUI / Unix TUI (0 Chrome, 0 Node)
+./nanojsllm-shell --smoke-test                            # 7 टैब, 30 भाषाएँ, chrome_procs=0, node_procs=0 सत्यापित करें
+./nanojsllm-shell --native-run model/js-nano.q4_0.gguf "Hello" --max 32
+./nanojsllm-shell --build-uefi                            # Pure-Rust से BOOTX64.EFI कंपाइल + सत्यापित GPT/FAT32 ESP इमेज (0 Node)
+./nanojsllm-shell --rebuild                               # Pure-Rust src/*.js -> nanojsllm.js बंडलर (0 Node)
+./nanojsllm-shell --serve model/js-nano.q4_0.gguf --port 11435
+./nanojsllm-shell --mcp-server model/js-nano.q4_0.gguf
+```
+
+## परीक्षण और बेंचमार्क
+
+```bash
+cargo test --manifest-path shell/Cargo.toml  # 65 Pure-Rust यूनिट व डॉक टेस्ट (55 lib + 9 bin + 1 doc, Windows व Linux पर 0 चेतावनी, 0 Node)
+cargo test --manifest-path uefi/Cargo.toml   # 10 #![no_std] बेयर-मेटल UEFI SIMD/GPU/Input/USB/PS2/engine/driver टेस्ट (0 चेतावनी)
+npm test                                     # 129 JS टेस्ट सूट + 126-एक्सपोर्ट स्टैटिक बाइंडिंग जाँच + MCP टेस्ट
+npm run verify:bindings                      # स्टैटिक CJS/ESM/subpath/d.ts/WGSL बाइंडिंग जाँच
+npm run eval                                 # द्विभाषी JP/EN गुणवत्ता मूल्यांकन
+npm run bench                                # इन्फ़रेंस गति व क्वांटाइज़ेशन सटीकता
+npm run demo                                 # वैकल्पिक Node.js डेमो
+npm run verify:watermark                     # Ed25519 प्रोवेनेंस सत्यापन
+```
+
+बंडल किए गए मॉडलों पर संदर्भ CPU थ्रूपुट (`goldenMaxErr = 0`):
+
+| मॉडल | JS CPU Prefill / Decode (`npm run bench`) | Pure-Rust नेटिव (`--native-run`, 0 Node) | बेयर-मेटल UEFI (`BOOTX64.EFI`, OVMF) |
+| --- | ---: | ---: | ---: |
+| `js-nano.q4_0.gguf` | 497.7 / 444.6 tok/s | 3,821.7 tok/s (Win) / 3,122.7 tok/s (Linux Docker, 10.1 MB RSS) | 293.3 ms लोड, 8 MB कुल RAM (0 OS) |
+| `js-nano.safetensors` | 308.3 / 278.9 tok/s | — | — |
+| `js-nano.q8_0.gguf` | 280.9 / 265.8 tok/s | — | — |
+
+## प्रोवेनेंस (Provenance)
+
+सभी 29 सोर्स/HTML फ़ाइलें (53 लेयर) और 3 बंडल किए गए मॉडल (9 लेयर) पैसिव ASCII Ed25519 वॉटरमार्क (`PROVENANCE.json`) धारण करते हैं:
+
+- संस्करण: `2.0.0` (`2026-12-17`, देखें [`RELEASE_NOTES.md`](../RELEASE_NOTES.md), [`CHANGELOG.md`](../CHANGELOG.md), और [`VERIFIED_MODELS.md`](../VERIFIED_MODELS.md))
+- लेखक: `kk9287lo` (उर्फ़ `Phoenix_APT`)
+- Build ID: `8ecbf50f3ca26b5ee89e5a3c766ee0c8`
+- Ed25519 सार्वजनिक कुंजी: `024d01f208ea3360519264ba794a30956aec267212915c08118454664c5c528f`
+
+## समर्थन
+
+यदि NanoJSLLM आपके लिए उपयोगी है, तो Ko-fi पर इसके निरंतर विकास का समर्थन करने पर विचार करें: [https://ko-fi.com/phoenix_apt](https://ko-fi.com/phoenix_apt)
+
+## लाइसेंस
+
+MPL-2.0 © 2026 kk9287lo (Phoenix_APT)

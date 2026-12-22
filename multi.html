@@ -1,0 +1,1084 @@
+<!DOCTYPE html>
+<html lang="ja" data-nj-wm="NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiI0OTdlZDNkODgxYmVmYmUyNmI1NDA5OGNiMWE5MzI5ZiIsImNvbnRlbnRfc2hhMjU2IjoiYmZmYzdkMDQ0ZjVjNmU1ZGI0MWViMjBkMWMyOWM1MWEwMzU5ODU1NTBlMTZlNjI3MjBjYjI5ZjhkMDk3OGExOSIsImZpbGUiOiJtdWx0aS5odG1sIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiOThkODE5NWNlZDNkMTQxMTU3ZmU4OGY4MzM3N2U1NzhlOWJkYzQ4NDg5MjU0YTRjOGJiZjA1Y2Y1MjQ3MjJiYSIsInNpZ25hdHVyZSI6ImU5OWE5YzBjNDJlOTE5OGRiZjdkMjE3MzZjYzdmYTE3NjNkYjQyYmQ5MWY0YTFkYmQ0MTZjYTFmN2UxZWViYzc2OWRjNGFlZGVhZDYzOTNhN2QxZmUyMjEyNjAxOTA2YTkxMzQ2OTNlNWQ1YmY1YzIzOTMyNzAyYmM0MzkyNjBhIn0|ENDNJWM1">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="author" content="kk9287lo (Phoenix_APT)">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' https: blob:; connect-src 'self' https: http://localhost:* http://127.0.0.1:* blob:; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; worker-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self';">
+  <title data-i18n="multiTitle">NanoJSLLM マルチロード・仮想化</title>
+  <link rel="icon" type="image/png" href="./assets/favicon.png">
+  <link rel="apple-touch-icon" href="./assets/favicon.png">
+  <style>
+    :root {
+      --bg: #f6f4ef; --paper: #ffffff; --subtle: #f2efe8; --field: #ffffff;
+      --ink: #1a2230; --muted: #5d6574; --line: #e2dcd0; --line-strong: #c9c0b0;
+      --accent: #1c2b45; --accent-hover: #293e63; --gold: #b08d57;
+      --ok: #1d6b42; --warn: #9a5b13; --danger: #b8332a;
+      --radius: 10px; --radius-sm: 7px;
+      --shadow: 0 1px 2px rgba(20, 24, 31, 0.04);
+    }
+    body.dark {
+      --bg: #111317; --paper: #171a21; --subtle: #1d212a; --field: #12151b;
+      --ink: #e6e9ef; --muted: #8b93a3; --line: #262b36; --line-strong: #343b4a;
+      --accent: #e6e9ef; --accent-hover: #ffffff; --gold: #c8a464;
+      --ok: #34d399; --warn: #eab308; --danger: #e05248;
+      --shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+    }
+    body.dark button:not(.sec):not(.danger) { color: #111317; }
+    body.dark .res-box { background: #12151b; }
+    body.dark .drop.over { background: #242936; border-color: var(--gold); color: var(--ink); }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0 auto; max-width: 1320px; padding: 24px 18px 48px;
+      background: var(--bg); color: var(--ink);
+      font-family: "Inter", "BIZ UDPGothic", "Hiragino Kaku Gothic ProN", system-ui, -apple-system, sans-serif;
+      font-size: 13.5px; line-height: 1.55; -webkit-font-smoothing: antialiased;
+    }
+    header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding-bottom: 16px; border-bottom: 1px solid var(--line); margin-bottom: 20px; }
+    h1 { margin: 0; font-size: 1.3rem; font-weight: 700; letter-spacing: -0.01em; color: var(--accent); }
+    nav { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 0.85rem; }
+    nav a { color: var(--muted); text-decoration: none; padding: 5px 10px; border-radius: var(--radius-sm); transition: background 0.15s, color 0.15s; }
+    nav a:hover { background: var(--subtle); color: var(--accent); }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { color: var(--gold); text-decoration: underline; text-underline-offset: 3px; }
+    fieldset { background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 16px 18px; margin: 0 0 18px; }
+    legend { padding: 2px 10px; font-weight: 600; font-size: 0.82rem; color: var(--accent); background: var(--subtle); border: 1px solid var(--line); border-radius: 999px; letter-spacing: 0.01em; }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .ext-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 10px; margin-bottom: 10px; align-items: end; }
+    .ext-grid label { display: block; font-size: 0.78rem; font-weight: 500; color: var(--muted); margin-bottom: 4px; }
+    .ext-grid input, .ext-grid select { width: 100%; min-width: 0; }
+    .ext-actions { display: flex; gap: 8px; align-items: end; grid-column: 1 / -1; }
+    .ext-actions > div { flex: 1; min-width: 0; }
+    .meter { height: 10px; background: var(--subtle); border: 1px solid var(--line); border-radius: 999px; overflow: hidden; margin: 10px 0; }
+    .meter-fill { height: 100%; background: var(--accent); width: 0%; transition: width .2s; border-radius: 999px; }
+    input, select, textarea { background: var(--field); color: var(--ink); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 7px 10px; font-family: inherit; font-size: 0.84rem; transition: border-color 0.15s, box-shadow 0.15s; }
+    input:focus, select:focus, textarea:focus { outline: none; border-color: var(--gold); box-shadow: 0 0 0 3px rgba(176, 141, 87, 0.2); }
+    textarea { width: 100%; resize: vertical; }
+    button { background: var(--accent); color: #ffffff; border: 1px solid var(--accent); border-radius: var(--radius-sm); padding: 7px 13px; cursor: pointer; font-size: 0.82rem; font-weight: 500; font-family: inherit; transition: background 0.15s, border-color 0.15s; }
+    button:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+    button.sec { background: var(--paper); color: var(--ink); border-color: var(--line-strong); }
+    button.sec:hover:not(:disabled) { border-color: var(--accent); background: var(--subtle); color: var(--accent); }
+    button.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.8rem; margin-top: 10px; }
+    th, td { text-align: left; padding: 7px 9px; border-bottom: 1px solid var(--line); font-family: ui-monospace, Consolas, monospace; }
+    th { background: var(--subtle); font-weight: 600; color: var(--accent); }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-top: 12px; }
+    .res-box { background: #faf9f6; border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 12px; }
+    .res-head { font-weight: 600; font-size: 0.82rem; color: var(--accent); border-bottom: 1px solid var(--line); padding-bottom: 6px; margin-bottom: 8px; }
+    .res-body { white-space: pre-wrap; word-break: break-word; font-size: 0.85rem; }
+    .drop { border: 1.5px dashed var(--line-strong); border-radius: var(--radius-sm); background: var(--subtle); padding: 10px 12px; margin-top: 10px; font-size: 0.82rem; color: var(--muted); transition: border-color 0.15s, background 0.15s; }
+    .drop.over { border-style: solid; border-color: var(--gold); color: var(--ink); background: #efe9dc; }
+    .note { font-size: 0.8rem; color: var(--muted); }
+    footer { margin-top: 24px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 0.78rem; color: var(--muted); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+  </style>
+  <meta name="x-nanojsllm-provenance" content="NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiI0OTdlZDNkODgxYmVmYmUyNmI1NDA5OGNiMWE5MzI5ZiIsImNvbnRlbnRfc2hhMjU2IjoiYmZmYzdkMDQ0ZjVjNmU1ZGI0MWViMjBkMWMyOWM1MWEwMzU5ODU1NTBlMTZlNjI3MjBjYjI5ZjhkMDk3OGExOSIsImZpbGUiOiJtdWx0aS5odG1sIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiOThkODE5NWNlZDNkMTQxMTU3ZmU4OGY4MzM3N2U1NzhlOWJkYzQ4NDg5MjU0YTRjOGJiZjA1Y2Y1MjQ3MjJiYSIsInNpZ25hdHVyZSI6ImU5OWE5YzBjNDJlOTE5OGRiZjdkMjE3MzZjYzdmYTE3NjNkYjQyYmQ5MWY0YTFkYmQ0MTZjYTFmN2UxZWViYzc2OWRjNGFlZGVhZDYzOTNhN2QxZmUyMjEyNjAxOTA2YTkxMzQ2OTNlNWQ1YmY1YzIzOTMyNzAyYmM0MzkyNjBhIn0|ENDNJWM1">
+  <!-- NJWM1|hex:7b22617574686f7273223a5b226b6b393238376c6f222c2250686f656e69785f415054225d2c226275696c645f6964223a223439376564336438383162656662653236623534303938636231613933323966222c22636f6e74656e745f736861323536223a2262666663376430343466356336653564623431656232306431633239633531613033353938353535306531366536323732306362323966386430393738613139222c2266696c65223a226d756c74692e68746d6c222c22666f726d6174223a226e616e6f6a736c6c6d2d70726f76656e616e63652d7631222c227075626c69635f6b6579223a2239386438313935636564336431343131353766653838663833333737653537386539626463343834383932353461346338626266303563663532343732326261222c227369676e6174757265223a226539396139633063343265393139386462663764323137333663633766613137363364623432626439316634613164626434313663613166376531656562633736396463346165646561643633393361376431666532323132363031393036613931333436393365356435626635633233393332373032626334333932363061227d|ENDNJWM1 -->
+</head>
+<body>
+  <header>
+    <div>
+      <h1 style="display:inline-flex;align-items:center;gap:8px;"><img src="./assets/favicon.png" alt="NanoJSLLM" width="34" height="34" style="vertical-align:middle;object-fit:contain;"><span data-i18n="multiTitle">NanoJSLLM マルチロード・仮想化</span></h1>
+      <div class="note" data-i18n="multiSub">RAM / GPU 容量に応じた複数モデル同時読込・仮想ページング（LRU自動退避）・並列比較</div>
+    </div>
+    <nav>
+      <a href="./index.html" data-i18n="navChat">チャットへ戻る</a>
+      <a href="./editor.html" data-i18n="navEditor">モデル編集</a>
+      <a href="./embed.html" data-i18n="navEmbed">埋込版</a>
+      <button id="themeToggle" type="button" class="sec" style="padding:3px 9px;font-size:0.78rem;" data-i18n="btnThemeDark">ダーク</button>
+      <select id="langSel" aria-label="Language" style="padding:3px 6px;"></select>
+    </nav>
+  </header>
+
+  <fieldset>
+    <legend data-i18n="secProfile">端末プロファイル &amp; メモリ予算</legend>
+    <div id="profText" class="note" data-i18n="hwMeasuring">環境を計測中...</div>
+    <div class="meter"><div id="meterFill" class="meter-fill"></div></div>
+    <div id="memText" class="note" data-i18n="lblMemUsed">使用中: 0 MB</div>
+  </fieldset>
+
+  <fieldset>
+    <legend data-i18n="secMount">仮想マウント &amp; マルチロード</legend>
+    <div class="row">
+      <input id="files" type="file" accept=".safetensors,.gguf,.ppuf,.photon" multiple style="display:none">
+      <button id="pickBtn" type="button" data-i18n="btnPickMulti">複数ファイルを追加</button>
+      <button class="sec" id="presetBothBtn" type="button" data-i18n="btnMountBoth">js-nano Q4_0 + Q8_0 を同時マウント</button>
+      <button class="danger" id="clearBtn" type="button" data-i18n="btnClearAll">すべて解放</button>
+    </div>
+    <div id="multiDrop" class="drop" data-i18n="dropMulti">複数の .gguf / .safetensors ファイルをここへまとめてドロップ</div>
+    <table>
+      <thead><tr><th data-i18n="thVId">仮想ID</th><th data-i18n="thState">状態</th><th data-i18n="thSize">サイズ目安</th><th data-i18n="thBackend">バックエンド</th><th data-i18n="thPageIn">ページイン回数</th><th data-i18n="thAction">操作</th></tr></thead>
+      <tbody id="slotBody"></tbody>
+    </table>
+  </fieldset>
+
+  <fieldset>
+    <legend data-i18n="secMesh">外部AI・LLM同士連携</legend>
+    <div class="ext-grid">
+      <div>
+        <label for="extKind" data-i18n="lblProvider">プロバイダ</label>
+        <select id="extKind">
+          <option value="openai" data-i18n="optOpenAI">OpenAI / 互換API</option>
+          <option value="ollama">Ollama (localhost)</option>
+          <option value="gemini">Google Gemini</option>
+          <option value="anthropic">Anthropic Claude</option>
+        </select>
+      </div>
+      <div>
+        <label for="extId" data-i18n="lblNodeId">ノードID</label>
+        <input id="extId" type="text" placeholder="例: ext-1" data-i18n-ph="phNodeId">
+      </div>
+      <div>
+        <label for="extModel" data-i18n="lblModelName">モデル名</label>
+        <input id="extModel" type="text" placeholder="例: gpt-4o-mini / llama3.2" data-i18n-ph="phModelName">
+      </div>
+      <div>
+        <label for="extUrl" data-i18n="lblEndpoint">エンドポイントURL</label>
+        <input id="extUrl" type="text" placeholder="省略時は各プロバイダの標準URL" data-i18n-ph="phEndpoint">
+      </div>
+      <div class="ext-actions">
+        <div>
+          <label for="extKey">API Key</label>
+          <input id="extKey" type="password" placeholder="ブラウザのメモリ内のみに保持" data-i18n-ph="phApiKey">
+        </div>
+        <button id="addExtBtn" class="sec" type="button" data-i18n="btnAddExt" style="white-space:nowrap;">外部AI追加</button>
+      </div>
+    </div>
+    <div id="extList" class="note" data-i18n="lblExtNodes">外部AIノード: 0 件</div>
+  </fieldset>
+
+  <fieldset>
+    <legend data-i18n="secCompare">一斉比較・リレー・AI討論 (Broadcast / Pipeline / Debate)</legend>
+    <div id="ragDropZone" class="drop" style="margin-bottom:8px;padding:8px 10px;text-align:left;">
+      <input id="ragFilesIn" type="file" multiple style="display:none">
+      <input id="ragFolderIn" type="file" webkitdirectory directory multiple style="display:none">
+      <div class="row" style="align-items:center;gap:6px;flex-wrap:wrap;">
+        <strong style="font-size:0.8rem;color:var(--accent);" data-i18n="secRag">参照 RAG (個別・複数ファイル / フォルダ)</strong>
+        <button id="ragAddFilesBtn" type="button" class="sec" style="padding:3px 8px;font-size:0.76rem;" data-i18n="btnRagFiles">ファイル追加 (個別・複数)</button>
+        <button id="ragAddFolderBtn" type="button" class="sec" style="padding:3px 8px;font-size:0.76rem;" data-i18n="btnRagFolder">フォルダ追加</button>
+        <button id="ragClearBtn" type="button" class="sec" style="padding:3px 8px;font-size:0.76rem;" data-i18n="btnRagClear">RAGクリア</button>
+        <span class="note" style="margin:0;" data-i18n="ragDropHint">ファイル(1件・複数)またはフォルダをここにドロップ</span>
+      </div>
+      <div id="ragStatusEl" class="note" style="margin-top:4px;font-family:ui-monospace,Consolas,monospace;font-size:0.76rem;" data-i18n="ragEmpty">RAG未読込 (0件 / 0チャンク)</div>
+    </div>
+    <textarea id="prompt" rows="4" data-i18n-val="defaultPrompt">Windowsで開いているポートを確認したい</textarea>
+    <div class="row" style="margin-top:8px;">
+      <label class="note"><span data-i18n="lblMax">最大トークン</span> <input id="maxTok" type="number" value="96" min="1" max="192000" style="width:92px;"></label>
+      <label class="note"><span data-i18n="lblQuota">テナントクォータ</span> <input id="quota" type="number" value="2000" min="10" style="width:84px;"></label>
+      <button id="runAllBtn" type="button" disabled data-i18n="btnRunAll">一斉比較</button>
+      <button id="runPipeBtn" class="sec" type="button" disabled data-i18n="btnPipe">リレー実行</button>
+      <button id="runDebateBtn" class="sec" type="button" disabled data-i18n="btnDebate">AI討論</button>
+      <button id="runEnsembleBtn" class="sec" type="button" data-i18n="btnEnsemble">ロジット平均化アンサンブル実行</button>
+      <span id="runInfo" class="note"></span>
+    </div>
+    <div id="topoNote" class="note" style="margin-top:6px;font-family:ui-monospace,Consolas,monospace;font-variant-numeric:tabular-nums;"></div>
+    <div id="results" class="grid"></div>
+  </fieldset>
+
+  <fieldset>
+    <legend data-i18n="secCouncil">モデル会議・配置・まとめ役・ハルシネーション防止</legend>
+    <div class="row" style="margin-bottom:8px;">
+      <label class="note"><span data-i18n="lblLayout">配置レイアウト</span>
+        <select id="councilLayout">
+          <option value="roundtable" data-i18n="optRoundtable">円卓 (Roundtable: まとめ役中央)</option>
+          <option value="panel" data-i18n="optPanel">パネル (Panel: 横並び＋まとめ役)</option>
+          <option value="adversarial" data-i18n="optAdversarial">対論 (Adversarial: 賛否対峙)</option>
+          <option value="pyramid" data-i18n="optPyramid">階層検証 (Pyramid: 専門→検証→まとめ役)</option>
+        </select>
+      </label>
+      <label class="note"><span data-i18n="lblRounds">議論ラウンド</span> <input id="councilRounds" type="number" value="2" min="1" max="4" style="width:60px;"></label>
+      <button id="syncCouncilBtn" class="sec" type="button" data-i18n="btnSyncSeats">座席を同期</button>
+      <button id="runCouncilBtn" type="button" data-i18n="btnCouncil">会議議論を開始 (まとめ役＋検証)</button>
+      <span id="councilStatus" class="note"></span>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:10px;margin-bottom:10px;">
+      <div>
+        <div class="note" style="margin-bottom:4px;" data-i18n="lblSeatMap">座席配置マップ（役割: 提案 / 反論検証 / 事実確認 / 専門 / まとめ役）</div>
+        <div id="councilStage" style="position:relative;height:210px;border:1px solid var(--line);background:var(--field);overflow:hidden;"></div>
+      </div>
+      <div>
+        <div class="note" style="margin-bottom:4px;" data-i18n="lblRoleAssign">役割アサイン</div>
+        <div id="councilRoles" style="max-height:210px;overflow:auto;border:1px solid var(--line);background:var(--field);padding:6px;"></div>
+      </div>
+    </div>
+    <label class="note" for="councilCtx" data-i18n="lblCouncilCtx">根拠資料・参照コンテキスト（省略可：入力するとハルシネーション検出・根拠照合を厳格化）</label>
+    <textarea id="councilCtx" rows="2" placeholder="例: 会議コード: LIMA-72。開催日は2026年5月10日。" data-i18n-ph="phCouncilCtx"></textarea>
+    <div id="councilOutput" style="margin-top:10px;"></div>
+  </fieldset>
+
+  <fieldset>
+    <legend data-i18n="secSsdTeam">SSD マルチエージェントチーム (Claude 風 / 省メモリ SSD スワップ)</legend>
+    <div class="row" style="margin-bottom:8px;">
+      <label class="note"><span data-i18n="lblTeamPreset">チーム構成</span>
+        <select id="teamPreset">
+          <option value="auto" data-i18n="optTeamAuto">自動編成 (Auto)</option>
+          <option value="code-dev" data-i18n="optTeamCode">開発チーム (設計→実装→レビュー)</option>
+          <option value="research" data-i18n="optTeamResearch">調査チーム (調査→検証→統合)</option>
+          <option value="full-team" data-i18n="optTeamFull">フルチーム (設計+調査→実装→レビュー)</option>
+        </select>
+      </label>
+      <label class="note"><span data-i18n="lblTeamStrategy">実行方式</span>
+        <select id="teamStrategy">
+          <option value="auto" data-i18n="optStratAuto">自律＋構造化フォールバック (Auto)</option>
+          <option value="guided" data-i18n="optStratGuided">構造化 DAG (省メモリ安定)</option>
+          <option value="autonomous" data-i18n="optStratAutonomous">自律ツール駆動 (Claude 風)</option>
+        </select>
+      </label>
+      <label class="note"><span data-i18n="lblTeamMaxRes">同時常駐上限</span>
+        <select id="teamMaxRes">
+          <option value="1" selected>1 (Zero-OOM SSD Swap)</option>
+          <option value="2">2</option>
+        </select>
+      </label>
+      <label class="note"><span data-i18n="lblTeamBestOfN">Best-of-N 検証</span>
+        <select id="teamBestOfN">
+          <option value="1" selected>1</option>
+          <option value="2">2</option>
+          <option value="3">3</option>
+        </select>
+      </label>
+      <label class="note" style="display:inline-flex;align-items:center;gap:4px;"><input id="teamEpisodic" type="checkbox" checked><span data-i18n="lblTeamEpisodic">SSD 記憶を継承</span></label>
+      <button id="runTeamBtn" type="button" data-i18n="btnRunTeam">SSD マルチエージェント開始</button>
+      <button id="stopTeamBtn" type="button" class="danger" disabled data-i18n="btnStop">停止</button>
+    </div>
+    <div class="row" style="margin-bottom:8px;">
+      <button id="teamWsBtn" type="button" class="sec" data-i18n="btnTeamWs">フォルダ接続 (Workspace)</button>
+      <button id="teamWsZipBtn" type="button" class="sec" disabled data-i18n="btnTeamWsZip">ZIP 保存</button>
+      <button id="teamClearMemBtn" type="button" class="sec" data-i18n="btnTeamClearMem">記憶消去</button>
+      <span id="teamWsStatus" class="note" data-i18n="teamWsNone">Workspace: 未接続</span>
+    </div>
+    <div class="row" style="margin-bottom:8px;">
+      <select id="teamSavedRuns" aria-label="Saved SSD Runs" style="min-width:240px;flex:1;"></select>
+      <button id="resumeTeamBtn" type="button" class="sec" data-i18n="btnResumeTeam">SSD から再開</button>
+      <button id="delTeamRunBtn" type="button" class="sec" data-i18n="btnDelTeamRun">履歴削除</button>
+      <span id="teamStatus" class="note"></span>
+    </div>
+    <div id="teamTelemetry" class="note" style="margin-bottom:8px;padding:6px 10px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--subtle);font-family:ui-monospace,Consolas,monospace;font-size:0.78rem;font-variant-numeric:tabular-nums;"></div>
+    <div id="teamLiveEl" class="note" style="display:none;margin-bottom:8px;padding:6px 10px;border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:var(--radius-sm);background:var(--field);font-family:ui-monospace,Consolas,monospace;font-size:0.78rem;white-space:pre-wrap;max-height:110px;overflow:auto;"></div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:10px;margin-bottom:10px;">
+      <div>
+        <div class="note" style="margin-bottom:4px;" data-i18n="lblTeamTasks">タスク DAG ボード</div>
+        <div id="teamTasksEl" style="min-height:110px;max-height:240px;overflow:auto;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--field);padding:8px;font-size:0.8rem;"></div>
+      </div>
+      <div>
+        <div class="note" style="margin-bottom:4px;" data-i18n="lblTeamBoard">共有黒板・SSD スワップログ</div>
+        <div id="teamBoardEl" style="min-height:110px;max-height:240px;overflow:auto;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--field);padding:8px;font-family:ui-monospace,Consolas,monospace;font-size:0.76rem;white-space:pre-wrap;"></div>
+      </div>
+    </div>
+    <div id="teamOutput"></div>
+  </fieldset>
+
+  <footer>
+    <span>NanoJSLLM — kk9287lo (Phoenix_APT) (MPL-2.0) · <a href="https://ko-fi.com/phoenix_apt" target="_blank" rel="noopener noreferrer">Support on Ko-fi</a></span>
+    <span data-i18n="footLocal">ブラウザ内ローカル実行・外部送信なし</span>
+  </footer>
+
+  <script src="./i18n.js"></script>
+  <script src="./nanojsllm.js"></script>
+  <script>
+    if (window.NanoI18n) NanoI18n.mountSelect(document.getElementById('langSel'));
+    (function initMultiExtras() {
+      const btn = document.getElementById('themeToggle');
+      const tr = (k) => (window.NanoI18n ? NanoI18n.t(k) : k);
+      const setTh = (dark) => {
+        document.body.classList.toggle('dark', !!dark);
+        if (btn) { btn.setAttribute('data-i18n', dark ? 'btnThemeLight' : 'btnThemeDark'); btn.textContent = tr(dark ? 'btnThemeLight' : 'btnThemeDark'); }
+        try { localStorage.setItem('nanojsllm_theme', dark ? 'dark' : 'light'); } catch (e) {}
+      };
+      try { if (localStorage.getItem('nanojsllm_theme') === 'dark') setTh(true); } catch (e) {}
+      if (btn) btn.addEventListener('click', () => setTh(!document.body.classList.contains('dark')));
+      const topoEl = document.getElementById('topoNote');
+      if (topoEl && window.NanoJSLLM && typeof NanoJSLLM.recommendReplicaTopology === 'function') {
+        const s = NanoJSLLM.recommendReplicaTopology(256 * 1024 * 1024);
+        const l = NanoJSLLM.recommendReplicaTopology(6 * 1024 * 1024 * 1024);
+        topoEl.textContent = 'Adaptive Replica Policy · <=512MB: ' + s.replicas + 'x (' + s.mode + ') · >=2.5GB: ' + l.replicas + 'x (' + l.mode + ', budget ' + l.budgetMB + ' MB)';
+      }
+      const ensBtn = document.getElementById('runEnsembleBtn');
+      if (ensBtn) {
+        ensBtn.addEventListener('click', async () => {
+          const ri = document.getElementById('runInfo');
+          const resEl = document.getElementById('results');
+          const promptTxt = (document.getElementById('prompt') && document.getElementById('prompt').value) || '';
+          const maxT = Number((document.getElementById('maxTok') && document.getElementById('maxTok').value) || 64);
+          if (!promptTxt.trim()) return;
+          ensBtn.disabled = true;
+          if (ri) ri.textContent = 'Running Logit-Averaged Ensemble (Q4_0 + Q8_0)...';
+          try {
+            const [f4, f8] = await Promise.all([NanoJSLLM.fetchModel('./model/js-nano.q4_0.gguf'), NanoJSLLM.fetchModel('./model/js-nano.q8_0.gguf')]);
+            if (!f4.ok || !f8.ok) throw new Error('Failed to fetch preset models for ensemble');
+            const p4 = NanoJSLLM.parse(new Uint8Array(f4.buffer));
+            const p8 = NanoJSLLM.parse(new Uint8Array(f8.buffer));
+            if (!p4.ok || !p8.ok) throw new Error('Parse failed: ' + (p4.why || p8.why));
+            const M4 = NanoJSLLM.load(p4);
+            const M8 = NanoJSLLM.load(p8);
+            if (!M4.ok || !M8.ok) throw new Error('Load failed: ' + (M4.why || M8.why));
+            const pool = NanoJSLLM.createAdaptiveReplicaPool();
+            pool.addReplica(M4, { id: 'q4_0', weight: 0.4 });
+            pool.addReplica(M8, { id: 'q8_0', weight: 0.6 });
+            const out = await pool.completeEnsemble({ prompt: promptTxt, max_tokens: maxT, temperature: 0 });
+            pool.destroy();
+            if (ri) ri.textContent = 'Ensemble: ' + out.replicasUsed + ' models · ' + out.tokens + ' tok · ' + out.tokPerSec + ' tok/s (' + out.ms + ' ms)';
+            if (resEl) {
+              const box = document.createElement('div');
+              box.className = 'res-box';
+              const hd = document.createElement('div');
+              hd.className = 'res-head';
+              hd.textContent = 'Logit-Averaged Ensemble (' + out.replicasUsed + 'x · ' + out.tokPerSec + ' tok/s)';
+              const bd = document.createElement('div');
+              bd.className = 'res-body';
+              bd.textContent = out.text;
+              box.appendChild(hd);
+              box.appendChild(bd);
+              resEl.prepend(box);
+            }
+          } catch (e) { if (ri) ri.textContent = 'Error: ' + e.message; }
+          finally { ensBtn.disabled = false; }
+        });
+      }
+    })();
+
+    const teamSsdCache = NanoJSLLM.createSsdTierCache({ namespace: 'nanojsllm-agent-team-v1' });
+    const vrt = NanoJSLLM.createVirtualRuntime({ autoEvict: true, ssdCache: teamSsdCache });
+    const mesh = NanoJSLLM.createMesh();
+    const extIds = [];
+    const $ = (id) => document.getElementById(id);
+    const fmtMB = (b) => (b / (1024 * 1024)).toFixed(1) + ' MB';
+
+    function renderCard(title, body) {
+      const box = document.createElement('div');
+      box.className = 'res-box';
+      const hd = document.createElement('div');
+      hd.className = 'res-head';
+      hd.textContent = title;
+      const bd = document.createElement('div');
+      bd.className = 'res-body';
+      bd.textContent = body;
+      box.appendChild(hd);
+      box.appendChild(bd);
+      const resContainer = $('results');
+      resContainer.appendChild(box);
+      while (resContainer.children.length > 40) resContainer.removeChild(resContainer.firstChild);
+    }
+
+    async function syncMeshNodes() {
+      const ids = [];
+      for (const item of vrt.status().mounted) {
+        if (!vrt.loader.has(item.alias)) {
+          await vrt.pageIn(item.alias);
+        }
+        const eng = vrt.loader.get(item.alias);
+        if (eng) { mesh.addNode(item.alias, eng, { local: true }); ids.push(item.alias); }
+      }
+      for (const eid of extIds) ids.push(eid);
+      return ids;
+    }
+
+    const tr = (k, v) => (window.NanoI18n ? NanoI18n.t(k, v) : k);
+    let _batchBusy = false;
+    function refresh() {
+      const st = vrt.status();
+      const p = st.pool.profile;
+      $('profText').textContent = tr('mulProfLine', { env: p.env, tier: p.tier, quant: p.recommendedQuant, max: st.pool.maxModels, gpu: p.gpuName ? (' / GPU: ' + p.gpuName) : '' });
+      const pct = st.pool.budgetBytes > 0 ? Math.min(100, (st.pool.usedBytes / st.pool.budgetBytes) * 100) : 0;
+      $('meterFill').style.width = pct.toFixed(1) + '%';
+      $('memText').textContent = tr('mulMemLine', { used: fmtMB(st.pool.usedBytes), budget: fmtMB(st.pool.budgetBytes), pct: pct.toFixed(1), res: st.pool.count, mnt: st.mounted.length });
+
+      const byId = Object.create(null);
+      for (const m of st.pool.models) byId[m.id] = m;
+      const tb = $('slotBody');
+      tb.textContent = '';
+      for (const item of st.mounted) {
+        const trEl = document.createElement('tr');
+        const info = byId[item.alias];
+        for (const v of [item.alias, item.resident ? tr('mulStateRes') : tr('mulStateVirt'), info ? fmtMB(info.bytes) : '-', info ? info.backend : '-', String(item.pages)]) {
+          const td = document.createElement('td');
+          td.textContent = v;
+          trEl.appendChild(td);
+        }
+        const actTd = document.createElement('td');
+        const rm = document.createElement('button');
+        rm.className = 'sec';
+        rm.textContent = tr('mulBtnUnmount');
+        rm.style.padding = '2px 7px';
+        rm.disabled = _batchBusy || !!activeTeamAbort;
+        rm.addEventListener('click', () => {
+          if (_batchBusy || activeTeamAbort) return;
+          vrt.unmount(item.alias);
+          if (mesh.removeNode) mesh.removeNode(item.alias);
+          if (typeof council !== 'undefined' && council.removeSeat) { council.removeSeat(item.alias); renderCouncilSeats(); }
+          refresh();
+        });
+        actTd.appendChild(rm);
+        trEl.appendChild(actTd);
+        tb.appendChild(trEl);
+      }
+      const totalNodes = st.mounted.length + extIds.length;
+      const busyNow = _batchBusy || !!activeTeamAbort;
+      $('runAllBtn').disabled = busyNow || (st.mounted.length === 0 && extIds.length === 0);
+      $('runPipeBtn').disabled = busyNow || totalNodes < 2;
+      $('runDebateBtn').disabled = busyNow || totalNodes < 2;
+      if ($('clearBtn')) $('clearBtn').disabled = busyNow;
+      if ($('runCouncilBtn')) $('runCouncilBtn').disabled = busyNow;
+      if ($('syncCouncilBtn')) $('syncCouncilBtn').disabled = busyNow;
+      $('extList').textContent = tr('mulExtNodes', { n: extIds.length, list: extIds.length ? (' (' + extIds.join(', ') + ')') : '' });
+    }
+
+    $('addExtBtn').addEventListener('click', () => {
+      const kind = $('extKind').value;
+      const id = $('extId').value.trim() || (kind + '-' + (extIds.length + 1));
+      const model = $('extModel').value.trim();
+      const endpoint = $('extUrl').value.trim();
+      const apiKey = $('extKey').value.trim();
+      const prov = NanoJSLLM.createExternalProvider({ kind: kind, model: model || undefined, endpoint: endpoint || undefined, apiKey: apiKey });
+      mesh.addNode(id, prov, { local: false });
+      if (!extIds.includes(id)) extIds.push(id);
+      $('extId').value = '';
+      $('extKey').value = '';
+      refresh();
+    });
+
+    $('runPipeBtn').addEventListener('click', async () => {
+      if (_batchBusy) return;
+      _batchBusy = true;
+      refresh();
+      $('runInfo').textContent = tr('mulPipeRunning'); $('results').textContent = '';
+      try {
+        const ids = await syncMeshNodes();
+        const rawQ = $('prompt').value;
+        const ragCtx = ragLoader.stats().chunks > 0 ? await ragLoader.buildContext(rawQ, 4, 2400) : '';
+        const q = ragCtx ? (ragCtx + '\n\n' + rawQ) : rawQ;
+        const r = await mesh.pipeline(ids, q, { max_tokens: Number($('maxTok').value) || 40, temperature: 0 });
+        for (const s of r.steps) renderCard('Step -> ' + s.id + ' (' + s.ms.toFixed(1) + ' ms)', s.ok ? s.content : tr('msgErrPrefix', { msg: s.why }));
+        $('runInfo').textContent = r.ok ? tr('mulPipeDone') : tr('mulAbortedAt', { at: r.failedAt });
+      } catch (e) {
+        $('runInfo').textContent = tr('msgErrPrefix', { msg: (e && e.message) || e });
+      } finally {
+        _batchBusy = false;
+        refresh();
+      }
+    });
+
+    $('runDebateBtn').addEventListener('click', async () => {
+      if (_batchBusy) return;
+      _batchBusy = true;
+      refresh();
+      $('runInfo').textContent = tr('mulDebateRunning'); $('results').textContent = '';
+      try {
+        const ids = await syncMeshNodes();
+        if (ids.length >= 2) {
+          const rawQ = $('prompt').value;
+          const ragCtx = ragLoader.stats().chunks > 0 ? await ragLoader.buildContext(rawQ, 4, 2400) : '';
+          const q = ragCtx ? (ragCtx + '\n\n' + rawQ) : rawQ;
+          const r = await mesh.debate(ids[0], ids[1], q, { rounds: 2, max_tokens: Number($('maxTok').value) || 40, temperature: 0 });
+          for (const t of r.transcript) renderCard('R' + t.round + ' [' + t.id + '] (' + t.ms.toFixed(1) + ' ms)', t.ok ? t.content : tr('msgErrPrefix', { msg: t.why }));
+        }
+        $('runInfo').textContent = tr('mulDebateDone');
+      } catch (e) {
+        $('runInfo').textContent = tr('msgErrPrefix', { msg: (e && e.message) || e });
+      } finally {
+        _batchBusy = false;
+        refresh();
+      }
+    });
+
+    NanoJSLLM.probe().then(refresh).catch(refresh);
+
+    const _pendingMultiShards = new Map();
+    async function mountFileList(fileList) {
+      const list = Array.from(fileList || []).filter((f) => f && /\.(gguf|safetensors|ppuf|photon)$/i.test(f.name || ''));
+      if (!list.length) return;
+      const g = NanoJSLLM.groupShards(list, _pendingMultiShards);
+      for (const item of g.ready) {
+        const totB = item.shards.reduce((a, s) => a + (s.size || 0), 0);
+        const parsed = item.sharded
+          ? await NanoJSLLM.parseShardedStream(item.shards, { maxBytes: totB + item.shards.length * 2097152 })
+          : await NanoJSLLM.parseStream(item.shards[0], { maxBytes: (item.shards[0].size || 0) + 1024 });
+        if (parsed.ok) vrt.mount(item.baseName || item.shards[0].name, parsed);
+      }
+      if (!g.ready.length && g.pending.length) {
+        const p = g.pending[g.pending.length - 1];
+        $('runInfo').textContent = (window.NanoI18n ? NanoI18n.t('msgShardPending', { name: p.baseName, got: p.got, total: p.total, missing: p.missing.join(', ') }) : (p.baseName + ': ' + p.got + '/' + p.total + ' shards'));
+      }
+      refresh();
+    }
+
+    $('pickBtn').addEventListener('click', () => { $('files').value = ''; $('files').click(); });
+    $('files').addEventListener('change', async () => { const fl = Array.from($('files').files || []); await mountFileList(fl); });
+    window.addEventListener('dragover', (e) => { e.preventDefault(); $('multiDrop').classList.add('over'); });
+    window.addEventListener('dragleave', () => { $('multiDrop').classList.remove('over'); });
+    window.addEventListener('drop', async (e) => {
+      e.preventDefault();
+      $('multiDrop').classList.remove('over');
+      const dropped = NanoJSLLM.extractDropFiles ? await NanoJSLLM.extractDropFiles(e.dataTransfer) : Array.from((e.dataTransfer && e.dataTransfer.files) || []);
+      await mountFileList(dropped);
+    });
+    $('prompt').addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !$('runAllBtn').disabled) { e.preventDefault(); $('runAllBtn').click(); }
+    });
+
+    $('presetBothBtn').addEventListener('click', () => {
+      vrt.mount('js-nano-q4', './model/js-nano.q4_0.gguf');
+      vrt.mount('js-nano-q8', './model/js-nano.q8_0.gguf');
+      refresh();
+    });
+    $('clearBtn').addEventListener('click', () => {
+      if (_batchBusy || activeTeamAbort) return;
+      for (const m of vrt.status().mounted) {
+        vrt.unmount(m.alias);
+        if (mesh.removeNode) mesh.removeNode(m.alias);
+      }
+      for (const eid of extIds.splice(0, extIds.length)) {
+        if (mesh.removeNode) mesh.removeNode(eid);
+      }
+      if (typeof council !== 'undefined' && council.listSeats) {
+        for (const s of council.listSeats()) council.removeSeat(s.id);
+        renderCouncilSeats();
+      }
+      _pendingMultiShards.clear();
+      $('results').textContent = '';
+      refresh();
+    });
+
+    const ragLoader = NanoJSLLM.createRagFolderLoader({ chunkSize: 320, maxTotalBytes: 24 * 1024 * 1024 });
+    const renderRagStatus = () => {
+      const el = $('ragStatusEl');
+      if (!el) return;
+      const st = ragLoader.stats();
+      if (!st.files) { el.dataset.i18nLock = ''; el.textContent = (window.NanoI18n ? NanoI18n.t('ragEmpty') : 'No RAG files'); return; }
+      el.dataset.i18nLock = '1';
+      el.textContent = st.files + ' files · ' + st.chunks + ' chunks · ' + (st.bytes / (1024 * 1024)).toFixed(2) + '/' + Math.round(st.budgetBytes / (1024 * 1024)) + ' MB';
+    };
+    const _ragProg = (p) => { const el = $('ragStatusEl'); if (el) { el.dataset.i18nLock = '1'; el.textContent = 'RAG ' + p.done + '/' + p.total + '...'; } };
+    $('ragAddFilesBtn').addEventListener('click', () => $('ragFilesIn').click());
+    $('ragFilesIn').addEventListener('change', async () => { await ragLoader.ingestFileList($('ragFilesIn').files, null, _ragProg); $('ragFilesIn').value = ''; renderRagStatus(); });
+    $('ragAddFolderBtn').addEventListener('click', async () => {
+      if (typeof window.showDirectoryPicker === 'function') {
+        try { const dh = await window.showDirectoryPicker({ mode: 'read' }); await ragLoader.ingestDirectoryHandle(dh, _ragProg); renderRagStatus(); return; }
+        catch (e) { if (e && e.name === 'AbortError') return; }
+      }
+      $('ragFolderIn').click();
+    });
+    $('ragFolderIn').addEventListener('change', async () => { await ragLoader.ingestFileList($('ragFolderIn').files, null, _ragProg); $('ragFolderIn').value = ''; renderRagStatus(); });
+    $('ragClearBtn').addEventListener('click', () => { ragLoader.clear(); renderRagStatus(); });
+    $('ragDropZone').addEventListener('dragover', (e) => { e.preventDefault(); e.stopPropagation(); $('multiDrop').classList.remove('over'); $('ragDropZone').classList.add('over'); });
+    $('ragDropZone').addEventListener('dragleave', () => { $('ragDropZone').classList.remove('over'); });
+    $('ragDropZone').addEventListener('drop', async (e) => { e.preventDefault(); e.stopPropagation(); $('multiDrop').classList.remove('over'); $('ragDropZone').classList.remove('over'); await ragLoader.ingestDataTransfer(e.dataTransfer, _ragProg); renderRagStatus(); });
+
+    $('runAllBtn').addEventListener('click', async () => {
+      if (_batchBusy) return;
+      const st = vrt.status();
+      const totalTargets = st.mounted.length + extIds.length;
+      if (!totalTargets) return;
+      _batchBusy = true;
+      refresh();
+      $('runInfo').textContent = tr('mulRunning');
+      $('results').textContent = '';
+      try {
+        const rawQ = $('prompt').value;
+        const ragCtx = ragLoader.stats().chunks > 0 ? await ragLoader.buildContext(rawQ, 4, 2400) : '';
+        const q = ragCtx ? (ragCtx + '\n\n' + rawQ) : rawQ;
+        const maxTok = Number($('maxTok').value) || 40;
+        const quota = Math.max(Number($('quota').value) || 2000, maxTok);
+        vrt.createTenant('user-vm', { quotaTokens: quota, maxTokensPerCall: maxTok });
+
+        const batchEta = NanoJSLLM.createEtaTracker();
+        batchEta.start(0, totalTargets);
+        let doneIdx = 0;
+        for (let mi = 0; mi < st.mounted.length; mi++) {
+          const item = st.mounted[mi];
+          const stPre = batchEta.state();
+          $('runInfo').textContent = tr('mulRunningProg', { cur: doneIdx + 1, total: totalTargets, name: item.alias, eta: doneIdx > 0 ? tr('mulEtaSuffix', { eta: stPre.etaSec.toFixed(1) }) : '...' });
+          const t0 = performance.now();
+          const r = await vrt.exec('user-vm', item.alias, { messages: [{ role: 'user', content: q }], max_tokens: maxTok, temperature: 0, seed: 1 });
+          const ms = performance.now() - t0;
+          batchEta.step(1); doneIdx++;
+          renderCard(item.alias + (r.ok ? (' (' + ms.toFixed(1) + ' ms' + (r.pagedIn ? tr('mulPagedIn') : '') + ')') : (' (' + tr('msgErrPrefix', { msg: r.why }) + ')')), r.ok ? r.response.choices[0].message.content : r.why);
+          refresh();
+        }
+        for (let ei = 0; ei < extIds.length; ei++) {
+          const eid = extIds[ei];
+          const stPre = batchEta.state();
+          $('runInfo').textContent = tr('mulRunningProg', { cur: doneIdx + 1, total: totalTargets, name: eid, eta: doneIdx > 0 ? tr('mulEtaSuffix', { eta: stPre.etaSec.toFixed(1) }) : '...' });
+          const r = await mesh.ask(eid, { messages: [{ role: 'user', content: q }], max_tokens: maxTok, temperature: 0 });
+          batchEta.step(1); doneIdx++;
+          renderCard(eid + (r.ok ? (' (' + r.ms.toFixed(1) + ' ms / ' + tr('mulExtTag') + ')') : (' (' + tr('msgErrPrefix', { msg: r.why }) + ')')), r.ok ? r.content : r.why);
+        }
+        $('runInfo').textContent = tr('mulDone');
+      } catch (e) {
+        $('runInfo').textContent = tr('msgErrPrefix', { msg: (e && e.message) || e });
+      } finally {
+        _batchBusy = false;
+        refresh();
+      }
+    });
+
+    /* モデル会議・配置・まとめ役・ハルシネーション防止 UI */
+    const council = NanoJSLLM.createModelCouncil({ layout: 'roundtable' });
+    const roleMap = Object.create(null);
+    const defaultRoles = ['proposer', 'critic', 'fact_checker', 'moderator', 'specialist'];
+    const roleKeys = { proposer: 'mulRoleProposer', critic: 'mulRoleCritic', fact_checker: 'mulRoleFact', specialist: 'mulRoleSpec', moderator: 'mulRoleMod' };
+    const roleLabel = (rk) => tr(roleKeys[rk] || rk);
+
+    function renderCouncilSeats() {
+      const stage = $('councilStage'), rolesEl = $('councilRoles');
+      stage.textContent = ''; rolesEl.textContent = '';
+      const seats = council.listSeats();
+      if (!seats.length) {
+        const empty = document.createElement('div');
+        empty.className = 'note'; empty.style.padding = '12px';
+        empty.textContent = tr('mulCouncilEmpty');
+        stage.appendChild(empty);
+        return;
+      }
+      for (const s of seats) {
+        const pin = document.createElement('div');
+        pin.style.cssText = 'position:absolute;transform:translate(-50%,-50%);padding:4px 8px;border:1px solid var(--ink);font-size:0.75rem;font-family:ui-monospace,Consolas,monospace;white-space:nowrap;background:' + (s.role === 'moderator' ? 'var(--ink);color:var(--paper);font-weight:700;' : 'var(--paper);color:var(--ink);');
+        pin.style.left = (s.position.x * 100).toFixed(1) + '%';
+        pin.style.top = (s.position.y * 100).toFixed(1) + '%';
+        pin.textContent = s.name + ' [' + roleLabel(s.role) + ']';
+        stage.appendChild(pin);
+
+        const row = document.createElement('div');
+        row.className = 'row'; row.style.marginBottom = '6px'; row.style.justifyContent = 'space-between';
+        const lbl = document.createElement('span');
+        lbl.style.fontFamily = 'ui-monospace,Consolas,monospace'; lbl.style.fontSize = '0.8rem';
+        lbl.textContent = s.name;
+        const sel = document.createElement('select');
+        sel.setAttribute('aria-label', 'Role for ' + s.name);
+        for (const rk of Object.keys(roleKeys)) {
+          const op = document.createElement('option'); op.value = rk; op.textContent = roleLabel(rk);
+          if (rk === s.role) op.selected = true;
+          sel.appendChild(op);
+        }
+        sel.addEventListener('change', () => {
+          roleMap[s.id] = sel.value;
+          const eng = vrt.loader.get(s.id) || (mesh.getNode ? mesh.getNode(s.id) : null);
+          if (eng) { council.addSeat({ id: s.id, name: s.name, engine: eng, role: sel.value }); council.setLayout($('councilLayout').value); renderCouncilSeats(); }
+        });
+        row.appendChild(lbl); row.appendChild(sel);
+        rolesEl.appendChild(row);
+      }
+    }
+
+    async function syncCouncilSeats() {
+      const ids = await syncMeshNodes();
+      for (const old of council.listSeats()) council.removeSeat(old.id);
+      ids.forEach((id, idx) => {
+        const eng = vrt.loader.get(id) || (mesh.getNode ? mesh.getNode(id) : null);
+        if (!eng) return;
+        const role = roleMap[id] || (idx === ids.length - 1 && ids.length >= 2 ? 'moderator' : defaultRoles[idx % defaultRoles.length]);
+        roleMap[id] = role;
+        council.addSeat({ id: id, name: id, engine: eng, role: role });
+      });
+      council.setLayout($('councilLayout').value);
+      renderCouncilSeats();
+      $('councilStatus').textContent = tr('mulCouncilSeated', { n: council.listSeats().length });
+    }
+
+    $('syncCouncilBtn').addEventListener('click', syncCouncilSeats);
+    $('councilLayout').addEventListener('change', () => { council.setLayout($('councilLayout').value); renderCouncilSeats(); });
+    $('runCouncilBtn').addEventListener('click', async () => {
+      if (_batchBusy || activeTeamAbort) return;
+      if (!council.listSeats().length) await syncCouncilSeats();
+      if (!council.listSeats().length) { $('councilStatus').textContent = tr('mulCouncilNeedMount'); return; }
+      _batchBusy = true;
+      refresh();
+      $('runCouncilBtn').disabled = true;
+      $('councilOutput').textContent = '';
+      $('councilStatus').textContent = tr('mulCouncilRunning');
+      try {
+        const rawQ = $('prompt').value;
+        const ragCtx = ragLoader.stats().chunks > 0 ? await ragLoader.buildContext(rawQ, 4, 2400) : '';
+        const manualCtx = $('councilCtx').value.trim();
+        const combinedCtx = [manualCtx, ragCtx].filter(Boolean).join('\n\n');
+        const res = await council.discuss(rawQ, {
+          rounds: Number($('councilRounds').value) || 2,
+          context: combinedCtx,
+          maxTokens: Number($('maxTok').value) || 96,
+          onPhase: (p) => { $('councilStatus').textContent = p.phase === 'round' ? tr('mulCouncilRound', { round: p.round, total: p.totalRounds }) : (p.phase === 'verify' ? tr('mulCouncilVerify') : tr('mulCouncilSynth')); }
+        });
+        const out = $('councilOutput');
+        if (!res || res.ok === false || !res.verification) {
+          $('councilStatus').textContent = tr('mulCouncilErr', { why: (res && res.why) || 'unknown' });
+          return;
+        }
+        const v = res.verification;
+        const badge = document.createElement('div');
+        badge.className = 'res-box'; badge.style.marginBottom = '10px';
+        badge.style.borderLeft = '4px solid ' + (v.consensusLevel === 'high' ? 'var(--ok)' : v.consensusLevel === 'medium' ? 'var(--warn)' : 'var(--danger)');
+        const bH = document.createElement('div'); bH.className = 'res-head';
+        bH.textContent = tr('mulCouncilResultHead', { conf: Math.round(v.confidence * 100), risk: Math.round(v.hallucinationRisk * 100), level: v.consensusLevel.toUpperCase(), ms: res.ms });
+        const bB = document.createElement('div'); bB.className = 'res-body'; bB.textContent = res.synthesis;
+        badge.appendChild(bH); badge.appendChild(bB);
+        if (v.agreedFacts.length || v.disputedPoints.length || v.ungroundedFlags.length) {
+          const det = document.createElement('div'); det.className = 'note'; det.style.marginTop = '8px';
+          det.textContent = tr('mulCouncilDetails', { agreed: v.agreedFacts.length, disputed: v.disputedPoints.length, ungrounded: v.ungroundedFlags.length });
+          badge.appendChild(det);
+        }
+        out.appendChild(badge);
+        const grid = document.createElement('div'); grid.className = 'grid';
+        for (const t of res.transcript) {
+          const c = document.createElement('div'); c.className = 'res-box';
+          const h = document.createElement('div'); h.className = 'res-head';
+          h.textContent = 'R' + t.round + ' | ' + t.name + ' [' + roleLabel(t.role) + ']';
+          const b = document.createElement('div'); b.className = 'res-body'; b.textContent = t.text;
+          c.appendChild(h); c.appendChild(b); grid.appendChild(c);
+        }
+        out.appendChild(grid);
+        $('councilStatus').textContent = tr('mulCouncilDone', { ms: res.ms });
+      } catch (e) {
+        $('councilStatus').textContent = tr('msgErrPrefix', { msg: (e && e.message) || e });
+      } finally {
+        _batchBusy = false;
+        $('runCouncilBtn').disabled = false;
+        refresh();
+      }
+    });
+    renderCouncilSeats();
+
+    /* SSD 仮想化メモリ対応 Claude 風マルチエージェントチーム UI (Workspace + Best-of-N + Episodic Memory + Live Streaming) */
+    let teamWorkspace = null;
+    let activeTeamAbort = null;
+    let lastTeamTel = { backend: 'auto', activeAgent: '-', hibernatedAgents: 0, ssdSwaps: 0, kvSwaps: 0, ssdBytesWritten: 0, peakRamBytes: 0 };
+    const teamTasksMap = new Map();
+
+    function updateTeamWsStatus() {
+      const el = $('teamWsStatus');
+      if (!el) return;
+      if (!teamWorkspace) {
+        el.dataset.i18nLock = '';
+        el.textContent = tr('teamWsNone');
+        if ($('teamWsZipBtn')) $('teamWsZipBtn').disabled = true;
+      } else {
+        const st = teamWorkspace.stats();
+        el.dataset.i18nLock = '1';
+        el.textContent = 'Workspace: ' + st.root + ' (' + st.files + ' files)';
+        if ($('teamWsZipBtn')) $('teamWsZipBtn').disabled = st.files === 0;
+      }
+    }
+    if ($('teamWsBtn')) {
+      $('teamWsBtn').addEventListener('click', async () => {
+        if (typeof window.showDirectoryPicker === 'function') {
+          try {
+            const dh = await window.showDirectoryPicker({ mode: 'readwrite' });
+            if (!teamWorkspace) teamWorkspace = NanoJSLLM.createWorkspace({ name: dh.name || 'team-project' });
+            await teamWorkspace.attachDirectoryHandle(dh);
+            updateTeamWsStatus();
+            return;
+          } catch (e) { if (e && e.name === 'AbortError') return; }
+        }
+        if (!teamWorkspace) teamWorkspace = NanoJSLLM.createWorkspace({ name: 'team-project' });
+        updateTeamWsStatus();
+      });
+    }
+    if ($('teamWsZipBtn')) {
+      $('teamWsZipBtn').addEventListener('click', () => {
+        if (!teamWorkspace) return;
+        const z = teamWorkspace.exportZip();
+        const u8 = z && (z.u8 || z);
+        if (!u8 || !u8.byteLength) return;
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([u8], { type: 'application/zip' }));
+        a.download = (teamWorkspace.name() || 'team-workspace') + '.zip';
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      });
+    }
+    if ($('teamClearMemBtn')) {
+      $('teamClearMemBtn').addEventListener('click', async () => {
+        await buildTeamInstance().clearMemory();
+        $('teamStatus').textContent = tr('btnTeamClearMem') + ' OK';
+      });
+    }
+
+    function renderTeamTelemetry(tel) {
+      if (tel) lastTeamTel = Object.assign({}, lastTeamTel, tel);
+      const el = $('teamTelemetry');
+      if (!el) return;
+      el.dataset.i18nLock = '1';
+      el.textContent = tr('teamTelFmt', {
+        backend: lastTeamTel.backend || 'auto',
+        active: lastTeamTel.activeAgent || '-',
+        hib: lastTeamTel.hibernatedAgents || 0,
+        swaps: lastTeamTel.ssdSwaps || 0,
+        kv: lastTeamTel.kvSwaps || 0,
+        kb: ((lastTeamTel.ssdBytesWritten || 0) / 1024).toFixed(1),
+        ram: ((lastTeamTel.peakRamBytes || 0) / 1024).toFixed(1)
+      });
+    }
+
+    function renderTeamTasks() {
+      const box = $('teamTasksEl');
+      if (!box) return;
+      box.textContent = '';
+      if (!teamTasksMap.size) {
+        const emp = document.createElement('div');
+        emp.className = 'note';
+        emp.textContent = '-';
+        box.appendChild(emp);
+        return;
+      }
+      for (const tk of teamTasksMap.values()) {
+        const row = document.createElement('div');
+        row.style.cssText = 'padding:5px 7px;margin-bottom:5px;border:1px solid var(--line);border-left:3px solid ' + (tk.status === 'done' ? 'var(--ok)' : (tk.status === 'in_progress' ? 'var(--gold)' : (tk.status === 'failed' ? 'var(--danger)' : 'var(--line-strong)'))) + ';border-radius:5px;background:var(--paper);';
+        const head = document.createElement('div');
+        head.style.cssText = 'font-weight:600;font-family:ui-monospace,Consolas,monospace;font-size:0.77rem;';
+        const depTxt = (tk.dependsOn && tk.dependsOn.length) ? (' <- ' + tk.dependsOn.join(',')) : '';
+        head.textContent = '[' + tk.status.toUpperCase() + '] ' + tk.id + ' (' + tk.role + depTxt + ') ' + tk.title;
+        row.appendChild(head);
+        if (tk.resultSummary) {
+          const sum = document.createElement('div');
+          sum.className = 'note';
+          sum.style.marginTop = '2px';
+          sum.textContent = tk.resultSummary.slice(0, 220) + (tk.resultSummary.length > 220 ? '...' : '');
+          row.appendChild(sum);
+        }
+        box.appendChild(row);
+      }
+    }
+
+    const _teamLogLines = [];
+    let _teamLogRaf = 0, _liveBuf = '', _liveRaf = 0;
+    function flushTeamLog() {
+      _teamLogRaf = 0;
+      const el = $('teamBoardEl');
+      if (!el) return;
+      el.textContent = _teamLogLines.join('\n');
+      el.scrollTop = el.scrollHeight;
+    }
+    function appendTeamLog(line) {
+      _teamLogLines.push(line);
+      if (_teamLogLines.length > 400) _teamLogLines.splice(0, _teamLogLines.length - 400);
+      if (!_teamLogRaf) {
+        if (typeof requestAnimationFrame === 'function') _teamLogRaf = requestAnimationFrame(flushTeamLog);
+        else flushTeamLog();
+      }
+    }
+    function flushLiveEl() {
+      _liveRaf = 0;
+      const el = $('teamLiveEl');
+      if (!el) return;
+      el.textContent = _liveBuf;
+      el.scrollTop = el.scrollHeight;
+    }
+
+    function buildTeamInstance() {
+      const extMap = Object.create(null);
+      for (let i = 0; i < extIds.length; i++) {
+        const n = mesh.getNode ? mesh.getNode(extIds[i]) : null;
+        if (n) extMap[extIds[i]] = n;
+      }
+      return NanoJSLLM.createSsdAgentTeam({
+        ssdCache: teamSsdCache,
+        virtualRuntime: vrt,
+        engines: extMap,
+        workspace: teamWorkspace,
+        rag: ragLoader.stats().chunks > 0 ? ragLoader : null,
+        maxActiveEngines: Number($('teamMaxRes').value) || 1,
+        bestOfN: Number($('teamBestOfN') ? $('teamBestOfN').value : 1) || 1,
+        episodicMemory: $('teamEpisodic') ? !!$('teamEpisodic').checked : true,
+        swapKvToSsd: true,
+        trimOnHibernate: true,
+        teamPreset: $('teamPreset').value,
+        strategy: $('teamStrategy').value
+      });
+    }
+
+    async function refreshSavedRuns() {
+      const sel = $('teamSavedRuns');
+      if (!sel) return;
+      const tmp = buildTeamInstance();
+      const runs = await tmp.listRuns().catch(() => []);
+      sel.textContent = '';
+      if (!runs.length) {
+        const op = document.createElement('option');
+        op.value = '';
+        op.textContent = tr('teamNoRuns');
+        sel.appendChild(op);
+        return;
+      }
+      for (const r of runs) {
+        const op = document.createElement('option');
+        op.value = r.runId;
+        op.textContent = '[' + r.status + '] ' + r.runId + ' (' + r.tasksDone + '/' + r.tasksTotal + ') ' + (r.goal || '').slice(0, 42);
+        sel.appendChild(op);
+      }
+    }
+
+    function setTeamControlsLocked(locked) {
+      for (const id of ['runTeamBtn', 'resumeTeamBtn', 'delTeamRunBtn', 'teamPreset', 'teamStrategy', 'teamMaxRes', 'teamBestOfN', 'teamEpisodic', 'teamWsBtn', 'teamClearMemBtn', 'clearBtn', 'runCouncilBtn', 'syncCouncilBtn']) {
+        const el = $(id); if (el) el.disabled = !!locked;
+      }
+      if ($('teamWsZipBtn')) $('teamWsZipBtn').disabled = !!locked || !teamWorkspace || teamWorkspace.stats().files === 0;
+      if ($('stopTeamBtn')) $('stopTeamBtn').disabled = !locked;
+    }
+
+    async function executeTeamRun(resumeRunId) {
+      const st = vrt.status();
+      if (!st.mounted.length && !extIds.length) {
+        $('teamStatus').dataset.i18nLock = '1';
+        $('teamStatus').textContent = tr('teamNeedModel');
+        return;
+      }
+      if (_batchBusy || activeTeamAbort) return;
+      const team = buildTeamInstance();
+      _batchBusy = true;
+      activeTeamAbort = new AbortController();
+      setTeamControlsLocked(true);
+      refresh();
+      $('teamOutput').textContent = '';
+      const liveEl = $('teamLiveEl');
+      _liveBuf = '';
+      if (liveEl) { liveEl.style.display = 'block'; liveEl.textContent = ''; }
+      teamTasksMap.clear();
+      _teamLogLines.length = 0;
+      $('teamBoardEl').textContent = '';
+      if (resumeRunId && typeof team.inspectRun === 'function') {
+        const prevMf = await team.inspectRun(resumeRunId).catch(() => null);
+        if (prevMf) {
+          if (Array.isArray(prevMf.tasks)) for (const tk of prevMf.tasks) teamTasksMap.set(tk.id, tk);
+          if (Array.isArray(prevMf.board)) for (const m of prevMf.board) _teamLogLines.push('[BOARD ' + m.from + '->' + m.to + '] ' + String(m.text || '').slice(0, 180));
+          if (prevMf.telemetry) renderTeamTelemetry(prevMf.telemetry);
+          flushTeamLog();
+        }
+      }
+      renderTeamTasks();
+      $('teamStatus').dataset.i18nLock = '1';
+      $('teamStatus').textContent = tr('mulRunning');
+      let liveAgent = '';
+      const hooks = {
+        signal: activeTeamAbort.signal,
+        preset: $('teamPreset').value,
+        strategy: $('teamStrategy').value,
+        maxActiveEngines: Number($('teamMaxRes').value) || 1,
+        bestOfN: Number($('teamBestOfN') ? $('teamBestOfN').value : 1) || 1,
+        episodicMemory: $('teamEpisodic') ? !!$('teamEpisodic').checked : true,
+        maxTokens: Math.max(64, Number($('maxTok').value) || 128),
+        context: $('councilCtx').value.trim(),
+        onTelemetry: (tel) => renderTeamTelemetry(tel),
+        onPhase: (p) => appendTeamLog('[PHASE] ' + p.phase + (p.taskId ? (' -> ' + p.taskId + ' (' + p.role + (p.parallel ? ', parallel' : '') + ')') : '')),
+        onAgentWake: (w) => { appendTeamLog('[WAKE] ' + w.agentId + ' (' + w.role + (w.modelAlias ? (' @ ' + w.modelAlias) : '') + (w.kvRestored ? ', SSD KV restored' : '') + ')'); refresh(); },
+        onAgentHibernate: (h) => { appendTeamLog('[HIBERNATE->SSD] ' + h.agentId + ' (state ' + (h.stateBytes / 1024).toFixed(1) + ' KB' + (h.kvSaved ? (', KV ' + (h.kvBytes / 1024).toFixed(1) + ' KB') : '') + ')'); refresh(); },
+        onToolStart: (ev) => appendTeamLog('[TOOL] ' + ev.agentId + ' -> ' + (ev.call && ev.call.name ? ev.call.name : '')),
+        onToken: (ev) => {
+          if (!liveEl) return;
+          if (ev.agentId !== liveAgent) { liveAgent = ev.agentId; _liveBuf = '[' + ev.agentId + '] '; }
+          _liveBuf += ev.token;
+          if (_liveBuf.length > 2000) _liveBuf = _liveBuf.slice(-1600);
+          if (!_liveRaf) {
+            if (typeof requestAnimationFrame === 'function') _liveRaf = requestAnimationFrame(flushLiveEl);
+            else flushLiveEl();
+          }
+        },
+        onTaskUpdate: (tk) => { teamTasksMap.set(tk.id, tk); renderTeamTasks(); },
+        onMessage: (m) => appendTeamLog('[BOARD ' + m.from + '->' + m.to + '] ' + m.text.slice(0, 180))
+      };
+      try {
+        const res = resumeRunId
+          ? await team.resume(resumeRunId, hooks)
+          : await team.run($('prompt').value, hooks);
+        flushTeamLog();
+        if (res && Array.isArray(res.tasks)) {
+          teamTasksMap.clear();
+          for (const tk of res.tasks) teamTasksMap.set(tk.id, tk);
+          renderTeamTasks();
+        }
+        if (res && res.telemetry) renderTeamTelemetry(res.telemetry);
+        const out = $('teamOutput');
+        if (res && (res.synthesis || (res.scratchKeys && res.scratchKeys.length))) {
+          const card = document.createElement('div');
+          card.className = 'res-box';
+          card.style.borderLeft = '4px solid ' + (res.ok ? 'var(--ok)' : 'var(--warn)');
+          const hd = document.createElement('div');
+          hd.className = 'res-head';
+          const v = res.verification;
+          const extraTags = [];
+          if (res.telemetry && res.telemetry.episodicHits) extraTags.push('Mem:' + res.telemetry.episodicHits);
+          if (res.telemetry && res.telemetry.bestOfNCandidates) extraTags.push('BoN:' + res.telemetry.bestOfNCandidates);
+          if (res.telemetry && res.telemetry.parallelWaves) extraTags.push('Par:' + res.telemetry.parallelWaves);
+          hd.textContent = 'Lead Synthesis (' + res.runId + ' · ' + res.ms + ' ms' + (v ? (' · Conf ' + Math.round(v.confidence * 100) + '% · Risk ' + Math.round(v.hallucinationRisk * 100) + '%') : '') + (extraTags.length ? (' · ' + extraTags.join(' ')) : '') + ')';
+          const bd = document.createElement('div');
+          bd.className = 'res-body';
+          bd.textContent = res.synthesis || (res.aborted ? '(paused)' : '(no synthesis)');
+          card.appendChild(hd);
+          card.appendChild(bd);
+          if (res.scratchKeys && res.scratchKeys.length) {
+            const scRow = document.createElement('div');
+            scRow.className = 'row';
+            scRow.style.marginTop = '8px';
+            scRow.style.gap = '6px';
+            const scViewer = document.createElement('pre');
+            scViewer.style.cssText = 'display:none;margin-top:6px;padding:8px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--field);font-size:0.76rem;max-height:220px;overflow:auto;white-space:pre-wrap;';
+            for (const s of res.scratchKeys) {
+              const btn = document.createElement('button');
+              btn.type = 'button';
+              btn.className = 'sec';
+              btn.style.cssText = 'padding:2px 8px;font-size:0.74rem;';
+              btn.textContent = s.key + ' (' + (s.bytes / 1024).toFixed(1) + ' KB)';
+              btn.addEventListener('click', async () => {
+                const rawTxt = await team.readScratch(res.runId, s.key);
+                const dispTxt = rawTxt && rawTxt.length > 65536 ? (rawTxt.slice(0, 65536) + '\n...(truncated, total ' + rawTxt.length + ' chars)') : (rawTxt || '(empty)');
+                scViewer.style.display = 'block';
+                scViewer.textContent = '=== SSD Scratchpad: ' + s.key + ' ===\n' + dispTxt;
+              });
+              scRow.appendChild(btn);
+            }
+            card.appendChild(scRow);
+            card.appendChild(scViewer);
+          }
+          out.appendChild(card);
+        }
+        updateTeamWsStatus();
+        const doneN = (res && res.tasks) ? res.tasks.filter((t) => t.status === 'done').length : 0;
+        const totN = (res && res.tasks) ? res.tasks.length : 0;
+        if (res && res.aborted) {
+          $('teamStatus').textContent = tr('teamStatusPaused', { runId: res.runId });
+        } else if (res && res.ok) {
+          $('teamStatus').textContent = tr('teamStatusDone', { done: doneN, total: totN, swaps: (res.telemetry && res.telemetry.ssdSwaps) || 0, ms: res.ms });
+        } else {
+          $('teamStatus').textContent = tr('msgErrPrefix', { msg: (res && res.why) || 'failed' });
+        }
+      } catch (e) {
+        $('teamStatus').textContent = tr('msgErrPrefix', { msg: (e && e.message) || e });
+      } finally {
+        _batchBusy = false;
+        activeTeamAbort = null;
+        if (_liveRaf && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(_liveRaf); _liveRaf = 0; }
+        if (liveEl) liveEl.style.display = 'none';
+        setTeamControlsLocked(false);
+        updateTeamWsStatus();
+        refresh();
+        await refreshSavedRuns();
+      }
+    }
+
+    $('runTeamBtn').addEventListener('click', () => executeTeamRun(null));
+    $('resumeTeamBtn').addEventListener('click', () => {
+      const rid = $('teamSavedRuns').value;
+      if (rid) executeTeamRun(rid);
+    });
+    $('delTeamRunBtn').addEventListener('click', async () => {
+      const rid = $('teamSavedRuns').value;
+      if (!rid) return;
+      await buildTeamInstance().deleteRun(rid);
+      await refreshSavedRuns();
+    });
+    $('stopTeamBtn').addEventListener('click', () => {
+      if (activeTeamAbort) activeTeamAbort.abort();
+    });
+    teamSsdCache.backend().then((b) => renderTeamTelemetry({ backend: b })).catch(() => renderTeamTelemetry());
+    renderTeamTasks();
+    refreshSavedRuns();
+
+    if ($('langSel')) $('langSel').addEventListener('change', () => { refresh(); renderCouncilSeats(); renderTeamTelemetry(); updateTeamWsStatus(); refreshSavedRuns(); });
+    window.addEventListener('pagehide', (ev) => {
+      if (ev && ev.persisted) return;
+      try { if (activeTeamAbort) activeTeamAbort.abort(); } catch (_) {}
+      try { for (const m of vrt.status().mounted) vrt.unmount(m.alias); } catch (_) {}
+    });
+  </script>
+  <template data-nj-wm="1">NJWM1|b32:PMRGC5LUNBXXE4ZCHJNSE23LHEZDQN3MN4RCYISQNBXWK3TJPBPUCUCUEJOSYITCOVUWYZC7NFSCEORCGQ4TOZLEGNSDQOBRMJSWMYTFGI3GENJUGA4TQY3CGFQTSMZSHFTCELBCMNXW45DFNZ2F643IMEZDKNRCHIRGEZTGMM3WIMBUGRTDKYZWMU2WIYRUGFSWEMRQMQYWGMRZMM2TCYJQGM2TSOBVGU2TAZJRGZSTMMRXGIYGGYRSHFTDQZBQHE3TQYJRHERCYITGNFWGKIR2EJWXK3DUNEXGQ5DNNQRCYITGN5ZG2YLUEI5CE3TBNZXWU43MNRWS24DSN53GK3TBNZRWKLLWGERCYITQOVRGY2LDL5VWK6JCHIRDSODEHAYTSNLDMVSDGZBRGQYTCNJXMZSTQODGHAZTGNZXMU2TOODFHFRGIYZUHA2DQOJSGU2GCNDDHBRGEZRQGVRWMNJSGQ3TEMTCMERCYITTNFTW4YLUOVZGKIR2EJSTSOLBHFRTAYZUGJSTSMJZHBSGEZRXMQZDCNZTGZRWGN3GMEYTONRTMRRDIMTCMQ4TCZRUMEYWIYTEGQYTMY3BGFTDOZJRMVSWEYZXGY4WIYZUMFSWIZLBMQ3DGOJTME3WIMLGMUZDEMJSGYYDCOJQGZQTSMJTGQ3DSM3FGVSDKYTGGVRTEMZZGMZDOMBSMJRTIMZZGI3DAYJCPU|ENDNJWM1</template>
+  <!-- NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiI0OTdlZDNkODgxYmVmYmUyNmI1NDA5OGNiMWE5MzI5ZiIsImNvbnRlbnRfc2hhMjU2IjoiYmZmYzdkMDQ0ZjVjNmU1ZGI0MWViMjBkMWMyOWM1MWEwMzU5ODU1NTBlMTZlNjI3MjBjYjI5ZjhkMDk3OGExOSIsImZpbGUiOiJtdWx0aS5odG1sIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiOThkODE5NWNlZDNkMTQxMTU3ZmU4OGY4MzM3N2U1NzhlOWJkYzQ4NDg5MjU0YTRjOGJiZjA1Y2Y1MjQ3MjJiYSIsInNpZ25hdHVyZSI6ImU5OWE5YzBjNDJlOTE5OGRiZjdkMjE3MzZjYzdmYTE3NjNkYjQyYmQ5MWY0YTFkYmQ0MTZjYTFmN2UxZWViYzc2OWRjNGFlZGVhZDYzOTNhN2QxZmUyMjEyNjAxOTA2YTkxMzQ2OTNlNWQ1YmY1YzIzOTMyNzAyYmM0MzkyNjBhIn0|ENDNJWM1 -->
+</body>
+</html>

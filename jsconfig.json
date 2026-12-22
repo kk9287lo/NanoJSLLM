@@ -1,0 +1,24 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ES2022",
+    "moduleResolution": "bundler",
+    "lib": ["ES2022", "DOM", "WebWorker"],
+    "allowJs": true,
+    "checkJs": false,
+    "noEmit": true,
+    "strict": false
+  },
+  "include": [
+    "nanojsllm.js",
+    "index.mjs",
+    "index.d.ts",
+    "src/**/*.js",
+    "src/esm/**/*.mjs",
+    "bin/**/*.mjs",
+    "scripts/**/*.mjs"
+  ],
+  "exclude": [
+    "model/**"
+  ]
+}

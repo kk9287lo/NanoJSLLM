@@ -1,0 +1,28 @@
+[package]
+name = "nanojsllm-uefi"
+version = "2.0.0"
+edition = "2024"
+description = "Zero-OS, Zero-Linux, Zero-Crate Pure-Rust Bare-Metal UEFI AI Computer (BOOTX64.EFI)"
+license = "MPL-2.0"
+
+[lib]
+name = "nanojsllm_uefi"
+path = "src/lib.rs"
+
+[[bin]]
+name = "nanojsllm-uefi"
+path = "src/main.rs"
+test = false
+bench = false
+
+[features]
+default = []
+# Enable when building the actual bare-metal UEFI PE32+ image (BOOTX64.EFI)
+uefi-entry = []
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = false

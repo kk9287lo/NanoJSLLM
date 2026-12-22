@@ -1,0 +1,128 @@
+{
+  "format": "nanojsllm-provenance-v1",
+  "authors": [
+    "kk9287lo",
+    "Phoenix_APT"
+  ],
+  "build_id": "497ed3d881befbe26b54098cb1a9329f",
+  "public_key": "98d8195ced3d141157fe88f83377e578e9bdc48489254a4c8bbf05cf524722ba",
+  "files": {
+    "nanojsllm.js": {
+      "content_sha256": "d813dfb8636c201e5d88270de6942e22ad7a1a6bfe98eef792e3f36d184447ce",
+      "layers": 1
+    },
+    "i18n.js": {
+      "content_sha256": "ec680589c23c455f6453d8abfd5d1b765384d25c02cde2da2dc898f282b45e51",
+      "layers": 1
+    },
+    "index.mjs": {
+      "content_sha256": "dd3f1a5322de3c03796d83783856095289623887f440265a3a7f1f76bab3175d",
+      "layers": 1
+    },
+    "index.d.ts": {
+      "content_sha256": "81084a0eb43a46cdee8d24a78c766e169e2fcfbb1c5312b597744d10e2f5b010",
+      "layers": 1
+    },
+    "bin/nanojsllm.mjs": {
+      "content_sha256": "3185e351b51fa13e63b73fadb468053cd7b3f6cb4270bcd0bd21ea0952962532",
+      "layers": 1
+    },
+    "index.html": {
+      "content_sha256": "f0267e2056744b3b8493bf2724b49ca58dd3d2221535b6b293ac4ebe443b43c9",
+      "layers": 5
+    },
+    "chat.html": {
+      "content_sha256": "ad89a12e26dc0dff1462d89051496cff24c627e3f7e9f7c426e9204c44b5fda5",
+      "layers": 5
+    },
+    "editor.html": {
+      "content_sha256": "24b1ab116f4aa8d627eda885d356fafe76d24fcc2f939e4492c5c4ba0153c6dc",
+      "layers": 5
+    },
+    "multi.html": {
+      "content_sha256": "bffc7d044f5c6e5db41eb20d1c29c51a035985550e16e62720cb29f8d0978a19",
+      "layers": 5
+    },
+    "embed.html": {
+      "content_sha256": "dec6f2ef55603ed73f37a6b73b3312da91af96e34529ed04983248fd766f7ef5",
+      "layers": 5
+    },
+    "embed-kit.js": {
+      "content_sha256": "adb4ee87ca6b287e5a98263dd2c5c08dd5f98788501415916fd1c2771c22183b",
+      "layers": 1
+    },
+    "examples/browser-demo.html": {
+      "content_sha256": "f696580d455633fe8b731de8b1c2b1603917bc525e886e1e34e1b95e2a0061cc",
+      "layers": 5
+    },
+    "examples/node-demo.js": {
+      "content_sha256": "efe089d6b40190fa6a435c47ad84d6ca1704e6c71a1c14c1f3a473659cbbfa78",
+      "layers": 1
+    },
+    "test/nanojsllm.test.js": {
+      "content_sha256": "c42267fc517370f726b043bb36bdfb69e3cee46feda90a9091a287ca85d1a6ba",
+      "layers": 1
+    },
+    "src/runtime.js": {
+      "content_sha256": "fc9cd78d7c6828d5c3c235fa239dedffede500134d40c399e1e008dbac53c29a",
+      "layers": 1
+    },
+    "src/quant.js": {
+      "content_sha256": "1dc745651ba6c6948d5649491717ec55097ade8e99ccc6c6eddfb0e4226b4671",
+      "layers": 1
+    },
+    "src/parser.js": {
+      "content_sha256": "f6844da2559a533fb6732fffdbf3441af54e6c8e575f5f28a137ab9d855e1bf5",
+      "layers": 1
+    },
+    "src/engine.js": {
+      "content_sha256": "a6f6e3f2b581fbb10ba3a13a65c2cc4cdee9e456279fcf6bedf80e2ac69274fd",
+      "layers": 1
+    },
+    "src/editor.js": {
+      "content_sha256": "89d33669bf14a290b78a9702097fb31c4577224c712b3843383e1e47cd4b48c9",
+      "layers": 1
+    },
+    "src/mesh.js": {
+      "content_sha256": "858c3acc7f6e468026dd10b03c9169fb85042fbc2ba099170e9b6fae13fc429a",
+      "layers": 1
+    },
+    "src/esm/parser.mjs": {
+      "content_sha256": "4c395dc081bd078ddab99ad265e07c0f6518c5376766bb8d4a9450882bf44629",
+      "layers": 1
+    },
+    "src/esm/quant.mjs": {
+      "content_sha256": "ca87c31751adb053f96a9d8d71e97bdecf0d4ac54b0be6fe773f816f55dccb65",
+      "layers": 1
+    },
+    "src/esm/engine.mjs": {
+      "content_sha256": "5112e10d78a2328622213bc1a596aa97cf1bf5eeaefd75923bccf82affbadae8",
+      "layers": 1
+    },
+    "src/esm/editor.mjs": {
+      "content_sha256": "35de9a688626500c14ce000afb9c20a323a9f35abb1582401fe9f70d6efd1cb0",
+      "layers": 1
+    },
+    "src/esm/mesh.mjs": {
+      "content_sha256": "4a0183411cf91806e39bf9d694d49c86857356a9af08e3ab12cc0dee9a90f486",
+      "layers": 1
+    },
+    "scripts/build.mjs": {
+      "content_sha256": "505f847ae6a9bbc2554f91248d3480d9c167826d59f443a6312d9edc6e96d249",
+      "layers": 1
+    },
+    "scripts/build-bundles.mjs": {
+      "content_sha256": "bbd8d59be01ca994cf5ae3841513e38b779a5aa4b9433c6ad26147283885479d",
+      "layers": 1
+    },
+    "scripts/bench.mjs": {
+      "content_sha256": "701c5ce493a6419706eccca72966f73a939042d0fdddadc51638798729a25d32",
+      "layers": 1
+    },
+    "scripts/watermark.mjs": {
+      "content_sha256": "f9631956cfd6ad0598b460769cfe85637cf56a29a0a4ffe8089604f5d2ac08d1",
+      "layers": 1
+    }
+  },
+  "models": {}
+}

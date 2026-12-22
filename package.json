@@ -1,0 +1,132 @@
+{
+  "name": "nanojsllm",
+  "version": "2.0.0",
+  "author": "kk9287lo (Phoenix_APT)",
+  "description": "Zero-dependency pure JavaScript + Zero-Crate Pure-Rust native LLM runtime, QLoRA/DoRA trainer, MCP 2025-03-26 server/client, and local/external mesh (.gguf/.safetensors/.photon/llama2.c, 34 executable quant formats, CUDA Tensor Core MMA & Graphs, Vulkan SPIR-V 1.3, Apple Metal, Gemma-4/Mamba-2/DeltaNet/ShortConv/MLA, Vision mmproj, MTP/Speculative Draft, Continuous Batching, 30-language UI).",
+  "homepage": "https://github.com/kk9287lo/NanoJSLLM#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/kk9287lo/NanoJSLLM.git"
+  },
+  "bugs": {
+    "url": "https://github.com/kk9287lo/NanoJSLLM/issues"
+  },
+  "funding": {
+    "type": "ko-fi",
+    "url": "https://ko-fi.com/phoenix_apt"
+  },
+  "main": "./nanojsllm.js",
+  "types": "./index.d.ts",
+  "bin": {
+    "nanojsllm": "./bin/nanojsllm.mjs"
+  },
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./index.mjs",
+      "require": "./nanojsllm.js",
+      "default": "./nanojsllm.js"
+    },
+    "./parser": {
+      "types": "./index.d.ts",
+      "import": "./src/esm/parser.mjs",
+      "default": "./src/esm/parser.mjs"
+    },
+    "./quant": {
+      "types": "./index.d.ts",
+      "import": "./src/esm/quant.mjs",
+      "default": "./src/esm/quant.mjs"
+    },
+    "./engine": {
+      "types": "./index.d.ts",
+      "import": "./src/esm/engine.mjs",
+      "default": "./src/esm/engine.mjs"
+    },
+    "./editor": {
+      "types": "./index.d.ts",
+      "import": "./src/esm/editor.mjs",
+      "default": "./src/esm/editor.mjs"
+    },
+    "./mesh": {
+      "types": "./index.d.ts",
+      "import": "./src/esm/mesh.mjs",
+      "default": "./src/esm/mesh.mjs"
+    }
+  },
+  "files": [
+    "nanojsllm.js",
+    "assets/",
+    "src/",
+    "model/js-nano.q4_0.gguf",
+    "model/README.md",
+    "model/ref.json",
+    "i18n.js",
+    "index.mjs",
+    "index.d.ts",
+    "bin/",
+    "scripts/build-uefi.mjs",
+    "uefi/",
+    "index.html",
+    "chat.html",
+    "editor.html",
+    "multi.html",
+    "embed.html",
+    "embed-kit.js",
+    "PROVENANCE.json",
+    "sbom.cdx.json",
+    "README.md",
+    "docs/",
+    "RELEASE_NOTES.md",
+    "VERIFIED_MODELS.md",
+    "LICENSE",
+    "SECURITY.md",
+    "CHANGELOG.md",
+    "CONTRIBUTING.md",
+    "examples/"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "build:bundles": "node scripts/build-bundles.mjs",
+    "bench": "node scripts/bench.mjs",
+    "eval": "node scripts/eval-quality.mjs",
+    "test": "node scripts/verify-bindings.mjs && node test/nanojsllm.test.js && node test/test-mcp.mjs",
+    "test:diff": "node test/cross-runtime-diff.mjs",
+    "verify:bindings": "node scripts/verify-bindings.mjs",
+    "demo": "node examples/node-demo.js",
+    "verify:watermark": "node scripts/watermark.mjs verify",
+    "stamp:watermark": "node scripts/watermark.mjs apply",
+    "shell:build": "cargo build --release --manifest-path shell/Cargo.toml",
+    "shell:test": "cargo test --manifest-path shell/Cargo.toml",
+    "shell:start": "node scripts/shell.mjs",
+    "build:uefi": "node scripts/build-uefi.mjs",
+    "test:uefi": "cargo test --manifest-path uefi/Cargo.toml"
+  },
+  "keywords": [
+    "llm",
+    "transformer",
+    "llama",
+    "safetensors",
+    "gguf",
+    "quantization",
+    "q4_0",
+    "q8_0",
+    "q4_k",
+    "q6_k",
+    "webgpu",
+    "openai-compatible",
+    "model-editor",
+    "model-merging",
+    "slerp",
+    "multi-model",
+    "edge",
+    "cli",
+    "i18n",
+    "zero-dependency",
+    "webworker",
+    "javascript"
+  ],
+  "license": "MPL-2.0",
+  "engines": {
+    "node": ">=16"
+  }
+}

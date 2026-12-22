@@ -1,0 +1,472 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NanoJSLLM Shell (Rust NVMe + WebGPU)</title>
+<link rel="icon" type="image/png" href="/assets/favicon.png">
+<style>
+  :root {
+    --bg: #0f1115; --bar: #161922; --tab: #1f2430; --tab-act: #2a3142;
+    --line: #2d3548; --ink: #e8ecf5; --muted: #9aa4bc; --acc: #4f8cff;
+    --ok: #38c172; --warn: #f6ad55; --err: #f56565;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--ink); font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 12.5px; }
+  .app { display: flex; flex-direction: column; height: 100vh; width: 100vw; }
+  .chrome { background: var(--bar); border-bottom: 1px solid var(--line); display: flex; flex-direction: column; user-select: none; }
+  .tabrow { display: flex; align-items: center; gap: 4px; padding: 5px 8px 0; overflow-x: auto; }
+  .brand { font-weight: 700; font-size: 12px; letter-spacing: 0.04em; color: var(--acc); padding: 0 8px 4px 2px; white-space: nowrap; }
+  .tabs { display: flex; gap: 3px; flex: 1; min-width: 0; }
+  .tab { display: flex; align-items: center; gap: 6px; padding: 5px 10px; background: var(--tab); border: 1px solid var(--line); border-bottom: none; border-radius: 6px 6px 0 0; color: var(--muted); cursor: pointer; white-space: nowrap; font-size: 12px; }
+  .tab.active { background: var(--tab-act); color: var(--ink); font-weight: 600; }
+  .tab .x { opacity: 0.6; font-size: 11px; padding: 0 2px; border-radius: 3px; }
+  .tab .x:hover { opacity: 1; background: rgba(255,255,255,0.12); }
+  .iconbtn { background: var(--tab); border: 1px solid var(--line); color: var(--ink); border-radius: 5px; padding: 4px 8px; cursor: pointer; font-size: 11.5px; white-space: nowrap; }
+  .iconbtn:hover { background: var(--tab-act); }
+  .iconbtn.primary { background: var(--acc); border-color: var(--acc); color: #fff; font-weight: 600; }
+  .iconbtn.warn { border-color: var(--warn); color: var(--warn); }
+  .toolbar { display: flex; align-items: center; gap: 6px; padding: 5px 8px; flex-wrap: wrap; }
+  .sel, .inp { background: var(--bg); border: 1px solid var(--line); color: var(--ink); border-radius: 5px; padding: 4px 8px; font-size: 12px; }
+  .sel { max-width: 310px; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; background: var(--bg); border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; font-size: 11px; color: var(--muted); white-space: nowrap; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); display: inline-block; }
+  .dot.warn { background: var(--warn); }
+  .spacer { flex: 1; }
+  .viewport { position: relative; flex: 1; min-height: 0; background: #fff; }
+  .pane { position: absolute; inset: 0; width: 100%; height: 100%; border: none; display: none; }
+  .pane.active { display: block; }
+  .backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.58); display: none; align-items: center; justify-content: center; z-index: 9999; }
+  .backdrop.open { display: flex; }
+  .modal { background: var(--bar); border: 1px solid var(--line); border-radius: 10px; width: min(740px, 94vw); max-height: 88vh; overflow-y: auto; padding: 16px; box-shadow: 0 20px 50px rgba(0,0,0,0.6); }
+  .modal h2 { margin: 0 0 10px; font-size: 15px; display: flex; align-items: center; justify-content: space-between; }
+  .sec { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
+  .sec h3 { margin: 0 0 6px; font-size: 12.5px; color: var(--acc); }
+  .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 6px; }
+  .row .inp { flex: 1; min-width: 180px; }
+  .dropzone { border: 1.5px dashed var(--line); border-radius: 7px; padding: 12px; text-align: center; color: var(--muted); cursor: pointer; margin-top: 6px; }
+  .dropzone.over { border-color: var(--acc); color: var(--ink); background: rgba(79,140,255,0.1); }
+  .log { font-family: ui-monospace, Consolas, monospace; font-size: 11px; background: #0a0c10; border: 1px solid var(--line); border-radius: 6px; padding: 8px; max-height: 150px; overflow-y: auto; white-space: pre-wrap; color: #cbd5e1; margin-top: 8px; }
+  table.ftbl { width: 100%; border-collapse: collapse; font-size: 11px; font-family: ui-monospace, Consolas, monospace; }
+  table.ftbl td, table.ftbl th { text-align: left; padding: 3px 6px; border-bottom: 1px solid var(--line); color: var(--muted); }
+  table.ftbl td:first-child { color: var(--ink); }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="chrome">
+    <div class="tabrow">
+      <div class="brand">NanoJSLLM-Shell</div>
+      <div class="tabs" id="tabs"></div>
+      <button class="iconbtn" id="btnAddTab" title="New Tab">+</button>
+      <button class="iconbtn" id="btnReload" title="Reload Tab">Reload</button>
+      <button class="iconbtn" id="btnDetach" title="Open Direct Full Page">Direct</button>
+      <button class="iconbtn primary" id="btnOpenUpdate">Update NanoJSLLM</button>
+    </div>
+    <div class="toolbar">
+      <select class="sel" id="modelSel" aria-label="Local model"><option value="">Scanning local models...</option></select>
+      <button class="iconbtn primary" id="btnLoadNvme">Load via Rust NVMe</button>
+      <button class="iconbtn" id="btnPickFile">Browse Local File</button>
+      <button class="iconbtn" id="btnPickFolder">Folder</button>
+      <button class="iconbtn" id="btnSimdBench">SIMD Bench</button>
+      <button class="iconbtn" id="btnClearCache">Trim Rust RAM</button>
+      <div class="spacer"></div>
+      <div class="pill" id="telPill"><span class="dot" id="sabDot"></span><span id="telText">Rust Host Ready</span></div>
+    </div>
+  </div>
+  <div class="viewport" id="viewport"></div>
+</div>
+
+<div class="backdrop" id="updModal">
+  <div class="modal">
+    <h2>
+      <span id="updTitle">NanoJSLLM Zero-Rebuild Hot-Updater</span>
+      <button class="iconbtn" id="btnCloseUpd">Close</button>
+    </h2>
+    <div class="sec">
+      <h3>Active Runtime Provenance</h3>
+      <div id="updMeta" style="font-family:ui-monospace,Consolas,monospace;font-size:11.5px;color:var(--muted);">Loading...</div>
+      <div class="row">
+        <button class="iconbtn primary" id="btnRebuildSrc" style="display:none;">Rebuild nanojsllm.js from src/</button>
+        <button class="iconbtn" id="btnRefreshUpd">Refresh Status</button>
+        <select class="sel" id="snapSel" aria-label="Rollback snapshot" style="min-width:170px;"></select>
+        <button class="iconbtn warn" id="btnRollback">Rollback Snapshot</button>
+      </div>
+    </div>
+    <div class="sec">
+      <h3>1. Drop or Select Updated File (nanojsllm.js / i18n.js / *.html)</h3>
+      <div class="dropzone" id="dropUpd">Drop updated NanoJSLLM runtime file here or click to select (auto-backup + instant hot-swap)</div>
+      <input type="file" id="updFileIn" style="display:none;" accept=".js,.html,.json,.ts,.mjs">
+    </div>
+    <div class="sec">
+      <h3>2. Sync from Local Folder or HTTPS Release Base URL</h3>
+      <div class="row">
+        <input class="inp" id="updDirIn" placeholder="Local folder path (e.g. C:\Downloads\NanoJSLLM-new)">
+        <button class="iconbtn primary" id="btnUpdDir">Sync Folder</button>
+      </div>
+      <div class="row">
+        <input class="inp" id="updUrlIn" placeholder="HTTPS base URL (e.g. https://raw.githubusercontent.com/user/NanoJSLLM/main)">
+        <button class="iconbtn primary" id="btnUpdUrl">Fetch & Update</button>
+      </div>
+    </div>
+    <div class="sec">
+      <h3>Tracked Runtime Files (SHA-256)</h3>
+      <div style="max-height:140px;overflow-y:auto;">
+        <table class="ftbl"><thead><tr><th>File</th><th>Size</th><th>SHA-256 (prefix)</th></tr></thead><tbody id="updFilesBody"></tbody></table>
+      </div>
+    </div>
+    <div class="log" id="updLog">Ready. Updating NanoJSLLM never requires recompiling Rust.</div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const TOKEN = __NANO_TOKEN_JSON__;
+  const INIT_PAGE = __NANO_INIT_PAGE_JSON__;
+  const INIT_MODEL = __NANO_INIT_MODEL_JSON__;
+  const HDR = { 'X-Nano-Token': TOKEN };
+  const JSON_HDR = { 'X-Nano-Token': TOKEN, 'Content-Type': 'application/json' };
+  const isJa = (() => {
+    try {
+      const s = localStorage.getItem('nanojsllm_lang');
+      if (s && s !== 'auto') return s === 'ja';
+    } catch (_) {}
+    return (navigator.language || '').toLowerCase().startsWith('ja');
+  })();
+  const L = isJa ? {
+    studio: 'Studio', chat: 'Chat', editor: 'Editor', multi: 'Multi-AI', embed: 'Embed',
+    load: 'Rust NVMe読込', pick: 'ファイル選択', bench: 'AVX2計測', clear: 'Rustキャッシュ解放',
+    upd: 'アップデート', reload: '再読込', direct: '直接表示', empty: 'model/ にモデルなし (ファイル選択可)'
+  } : {
+    studio: 'Studio', chat: 'Chat', editor: 'Editor', multi: 'Multi-AI', embed: 'Embed',
+    load: 'Load via Rust NVMe', pick: 'Browse File', bench: 'AVX2 Bench', clear: 'Trim Rust RAM',
+    upd: 'Update NanoJSLLM', reload: 'Reload', direct: 'Direct', empty: 'No models in model/ (use Browse File)'
+  };
+  document.getElementById('btnLoadNvme').textContent = L.load;
+  document.getElementById('btnPickFile').textContent = L.pick;
+  document.getElementById('btnSimdBench').textContent = L.bench;
+  document.getElementById('btnClearCache').textContent = L.clear;
+  document.getElementById('btnOpenUpdate').textContent = L.upd;
+  document.getElementById('btnReload').textContent = L.reload;
+  document.getElementById('btnDetach').textContent = L.direct;
+
+  const PAGE_PRESETS = [
+    { key: 'studio', title: L.studio, url: '/index.html' },
+    { key: 'chat', title: L.chat, url: '/chat.html' },
+    { key: 'editor', title: L.editor, url: '/editor.html' },
+    { key: 'multi', title: L.multi, url: '/multi.html' },
+    { key: 'embed', title: L.embed, url: '/embed.html' }
+  ];
+
+  const tabsEl = document.getElementById('tabs');
+  const vpEl = document.getElementById('viewport');
+  const modelSel = document.getElementById('modelSel');
+  const telText = document.getElementById('telText');
+  const sabDot = document.getElementById('sabDot');
+  const updModal = document.getElementById('updModal');
+  const updLog = document.getElementById('updLog');
+
+  let tabSeq = 0, activeTabId = null;
+  const openTabs = [];
+  let modelMap = new Map();
+
+  const activateTab = (id) => {
+    activeTabId = id;
+    for (const t of openTabs) {
+      const on = t.id === id;
+      t.btn.classList.toggle('active', on);
+      t.frame.classList.toggle('active', on);
+      if (on && !t.loaded) {
+        t.frame.src = t.url + (t.url.includes('?') ? '&' : '?') + '_njkeep=1';
+        t.loaded = true;
+      }
+    }
+  };
+
+  const addTab = (title, url, activate, closable) => {
+    const id = 't' + (++tabSeq);
+    const btn = document.createElement('div');
+    btn.className = 'tab';
+    const sp = document.createElement('span');
+    sp.textContent = title;
+    btn.appendChild(sp);
+    if (closable) {
+      const x = document.createElement('span');
+      x.className = 'x';
+      x.textContent = 'x';
+      x.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        closeTab(id);
+      });
+      btn.appendChild(x);
+    }
+    const frame = document.createElement('iframe');
+    frame.className = 'pane';
+    frame.setAttribute('allow', 'microphone; camera; clipboard-read; clipboard-write; display-capture');
+    vpEl.appendChild(frame);
+    const tab = { id, title, url, btn, frame, loaded: false };
+    btn.addEventListener('click', () => activateTab(id));
+    tabsEl.appendChild(btn);
+    openTabs.push(tab);
+    if (activate) activateTab(id);
+    return tab;
+  };
+
+  const closeTab = (id) => {
+    const idx = openTabs.findIndex((t) => t.id === id);
+    if (idx < 0 || openTabs.length <= 1) return;
+    const t = openTabs.splice(idx, 1)[0];
+    t.btn.remove();
+    t.frame.remove();
+    if (activeTabId === id) activateTab(openTabs[Math.max(0, idx - 1)].id);
+  };
+
+  const startKey = PAGE_PRESETS.some((p) => p.key === INIT_PAGE) ? INIT_PAGE : 'studio';
+  for (const p of PAGE_PRESETS) {
+    addTab(p.title, p.url, p.key === startKey, false);
+  }
+
+  document.getElementById('btnAddTab').addEventListener('click', () => {
+    addTab(L.chat + ' #' + (tabSeq + 1), '/chat.html', true, true);
+  });
+  document.getElementById('btnReload').addEventListener('click', () => {
+    const t = openTabs.find((x) => x.id === activeTabId);
+    if (t) { t.frame.src = t.url + (t.url.includes('?') ? '&' : '?') + '_njkeep=1&r=' + Date.now(); t.loaded = true; }
+  });
+  document.getElementById('btnDetach').addEventListener('click', () => {
+    const t = openTabs.find((x) => x.id === activeTabId);
+    if (t) window.location.href = t.url;
+  });
+
+  const fmtSize = (b) => b >= 1073741824 ? (b / 1073741824).toFixed(2) + ' GiB' : (b / 1048576).toFixed(1) + ' MB';
+
+  const refreshModels = async (selectId) => {
+    try {
+      const r = await (await fetch('/__nano/models')).json();
+      modelMap.clear();
+      modelSel.innerHTML = '';
+      const arr = (r && r.models) || [];
+      if (!arr.length) {
+        const op = document.createElement('option');
+        op.value = '';
+        op.textContent = L.empty;
+        modelSel.appendChild(op);
+        return;
+      }
+      for (const m of arr) {
+        modelMap.set(m.id, m);
+        const op = document.createElement('option');
+        op.value = m.id;
+        op.textContent = m.name + ' (' + fmtSize(m.byteLength) + ')';
+        modelSel.appendChild(op);
+      }
+      if (selectId && modelMap.has(selectId)) modelSel.value = selectId;
+    } catch (_) {}
+  };
+
+  const sendLoadToActiveTab = (m) => {
+    let t = openTabs.find((x) => x.id === activeTabId);
+    if (!t || (t.url !== '/index.html' && t.url !== '/chat.html')) {
+      t = openTabs.find((x) => x.url === '/index.html' || x.url === '/chat.html') || openTabs[0];
+      if (t) activateTab(t.id);
+    }
+    if (!t) return;
+    const post = () => {
+      try {
+        t.frame.contentWindow.postMessage({ type: 'nano-shell-load-model', id: m.id, name: m.name, byteLength: m.byteLength }, window.location.origin);
+      } catch (_) {}
+    };
+    if (t.frame.contentWindow && t.frame.contentDocument && t.frame.contentDocument.readyState === 'complete') {
+      post();
+    } else {
+      t.frame.addEventListener('load', () => setTimeout(post, 150), { once: true });
+    }
+  };
+
+  document.getElementById('btnLoadNvme').addEventListener('click', () => {
+    const m = modelMap.get(modelSel.value);
+    if (m) sendLoadToActiveTab(m);
+  });
+
+  document.getElementById('btnPickFile').addEventListener('click', async () => {
+    const res = await (await fetch('/__nano/model/pick', { method: 'POST', headers: HDR })).json();
+    if (res && res.ok && res.model) {
+      await refreshModels(res.model.id);
+      sendLoadToActiveTab(res.model);
+    }
+  });
+
+  document.getElementById('btnPickFolder').addEventListener('click', async () => {
+    const res = await (await fetch('/__nano/model/pick-folder', { method: 'POST', headers: HDR })).json();
+    if (res && res.ok) {
+      await refreshModels();
+      telText.textContent = 'Folder scanned: +' + (res.added || 0) + ' model(s)';
+      setTimeout(refreshTel, 2500);
+    }
+  });
+
+  // Global bulk drag-and-drop over shell chrome: forward dropped files/folders straight to active tab
+  window.addEventListener('dragover', (e) => { e.preventDefault(); });
+  window.addEventListener('drop', async (e) => {
+    if (e.target && e.target.closest && e.target.closest('#updModal')) return;
+    e.preventDefault();
+    const dt = e.dataTransfer;
+    if (!dt) return;
+    let t = openTabs.find((x) => x.id === activeTabId);
+    if (!t || (t.url !== '/index.html' && t.url !== '/chat.html')) {
+      t = openTabs.find((x) => x.url === '/index.html' || x.url === '/chat.html') || openTabs[0];
+      if (t) activateTab(t.id);
+    }
+    const cw = t && t.frame && t.frame.contentWindow;
+    if (!cw) return;
+    const files = (cw.NanoJSLLM && cw.NanoJSLLM.extractDropFiles)
+      ? await cw.NanoJSLLM.extractDropFiles(dt)
+      : Array.from(dt.files || []);
+    if (files.length && typeof cw.__nanoDropFiles === 'function') {
+      await cw.__nanoDropFiles(files);
+    }
+  });
+
+  document.getElementById('btnClearCache').addEventListener('click', async () => {
+    const r = await (await fetch('/__nano/cache/clear', { method: 'POST', headers: HDR })).json();
+    if (r && r.ok) {
+      telText.textContent = 'Rust RAM Freed: ' + (r.freedBytes / 1048576).toFixed(1) + ' MB';
+      setTimeout(refreshTel, 1500);
+    }
+  });
+
+  document.getElementById('btnSimdBench').addEventListener('click', async () => {
+    telText.textContent = 'Running Rust AVX2+FMA GEMV...';
+    const r = await (await fetch('/__nano/simd/bench', { method: 'POST', headers: HDR })).json();
+    if (r && r.ok) {
+      telText.textContent = 'Rust ' + r.isa + ' (' + r.threads + 'T): ' + r.gflops + ' GFLOP/s · ' + r.gbps + ' GB/s (' + r.ms + ' ms)';
+    }
+  });
+
+  const refreshTel = async () => {
+    try {
+      const info = await (await fetch('/__nano/info')).json();
+      const sabOn = typeof SharedArrayBuffer === 'function' && !!window.crossOriginIsolated;
+      sabDot.className = sabOn ? 'dot' : 'dot warn';
+      const usedMB = (info.nvme.cacheUsedBytes / 1048576).toFixed(0);
+      const readMB = (info.nvme.bytesRead / 1048576).toFixed(0);
+      const ssdMB = (info.ssd.totalBytes / 1048576).toFixed(0);
+      telText.textContent =
+        'Rust ' + info.cpu.isa + ' · ' + info.cpu.threads + 'T · ' +
+        (sabOn ? 'SAB ON' : 'SAB OFF') + ' · NVMe ' + readMB + 'MB (Hit ' + info.nvme.hitPct + '% / RAM ' + usedMB + 'MB) · SSD ' + ssdMB + 'MB · v' + info.runtime.version;
+      const updBtn = document.getElementById('btnOpenUpdate');
+      if (info.runtime.srcDirty) updBtn.classList.add('warn');
+      else updBtn.classList.remove('warn');
+    } catch (_) {}
+  };
+
+  // Hot-Updater UI Logic
+  const logUpd = (msg) => {
+    const ts = new Date().toLocaleTimeString();
+    updLog.textContent = '[' + ts + '] ' + msg + '\n' + updLog.textContent;
+  };
+  const refreshUpdateStatus = async () => {
+    const st = await (await fetch('/__nano/update/status')).json();
+    document.getElementById('updMeta').textContent =
+      'Version: v' + st.version + '  |  Build: ' + st.buildId + '  |  Dir: ' + st.runtimeDir + (st.srcDirty ? '  [src/ newer - rebuild available]' : '');
+    document.getElementById('btnRebuildSrc').style.display = st.hasNodeSrc ? '' : 'none';
+    const snapSel = document.getElementById('snapSel');
+    snapSel.innerHTML = '';
+    if (st.backups && st.backups.length) {
+      for (const b of st.backups) {
+        const op = document.createElement('option');
+        op.value = b;
+        op.textContent = b;
+        snapSel.appendChild(op);
+      }
+    } else {
+      const op = document.createElement('option');
+      op.value = '';
+      op.textContent = '(no snapshots yet)';
+      snapSel.appendChild(op);
+    }
+    const tb = document.getElementById('updFilesBody');
+    tb.innerHTML = '';
+    for (const f of (st.files || [])) {
+      const tr = document.createElement('tr');
+      tr.innerHTML = '<td></td><td></td><td></td>';
+      tr.children[0].textContent = f.name;
+      tr.children[1].textContent = (f.bytes / 1024).toFixed(1) + ' KB';
+      tr.children[2].textContent = (f.sha256 || '').slice(0, 16) + '...';
+      tb.appendChild(tr);
+    }
+  };
+  const afterUpdate = async (res) => {
+    logUpd((res.ok ? 'OK: ' : 'ERR: ') + res.message + (res.updated && res.updated.length ? ' [' + res.updated.join(', ') + ']' : ''));
+    await refreshUpdateStatus();
+    await refreshTel();
+    if (res.ok && res.updated && res.updated.length) {
+      for (const t of openTabs) {
+        if (t.loaded) t.frame.src = t.url + '?u=' + Date.now();
+      }
+    }
+  };
+
+  document.getElementById('btnOpenUpdate').addEventListener('click', async () => {
+    updModal.classList.add('open');
+    await refreshUpdateStatus();
+  });
+  document.getElementById('btnCloseUpd').addEventListener('click', () => updModal.classList.remove('open'));
+  document.getElementById('btnRefreshUpd').addEventListener('click', refreshUpdateStatus);
+  document.getElementById('btnRebuildSrc').addEventListener('click', async () => {
+    logUpd('Rebuilding nanojsllm.js from src/...');
+    const res = await (await fetch('/__nano/update/rebuild', { method: 'POST', headers: HDR })).json();
+    await afterUpdate(res);
+  });
+  document.getElementById('btnRollback').addEventListener('click', async () => {
+    const snap = document.getElementById('snapSel').value;
+    const res = await (await fetch('/__nano/update/rollback', { method: 'POST', headers: JSON_HDR, body: JSON.stringify({ backupId: snap }) })).json();
+    await afterUpdate(res);
+  });
+  document.getElementById('btnUpdDir').addEventListener('click', async () => {
+    const sourceDir = document.getElementById('updDirIn').value.trim();
+    if (!sourceDir) return;
+    logUpd('Syncing from folder: ' + sourceDir);
+    const res = await (await fetch('/__nano/update/dir', { method: 'POST', headers: JSON_HDR, body: JSON.stringify({ sourceDir }) })).json();
+    await afterUpdate(res);
+  });
+  document.getElementById('btnUpdUrl').addEventListener('click', async () => {
+    const baseUrl = document.getElementById('updUrlIn').value.trim();
+    if (!baseUrl) return;
+    logUpd('Downloading verified HTTPS update from: ' + baseUrl);
+    const res = await (await fetch('/__nano/update/url', { method: 'POST', headers: JSON_HDR, body: JSON.stringify({ baseUrl }) })).json();
+    await afterUpdate(res);
+  });
+
+  const dropUpd = document.getElementById('dropUpd');
+  const updFileIn = document.getElementById('updFileIn');
+  const uploadOne = async (file) => {
+    if (!file) return;
+    logUpd('Uploading ' + file.name + ' (' + (file.size / 1024).toFixed(1) + ' KB)...');
+    const u8 = new Uint8Array(await file.arrayBuffer());
+    const res = await (await fetch('/__nano/update/upload?file=' + encodeURIComponent(file.name), { method: 'POST', headers: HDR, body: u8 })).json();
+    await afterUpdate(res);
+  };
+  dropUpd.addEventListener('click', () => updFileIn.click());
+  updFileIn.addEventListener('change', () => { if (updFileIn.files && updFileIn.files[0]) uploadOne(updFileIn.files[0]); updFileIn.value = ''; });
+  dropUpd.addEventListener('dragover', (e) => { e.preventDefault(); dropUpd.classList.add('over'); });
+  dropUpd.addEventListener('dragleave', () => dropUpd.classList.remove('over'));
+  dropUpd.addEventListener('drop', async (e) => {
+    e.preventDefault();
+    dropUpd.classList.remove('over');
+    if (e.dataTransfer && e.dataTransfer.files) {
+      for (const f of e.dataTransfer.files) await uploadOne(f);
+    }
+  });
+
+  refreshModels(INIT_MODEL).then(() => {
+    if (INIT_MODEL && modelMap.has(INIT_MODEL)) {
+      setTimeout(() => sendLoadToActiveTab(modelMap.get(INIT_MODEL)), 600);
+    }
+  });
+  refreshTel();
+  setInterval(refreshTel, 4000);
+})();
+</script>
+</body>
+</html>

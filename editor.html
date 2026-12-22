@@ -1,0 +1,939 @@
+<!DOCTYPE html>
+<html lang="ja" data-nj-wm="NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiI0OTdlZDNkODgxYmVmYmUyNmI1NDA5OGNiMWE5MzI5ZiIsImNvbnRlbnRfc2hhMjU2IjoiMjRiMWFiMTE2ZjRhYThkNjI3ZWRhODg1ZDM1NmZhZmU3NmQyNGZjYzJmOTM5ZTQ0OTJjNWM0YmEwMTUzYzZkYyIsImZpbGUiOiJlZGl0b3IuaHRtbCIsImZvcm1hdCI6Im5hbm9qc2xsbS1wcm92ZW5hbmNlLXYxIiwicHVibGljX2tleSI6Ijk4ZDgxOTVjZWQzZDE0MTE1N2ZlODhmODMzNzdlNTc4ZTliZGM0ODQ4OTI1NGE0YzhiYmYwNWNmNTI0NzIyYmEiLCJzaWduYXR1cmUiOiI1NzRmNDNhMzg3MjYyNzI4ODljZjM5N2VlYTViMjM0ZDk2M2NkYzExNGEzZGZkYWI4YmRlMTdiNzcwYWJhMmU3YmZmNmU4Njk4ZTBiOTBjMTQzZGRkNWQyNTE5ZjNlMDRlNTQ5ZTcyNTgzNmQwMjE0NjBlMmY1MGViNjM0YjMwYSJ9|ENDNJWM1">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="author" content="kk9287lo (Phoenix_APT)">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' https: blob:; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; worker-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self';">
+  <title data-i18n="edTitle">NanoJSLLM モデル編集</title>
+  <link rel="icon" type="image/png" href="./assets/favicon.png">
+  <link rel="apple-touch-icon" href="./assets/favicon.png">
+  <style>
+    :root {
+      --bg: #f6f4ef;
+      --paper: #ffffff;
+      --subtle: #f2efe8;
+      --field: #ffffff;
+      --ink: #1a2230;
+      --muted: #5d6574;
+      --line: #e2dcd0;
+      --line-strong: #c9c0b0;
+      --accent: #1c2b45;
+      --accent-hover: #293e63;
+      --gold: #b08d57;
+      --ok: #1d6b42;
+      --warn: #9a5b13;
+      --danger: #b8332a;
+      --radius: 10px;
+      --radius-sm: 7px;
+      --shadow: 0 1px 2px rgba(20, 24, 31, 0.04);
+    }
+    body.dark {
+      --bg: #111317; --paper: #171a21; --subtle: #1d212a; --field: #12151b;
+      --ink: #e6e9ef; --muted: #8b93a3; --line: #262b36; --line-strong: #343b4a;
+      --accent: #e6e9ef; --accent-hover: #ffffff; --gold: #c8a464;
+      --ok: #34d399; --warn: #eab308; --danger: #e05248;
+      --shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+    }
+    body.dark fieldset.vault { background: #1a1d24; border-color: var(--gold); }
+    body.dark button:not(.sec):not(.warn):not(.danger) { color: #111317; }
+    body.dark .tag.dirty { background: #2b2214; border-color: var(--warn); color: var(--warn); }
+    body.dark .tag.safe { background: #12281f; border-color: var(--ok); color: var(--ok); }
+    body.dark tr.sel { background: #262e3d; color: var(--ink); }
+    body.dark tr:hover { background: #1f2532; }
+    body.dark .hist, body.dark pre { background: #12151b; color: var(--ink); }
+    body.dark .drop.over { background: #242936; border-color: var(--gold); color: var(--ink); }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0 auto;
+      max-width: 1140px;
+      padding: 24px 18px 48px;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: "Inter", "BIZ UDPGothic", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", system-ui, -apple-system, sans-serif;
+      font-size: 13.5px;
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--line);
+      margin-bottom: 18px;
+    }
+    h1 { margin: 0; font-size: 1.3rem; font-weight: 700; letter-spacing: -0.01em; color: var(--accent); }
+    nav { display: flex; flex-wrap: wrap; gap: 6px; font-size: 0.85rem; align-items: center; }
+    nav a {
+      color: var(--muted);
+      text-decoration: none;
+      padding: 5px 10px;
+      border-radius: var(--radius-sm);
+      transition: background 0.15s, color 0.15s;
+    }
+    nav a:hover { background: var(--subtle); color: var(--accent); }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { color: var(--gold); text-decoration: underline; text-underline-offset: 3px; }
+    .sub { margin: 2px 0 0; font-size: 0.82rem; color: var(--muted); }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .cols { display: grid; grid-template-columns: 1.2fr 1fr; gap: 16px; }
+    @media (max-width: 860px) { .cols { grid-template-columns: 1fr; } }
+    fieldset {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      padding: 14px 16px 16px;
+      margin: 0 0 16px;
+    }
+    fieldset.vault {
+      border: 1.5px solid var(--gold);
+      background: #fcfaf5;
+    }
+    legend {
+      padding: 2px 10px;
+      font-weight: 600;
+      font-size: 0.82rem;
+      color: var(--accent);
+      background: var(--subtle);
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      letter-spacing: 0.01em;
+    }
+    input, select, textarea {
+      background: var(--field);
+      color: var(--ink);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-sm);
+      padding: 6px 9px;
+      font-family: inherit;
+      font-size: 0.83rem;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+    input:focus, select:focus, textarea:focus {
+      outline: none;
+      border-color: var(--gold);
+      box-shadow: 0 0 0 3px rgba(176, 141, 87, 0.2);
+    }
+    button {
+      background: var(--accent);
+      color: #ffffff;
+      border: 1px solid var(--accent);
+      border-radius: var(--radius-sm);
+      padding: 6px 12px;
+      cursor: pointer;
+      font-size: 0.82rem;
+      font-weight: 500;
+      font-family: inherit;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    button:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+    button.sec { background: var(--paper); color: var(--ink); border-color: var(--line-strong); }
+    button.sec:hover:not(:disabled) { border-color: var(--accent); background: var(--subtle); color: var(--accent); }
+    button.ok { background: var(--ok); border-color: var(--ok); color: #fff; }
+    button.warn { background: var(--warn); border-color: var(--warn); color: #fff; }
+    button.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+    .tag {
+      font-family: ui-monospace, Consolas, monospace;
+      font-size: 0.75rem;
+      padding: 2px 8px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: var(--subtle);
+      color: var(--muted);
+    }
+    .tag.dirty { border-color: var(--warn); color: var(--warn); background: #fdf6ec; font-weight: 600; }
+    .tag.safe { border-color: var(--ok); color: var(--ok); background: #eef7f2; font-weight: 600; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.78rem; }
+    th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); font-family: ui-monospace, Consolas, monospace; }
+    th { background: var(--subtle); position: sticky; top: 0; font-weight: 600; color: var(--accent); }
+    tr.sel { background: #ebe6db; font-weight: 600; }
+    tr:hover { background: #f5f2ea; cursor: pointer; }
+    .hist {
+      display: flex;
+      align-items: flex-end;
+      gap: 2px;
+      height: 54px;
+      padding: 6px;
+      background: #faf9f6;
+      border: 1px solid var(--line);
+      border-radius: var(--radius-sm);
+      margin-top: 8px;
+    }
+    .bar { flex: 1; background: var(--accent); border-radius: 2px 2px 0 0; min-height: 2px; }
+    pre {
+      margin: 8px 0 0;
+      background: #faf9f6;
+      border: 1px solid var(--line);
+      border-radius: var(--radius-sm);
+      padding: 10px;
+      font-family: ui-monospace, Consolas, monospace;
+      font-size: 0.79rem;
+      max-height: 170px;
+      overflow: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .drop {
+      border: 1.5px dashed var(--line-strong);
+      border-radius: var(--radius-sm);
+      background: var(--subtle);
+      padding: 10px 12px;
+      margin-top: 8px;
+      font-size: 0.82rem;
+      color: var(--muted);
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .drop.over { border-style: solid; border-color: var(--gold); color: var(--ink); background: #efe9dc; }
+    label { font-size: 0.78rem; font-weight: 500; color: var(--muted); }
+    footer { margin-top: 24px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 0.78rem; color: var(--muted); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+  </style>
+  <meta name="x-nanojsllm-provenance" content="NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiI0OTdlZDNkODgxYmVmYmUyNmI1NDA5OGNiMWE5MzI5ZiIsImNvbnRlbnRfc2hhMjU2IjoiMjRiMWFiMTE2ZjRhYThkNjI3ZWRhODg1ZDM1NmZhZmU3NmQyNGZjYzJmOTM5ZTQ0OTJjNWM0YmEwMTUzYzZkYyIsImZpbGUiOiJlZGl0b3IuaHRtbCIsImZvcm1hdCI6Im5hbm9qc2xsbS1wcm92ZW5hbmNlLXYxIiwicHVibGljX2tleSI6Ijk4ZDgxOTVjZWQzZDE0MTE1N2ZlODhmODMzNzdlNTc4ZTliZGM0ODQ4OTI1NGE0YzhiYmYwNWNmNTI0NzIyYmEiLCJzaWduYXR1cmUiOiI1NzRmNDNhMzg3MjYyNzI4ODljZjM5N2VlYTViMjM0ZDk2M2NkYzExNGEzZGZkYWI4YmRlMTdiNzcwYWJhMmU3YmZmNmU4Njk4ZTBiOTBjMTQzZGRkNWQyNTE5ZjNlMDRlNTQ5ZTcyNTgzNmQwMjE0NjBlMmY1MGViNjM0YjMwYSJ9|ENDNJWM1">
+  <!-- NJWM1|hex:7b22617574686f7273223a5b226b6b393238376c6f222c2250686f656e69785f415054225d2c226275696c645f6964223a223439376564336438383162656662653236623534303938636231613933323966222c22636f6e74656e745f736861323536223a2232346231616231313666346161386436323765646138383564333536666166653736643234666363326639333965343439326335633462613031353363366463222c2266696c65223a22656469746f722e68746d6c222c22666f726d6174223a226e616e6f6a736c6c6d2d70726f76656e616e63652d7631222c227075626c69635f6b6579223a2239386438313935636564336431343131353766653838663833333737653537386539626463343834383932353461346338626266303563663532343732326261222c227369676e6174757265223a223537346634336133383732363237323838396366333937656561356232333464393633636463313134613364666461623862646531376237373061626132653762666636653836393865306239306331343364646435643235313966336530346535343965373235383336643032313436306532663530656236333462333061227d|ENDNJWM1 -->
+</head>
+<body>
+  <header>
+    <div>
+      <h1 style="display:inline-flex;align-items:center;gap:8px;"><img src="./assets/favicon.png" alt="NanoJSLLM" width="32" height="32" style="vertical-align:middle;object-fit:contain;"><span data-i18n="edTitle">NanoJSLLM モデル編集</span></h1>
+      <div class="sub" data-i18n="footLocal">ブラウザ内ローカル実行・外部送信なし</div>
+    </div>
+    <nav style="align-items:center;">
+      <a href="./index.html" data-i18n="navChat">チャットへ戻る</a>
+      <a href="./multi.html" data-i18n="navMulti">マルチ・連携</a>
+      <a href="./embed.html" data-i18n="navEmbed">埋込版</a>
+      <span id="edTelemetry" class="tag" style="font-variant-numeric:tabular-nums;">--</span>
+      <button id="themeToggle" type="button" class="sec" style="padding:3px 9px;font-size:0.78rem;" data-i18n="btnThemeDark">ダーク</button>
+      <select id="langSel" aria-label="Language" style="padding:3px 6px;"></select>
+    </nav>
+  </header>
+
+  <fieldset class="vault">
+    <legend data-i18n="edVault">元ファイル保護（バックアップ）</legend>
+    <div class="row" style="justify-content:space-between;">
+      <div id="vaultInfo" class="sub" style="margin:0;" data-i18n="lblIdle">未読み込み</div>
+      <div class="row">
+        <span id="crcPill" class="tag">CRC32: -</span>
+        <span id="dirtyPill" class="tag">0</span>
+        <button id="undoBtn" class="sec" disabled data-i18n="btnUndo">元に戻す</button>
+        <button id="redoBtn" class="sec" disabled data-i18n="btnRedo">やり直し</button>
+        <button id="restoreBtn" class="warn" disabled data-i18n="btnRestore">最初に戻す</button>
+        <button id="dlBackupBtn" class="sec" disabled data-i18n="btnDlOrig">元データを保存</button>
+        <button id="restoreIdbBtn" class="sec" data-i18n="btnVault">前回の退避を復元</button>
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend data-i18n="edOpen">開く</legend>
+    <div class="row">
+      <input id="file" type="file" accept=".safetensors,.gguf,.ppuf,.photon" multiple style="display:none">
+      <button id="pickBtn" type="button" data-i18n="btnOpenFile">ファイルを開く</button>
+      <button class="sec" data-preset="./model/js-nano.q4_0.gguf">js-nano Q4_0</button>
+      <button class="sec" data-preset="./model/js-nano.q8_0.gguf">js-nano Q8_0</button>
+      <button class="sec" data-preset="./model/js-nano.safetensors">js-nano safetensors</button>
+      <span id="loadStatus" class="sub" style="margin-left:auto;" data-i18n="lblIdle">未読み込み</span>
+    </div>
+    <div id="mainDrop" class="drop" data-i18n="dropMain">.gguf / .safetensors をここへドラッグ＆ドロップ</div>
+  </fieldset>
+
+  <div class="cols">
+    <div>
+      <fieldset>
+        <legend><span data-i18n="edTensors">テンソル一覧</span> (<span id="tCount">0</span>)</legend>
+        <div class="row" style="margin-bottom:8px;">
+          <input id="filter" type="text" data-i18n-ph="phFilter" placeholder="名前で絞り込み..." style="width:100%;">
+        </div>
+        <div style="max-height:360px; overflow:auto; border:1px solid var(--line); background:var(--field);">
+          <table>
+            <thead><tr><th>Name</th><th>Dtype</th><th>Shape</th><th>Bytes</th><th>State</th></tr></thead>
+            <tbody id="tBody"></tbody>
+          </table>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend data-i18n="edMeta">メタデータ</legend>
+        <div class="row" style="margin-bottom:8px;">
+          <input id="metaKey" type="text" data-i18n-ph="phMetaKey" placeholder="キー" style="flex:1;">
+          <input id="metaVal" type="text" data-i18n-ph="phMetaVal" placeholder="値" style="flex:1;">
+          <button id="setMetaBtn" class="sec" disabled data-i18n="btnApply">適用</button>
+          <button id="delMetaBtn" class="danger" disabled>Del</button>
+        </div>
+        <pre id="metaView">(-)</pre>
+      </fieldset>
+    </div>
+
+    <div>
+      <fieldset>
+        <legend data-i18n="edSelected">選択テンソル</legend>
+        <div id="selName" class="sub" style="margin-bottom:6px;">-</div>
+        <div id="statText" class="sub" style="font-family:ui-monospace,monospace;"></div>
+        <div id="hist" class="hist"></div>
+        <div class="row" style="margin-top:8px;">
+          <label>Scale <input id="opScale" type="number" value="1" step="0.05" style="width:70px;"></label>
+          <label>Bias <input id="opBias" type="number" value="0" step="0.01" style="width:70px;"></label>
+          <label>Prune% <input id="opPrunePct" type="number" value="0" min="0" max="99" style="width:60px;"></label>
+          <label>Clamp± <input id="opClamp" type="number" value="0" min="0" step="0.5" style="width:66px;"></label>
+        </div>
+        <div class="row" style="margin-top:8px;">
+          <button id="applyOpBtn" disabled data-i18n="btnApply">適用</button>
+          <button id="sanitizeBtn" class="sec" disabled>Fix NaN/Inf</button>
+          <button id="renameBtn" class="sec" disabled>Rename</button>
+          <button id="cloneBtn" class="sec" disabled>Clone</button>
+          <button id="delTensorBtn" class="danger" disabled>Del</button>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend data-i18n="edQuant">量子化・層削除</legend>
+        <div class="row">
+          <select id="reqDtype" aria-label="Target quantization dtype">
+            <option value="Q4_K_M">Q4_K_M (Mixed 4bit Preset)</option>
+            <option value="Q4_K_S">Q4_K_S (Compact 4bit Preset)</option>
+            <option value="Q5_K_M">Q5_K_M (Mixed 5bit Preset)</option>
+            <option value="Q5_K_S">Q5_K_S (Compact 5bit Preset)</option>
+            <option value="Q3_K_M">Q3_K_M (Mixed 3bit Preset)</option>
+            <option value="Q3_K_L">Q3_K_L (High 3bit Preset)</option>
+            <option value="Q2_K_M">Q2_K_M (Mixed 2bit Preset)</option>
+            <option value="IQ4_NL_M">IQ4_NL_M (Mixed IQ4_NL Preset)</option>
+            <option value="NVFP4_M">NVFP4_M (Mixed NVFP4 Preset)</option>
+            <option value="Q2_K">Q2_K (2bit K-Quant)</option>
+            <option value="Q3_K">Q3_K (3bit K-Quant)</option>
+            <option value="Q4_0">Q4_0 (4bit)</option>
+            <option value="Q4_K">Q4_K (4bit K-Quant)</option>
+            <option value="IQ4_NL">IQ4_NL (4bit Non-Linear)</option>
+            <option value="Q5_0">Q5_0 (5bit)</option>
+            <option value="Q5_K">Q5_K (5bit K-Quant)</option>
+            <option value="Q6_K">Q6_K (6bit K-Quant)</option>
+            <option value="Q8_0">Q8_0 (8bit)</option>
+            <option value="MXFP4">MXFP4 (FP4 E8M0)</option>
+            <option value="NVFP4">NVFP4 (FP4 E4M3)</option>
+            <option value="F8_E4M3">F8_E4M3 (FP8)</option>
+            <option value="F16">F16 (16bit)</option>
+            <option value="BF16">BF16 (RNE)</option>
+            <option value="F32">F32 (32bit)</option>
+          </select>
+          <label><input id="only2D" type="checkbox" checked> 2D only</label>
+          <label><input id="useImatrix" type="checkbox"> imatrix</label>
+          <button id="reqBtn" disabled data-i18n="btnRequant">再量子化</button>
+        </div>
+        <div class="row" style="margin-top:8px;">
+          <label>blk. <input id="stripIdx" type="number" value="-1" min="-1" style="width:60px;"></label>
+          <button id="stripBtn" class="warn" disabled data-i18n="btnStrip">層を削除</button>
+        </div>
+      </fieldset>
+
+      <fieldset id="mergeBox">
+        <legend data-i18n="edMerge">2モデル合成</legend>
+        <div class="row">
+          <input id="mergeFile" type="file" accept=".safetensors,.gguf,.ppuf,.photon" style="display:none">
+          <button id="pickMergeBtn" class="sec" disabled data-i18n="btnFile">ファイル選択</button>
+          <button id="presetMergeBtn" class="sec" type="button" disabled data-i18n="btnSetQ8">js-nano Q8_0 をセット</button>
+          <select id="mergeMode" aria-label="Model merge method">
+            <option value="slerp" data-i18n="optSlerp">SLERP (滑らか)</option>
+            <option value="linear" data-i18n="optLinear">Linear (線形)</option>
+            <option value="ties" data-i18n="optTies">TIES (符号衝突解消)</option>
+            <option value="dare" data-i18n="optDare">DARE (間引き再スケール)</option>
+            <option value="model_stock" data-i18n="optModelStock">Model Stock (幾何コサイン)</option>
+            <option value="della" data-i18n="optDella">DELLA (順位重み剪定)</option>
+          </select>
+          <label><span data-i18n="lblAlpha">比率α</span> <input id="mergeRange" type="range" min="0" max="1" step="0.05" value="0.5" style="width:90px;vertical-align:middle;"> <input id="mergeAlpha" type="number" value="0.5" min="0" max="1" step="0.05" style="width:58px;"></label>
+          <button id="mergeBtn" disabled data-i18n="btnMerge">合成</button>
+        </div>
+        <div id="mergeDrop" class="drop" data-i18n="dropMerge">2つ目の .gguf / .safetensors をここへドロップ</div>
+        <div id="mergeStatus" class="sub" style="margin-top:6px;">-</div>
+      </fieldset>
+
+      <fieldset>
+        <legend data-i18n="secLora">ブラウザ内 LoRA 追加学習 (In-Browser Fine-Tuning)</legend>
+        <textarea id="loraData" rows="4" style="width:100%;font-family:ui-monospace,Consolas,monospace;font-size:0.8rem;" data-i18n-ph="phLoraData" data-i18n-val="defLoraData" placeholder="Q: 社内Wi-FiのSSIDは？&#10;A: Corp-Guest-5G です。">Q: プロジェクトの合言葉は？
+A: ナノジェイエス最高です！</textarea>
+        <div class="row" style="margin-top:8px;">
+          <label>Rank <input id="loraRank" type="number" value="4" min="1" max="32" style="width:52px;"></label>
+          <label>Epochs <input id="loraEpochs" type="number" value="35" min="5" max="120" style="width:60px;"></label>
+          <label>LR <input id="loraLr" type="number" value="0.02" min="0.001" max="0.2" step="0.005" style="width:68px;"></label>
+          <label><input id="loraDoRA" type="checkbox"> DoRA</label>
+          <label><input id="loraRslora" type="checkbox"> RSLoRA</label>
+          <label>LoRA+ <input id="loraPlus" type="number" value="1" min="1" max="16" step="1" style="width:48px;"></label>
+          <button id="loraBtn" class="ok" type="button" disabled data-i18n="btnLoraRun">追加学習を実行</button>
+          <button id="expLoraPeftBtn" class="sec" type="button" disabled>PEFT .safetensors</button>
+          <button id="expLoraGgufBtn" class="sec" type="button" disabled>GGUF LoRA</button>
+          <button id="lensBtn" class="sec" type="button" disabled data-i18n="btnLens">Logit Lens解析</button>
+        </div>
+        <div class="row" style="margin-top:6px;">
+          <input id="loraFile" type="file" accept=".gguf,.safetensors,.json" style="display:none">
+          <button id="applyLoraBtn" class="sec" type="button" disabled data-i18n="btnApplyLora">LoRA適用 (.gguf/.safetensors/.json)</button>
+          <label>Scale <input id="loraStrength" type="number" value="1.0" min="-2" max="4" step="0.1" style="width:58px;"></label>
+          <button id="extractLoraBtn" class="sec" type="button" disabled data-i18n="btnExtractLora">SVD差分LoRA抽出</button>
+          <button id="abliterateBtn" class="warn" type="button" disabled data-i18n="btnAbliterate">Abliteration (直交化)</button>
+        </div>
+        <div id="loraStatus" class="sub" style="margin-top:6px;" data-i18n="hintLora">Q: / A: 形式で貼って「追加学習を実行」すると、その場で LoRA 逆伝播＋マージを実行します</div>
+      </fieldset>
+
+      <fieldset>
+        <legend data-i18n="edExport">書き出し・確認</legend>
+        <div class="row">
+          <button id="expGgufBtn" class="ok" disabled data-i18n="btnExpGguf">.ggufで保存</button>
+          <select id="stDtype" aria-label="Safetensors export dtype" style="width:82px;">
+            <option value="">Auto</option>
+            <option value="F16">F16</option>
+            <option value="BF16">BF16</option>
+            <option value="F32">F32</option>
+            <option value="F8_E4M3">FP8</option>
+          </select>
+          <button id="expStBtn" class="ok" disabled data-i18n="btnExpSt">.safetensorsで保存</button>
+          <button id="expStShardBtn" class="sec" type="button" disabled data-i18n="btnExpStSharded">分割Safetensors</button>
+          <button id="diagBtn" class="sec" type="button" disabled data-i18n="btnModelDoctor">Model Doctor (診断)</button>
+          <button id="testInfBtn" class="sec" disabled data-i18n="btnTest">推論テスト</button>
+        </div>
+        <pre id="exportLog">(-)</pre>
+      </fieldset>
+    </div>
+  </div>
+
+  <footer>
+    <span>NanoJSLLM — kk9287lo (Phoenix_APT) (MPL-2.0) · <a href="https://ko-fi.com/phoenix_apt" target="_blank" rel="noopener noreferrer">Support on Ko-fi</a></span>
+    <span data-i18n="footLocal">ブラウザ内ローカル実行・外部送信なし</span>
+  </footer>
+
+  <script src="./i18n.js"></script>
+  <script src="./nanojsllm.js"></script>
+  <script>
+    if (window.NanoI18n) NanoI18n.mountSelect(document.getElementById('langSel'));
+    const tr = (k, v) => (window.NanoI18n ? NanoI18n.t(k, v) : k);
+    (function initEditorThemeAndTel() {
+      const btn = document.getElementById('themeToggle');
+      const tel = document.getElementById('edTelemetry');
+      const setTh = (dark) => {
+        document.body.classList.toggle('dark', !!dark);
+        if (btn) { btn.setAttribute('data-i18n', dark ? 'btnThemeLight' : 'btnThemeDark'); btn.textContent = tr(dark ? 'btnThemeLight' : 'btnThemeDark'); }
+        try { localStorage.setItem('nanojsllm_theme', dark ? 'dark' : 'light'); } catch (e) {}
+      };
+      try { if (localStorage.getItem('nanojsllm_theme') === 'dark') setTh(true); } catch (e) {}
+      if (btn) btn.addEventListener('click', () => setTh(!document.body.classList.contains('dark')));
+      let _edPaneVis = true;
+      const tick = () => {
+        if (!tel || !_edPaneVis || document.hidden) return;
+        const pm = (typeof performance !== 'undefined' && performance.memory) ? performance.memory : null;
+        const heap = pm ? (Math.round(pm.usedJSHeapSize / (1024 * 1024)) + ' MB Heap') : 'Local';
+        const simd = (window.NanoJSLLM && NanoJSLLM.simdInfo && NanoJSLLM.simdInfo().supported) ? ' · SIMD128' : '';
+        tel.textContent = heap + simd;
+      };
+      window.addEventListener('nanojsllm:pane-vis', (ev) => { _edPaneVis = !(ev && ev.detail && ev.detail.visible === false); if (_edPaneVis) tick(); });
+      tick(); setInterval(tick, 2000);
+    })();
+    const DB_NAME = 'NanoJSLLM_Absolute_Vault', STORE = 'backups';
+    const idbOpen = () => new Promise((res, rej) => {
+      if (typeof indexedDB === 'undefined') return rej(new Error(tr('edErrNoIdb')));
+      const req = indexedDB.open(DB_NAME, 1);
+      req.onupgradeneeded = () => { if (!req.result.objectStoreNames.contains(STORE)) req.result.createObjectStore(STORE); };
+      req.onsuccess = () => res(req.result);
+      req.onerror = () => rej(req.error);
+    });
+    const vaultSave = async (meta) => {
+      try {
+        const db = await idbOpen();
+        return await new Promise((res) => {
+          const tx = db.transaction(STORE, 'readwrite');
+          tx.objectStore(STORE).put(meta, 'latest');
+          tx.oncomplete = () => { db.close(); res({ ok: true }); };
+          tx.onerror = () => { const err = tx.error ? String(tx.error.message || tx.error) : 'tx_error'; db.close(); res({ ok: false, why: err }); };
+          tx.onabort = () => { const err = tx.error ? String(tx.error.message || tx.error) : 'tx_abort'; db.close(); res({ ok: false, why: err }); };
+        });
+      } catch (e) {
+        return { ok: false, why: e && e.message ? e.message : 'idb_unavailable' };
+      }
+    };
+    const vaultLoad = async () => {
+      const db = await idbOpen();
+      return new Promise((res, rej) => {
+        const tx = db.transaction(STORE, 'readonly');
+        const req = tx.objectStore(STORE).get('latest');
+        req.onsuccess = () => { db.close(); res(req.result || null); };
+        req.onerror = () => { db.close(); rej(req.error); };
+      });
+    };
+
+    const $ = (id) => document.getElementById(id);
+    let ed = null, selectedName = null, mergeParsed = null, currentLabel = 'model';
+
+    function downloadBytes(u8, filename) {
+      const blob = new Blob([u8], { type: 'application/octet-stream' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = filename;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+    }
+
+    function refreshUI() {
+      const has = !!ed;
+      const inMem = has && !ed.streaming;
+      for (const id of ['setMetaBtn', 'delMetaBtn', 'reqBtn', 'stripBtn', 'applyLoraBtn', 'pickMergeBtn', 'expGgufBtn', 'expStBtn']) $(id).disabled = !has;
+      for (const id of ['restoreBtn', 'dlBackupBtn', 'presetMergeBtn', 'loraBtn', 'abliterateBtn', 'lensBtn', 'expStShardBtn', 'diagBtn', 'testInfBtn']) {
+        if ($(id)) $(id).disabled = !inMem;
+      }
+      if (!inMem) {
+        if ($('expLoraPeftBtn')) $('expLoraPeftBtn').disabled = true;
+        if ($('expLoraGgufBtn')) $('expLoraGgufBtn').disabled = true;
+      }
+      $('undoBtn').disabled = !inMem || !(ed.canUndo && ed.canUndo());
+      $('redoBtn').disabled = !inMem || !(ed.canRedo && ed.canRedo());
+      $('mergeBtn').disabled = !has || !mergeParsed;
+      if ($('extractLoraBtn')) $('extractLoraBtn').disabled = !inMem || !mergeParsed;
+      if (!has) return;
+
+      const s = ed.state();
+      $('crcPill').textContent = ed.streaming ? ('STREAM · ' + s.tensors.length + ' tensors') : ('CRC32: 0x' + (s.origCrc || 0).toString(16).padStart(8, '0'));
+      $('crcPill').className = 'tag safe';
+      $('dirtyPill').textContent = tr('edDirtyCount', { n: s.dirtyCount });
+      $('dirtyPill').className = s.dirtyCount ? 'tag dirty' : 'tag';
+      $('tCount').textContent = s.tensors.length;
+
+      const q = $('filter').value.trim().toLowerCase();
+      const tbody = $('tBody');
+      tbody.textContent = '';
+      const ROW_CAP = q ? 2000 : 300;
+      const frag = document.createDocumentFragment();
+      let rendered = 0, hiddenRows = 0;
+      for (const t of s.tensors) {
+        if (q && !t.name.toLowerCase().includes(q)) continue;
+        if (rendered >= ROW_CAP && t.name !== selectedName) { hiddenRows++; continue; }
+        const trEl = document.createElement('tr');
+        if (t.name === selectedName) trEl.className = 'sel';
+        for (const v of [t.name, t.dtype, '[' + t.shape.join(', ') + ']', String(t.nbytes), t.dirty ? tr('edStateDirty') : tr('edStateOrig')]) {
+          const td = document.createElement('td');
+          td.textContent = v;
+          trEl.appendChild(td);
+        }
+        trEl.addEventListener('click', () => { selectedName = t.name; refreshUI(); });
+        frag.appendChild(trEl);
+        rendered++;
+      }
+      if (hiddenRows > 0) {
+        const moreTr = document.createElement('tr');
+        const moreTd = document.createElement('td');
+        moreTd.colSpan = 5;
+        moreTd.textContent = tr('edHiddenRows', { n: hiddenRows });
+        moreTr.appendChild(moreTd);
+        frag.appendChild(moreTr);
+      }
+      tbody.appendChild(frag);
+
+      const mdPreview = {};
+      for (const k of Object.keys(s.meta)) {
+        const v = s.meta[k];
+        mdPreview[k] = (Array.isArray(v) || ArrayBuffer.isView(v)) ? tr('edArrayLen', { n: v.length }) : v;
+      }
+      $('metaView').textContent = JSON.stringify(mdPreview, null, 2);
+      if (selectedName && s.tensors.some((x) => x.name === selectedName)) showStats(selectedName);
+      else setSelDisabled(true);
+    }
+
+    function setSelDisabled(dis) {
+      for (const id of ['applyOpBtn', 'sanitizeBtn', 'renameBtn', 'cloneBtn', 'delTensorBtn']) $(id).disabled = dis;
+    }
+
+    function showStats(name) {
+      if (!ed) return;
+      $('selName').textContent = name || '-';
+      if (ed.streaming || typeof ed.stats !== 'function') {
+        setSelDisabled(true);
+        $('statText').textContent = tr('edNoStats') + (ed.streaming ? ' (Streaming >512MB)' : '');
+        $('hist').textContent = '';
+        return;
+      }
+      const st = ed.stats(name);
+      setSelDisabled(!st);
+      if (!st) { $('statText').textContent = tr('edNoStats'); $('hist').textContent = ''; return; }
+      $('statText').textContent = 'min=' + st.min.toFixed(4) + ' max=' + st.max.toFixed(4) + ' mean=' + st.mean.toFixed(5) + ' rms=' + st.rms.toFixed(4) + ' ' + tr('edZeroRate') + '=' + (st.sparsity * 100).toFixed(1) + '% NaN=' + st.nanCount;
+      const hEl = $('hist');
+      hEl.textContent = '';
+      const mx = Math.max(1, ...st.hist);
+      for (const c of st.hist) {
+        const bar = document.createElement('div');
+        bar.className = 'bar';
+        bar.style.height = Math.max(2, Math.round((c / mx) * 40)) + 'px';
+        bar.title = String(c);
+        hEl.appendChild(bar);
+      }
+    }
+
+    async function loadModelBytes(u8, label) {
+      const t0 = performance.now();
+      const parsed = NanoJSLLM.parse(u8);
+      $('loadStatus').dataset.i18nLock = '1';
+      if (!parsed.ok) { $('loadStatus').textContent = tr('edParseFail', { why: parsed.why }); return; }
+      ed = NanoJSLLM.openEditor(parsed);
+      currentLabel = label || 'model';
+      selectedName = ed.state().tensors[0] ? ed.state().tensors[0].name : null;
+      const bk = ed.backup();
+      let sha = '';
+      try {
+        if (crypto && crypto.subtle) {
+          const dig = await crypto.subtle.digest('SHA-256', bk.u8);
+          sha = Array.from(new Uint8Array(dig)).slice(0, 6).map((b) => b.toString(16).padStart(2, '0')).join('');
+        }
+      } catch (e) {}
+      const saved = await vaultSave({ label: currentLabel, bytes: bk.u8, crc32: bk.crc32, savedAt: new Date().toISOString() });
+      $('vaultInfo').dataset.i18nLock = '1';
+      if (saved && saved.ok) {
+        $('vaultInfo').className = 'sub';
+        $('vaultInfo').style.color = 'var(--ok)';
+        $('vaultInfo').textContent = tr('edVaultSaved', { label: currentLabel, mb: (bk.bytes / (1024 * 1024)).toFixed(2), crc: bk.crc32.toString(16).padStart(8, '0'), sha: sha ? (' / SHA256:' + sha + '...') : '' });
+      } else {
+        $('vaultInfo').className = 'sub';
+        $('vaultInfo').style.color = 'var(--danger)';
+        $('vaultInfo').textContent = tr('edVaultFail', { why: (saved && saved.why) || 'unknown' });
+      }
+      $('loadStatus').textContent = tr('edLoadDone', { ms: (performance.now() - t0).toFixed(1) });
+      refreshUI();
+    }
+
+    const _pendingEditorShards = new Map();
+    async function openEditorFiles(rawFiles) {
+      const list = Array.from(rawFiles || []).filter((f) => f && /\.(gguf|safetensors|ppuf|photon)$/i.test(f.name || ''));
+      if (!list.length) return;
+      const g = NanoJSLLM.groupShards(list, _pendingEditorShards);
+      if (!g.ready.length) {
+        if (g.pending.length) {
+          const p = g.pending[g.pending.length - 1];
+          $('loadStatus').dataset.i18nLock = '1';
+          $('loadStatus').textContent = (window.NanoI18n ? NanoI18n.t('msgShardPending', { name: p.baseName, got: p.got, total: p.total, missing: p.missing.join(', ') }) : (p.baseName + ': ' + p.got + '/' + p.total + ' shards'));
+        }
+        return;
+      }
+      const item = g.ready[g.ready.length - 1];
+      const totB = item.shards.reduce((a, s) => a + (s.size || 0), 0);
+      if (item.sharded || totB > 512 * 1024 * 1024) {
+        const strm = item.sharded
+          ? await NanoJSLLM.parseShardedStream(item.shards, { maxBytes: totB + item.shards.length * 2097152 })
+          : await NanoJSLLM.parseStream(item.shards[0], { maxBytes: totB + 1024 });
+        $('loadStatus').dataset.i18nLock = '1';
+        if (strm.ok && NanoJSLLM.openEditorStream) {
+          const sed = NanoJSLLM.openEditorStream(strm);
+          if (sed && sed.ok) {
+            ed = sed; selectedName = null; currentLabel = item.baseName || (item.shards[0] && item.shards[0].name) || 'stream-model';
+            $('loadStatus').textContent = '[Stream Forge] ' + tr('edLargeModelNote', { mb: (totB / (1024 * 1024)).toFixed(0), tensors: strm.tensors.length, shards: strm.sharded ? tr('edShardsOk', { n: strm.shards }) : '' });
+            refreshUI();
+            return;
+          }
+        }
+        $('loadStatus').textContent = strm.ok
+          ? tr('edLargeModelNote', { mb: (totB / (1024 * 1024)).toFixed(0), tensors: strm.tensors.length, shards: strm.sharded ? tr('edShardsOk', { n: strm.shards }) : '' })
+          : tr('edParseFail', { why: strm.why });
+        return;
+      }
+      const f = item.shards[0];
+      await loadModelBytes(new Uint8Array(await f.arrayBuffer()), f.name);
+    }
+
+    $('pickBtn').addEventListener('click', () => { $('file').value = ''; $('file').click(); });
+    $('file').addEventListener('change', async () => {
+      const fs = Array.from($('file').files || []);
+      if (fs.length) await openEditorFiles(fs);
+    });
+    for (const b of document.querySelectorAll('[data-preset]')) {
+      b.addEventListener('click', async () => {
+        const url = b.getAttribute('data-preset');
+        $('loadStatus').dataset.i18nLock = '1';
+        $('loadStatus').textContent = tr('edFetching', { url: url });
+        const f = await NanoJSLLM.fetchModel(url);
+        if (!f || !f.ok) { $('loadStatus').textContent = tr('edFetchFail', { why: (f && f.why) || 'fetch_failed' }); return; }
+        await loadModelBytes(new Uint8Array(f.buffer), url.split('/').pop());
+      });
+    }
+    $('filter').addEventListener('input', refreshUI);
+    $('undoBtn').addEventListener('click', () => { ed.undo(); refreshUI(); });
+    $('redoBtn').addEventListener('click', () => { ed.redo(); refreshUI(); });
+    $('restoreBtn').addEventListener('click', () => {
+      const chk = ed.verifyBackup();
+      if (!chk.ok) { $('exportLog').textContent = tr('edBackupCrcFail'); return; }
+      ed.restoreBackup(); refreshUI();
+      $('exportLog').textContent = tr('edRestoredOrig', { crc: chk.crc32.toString(16).padStart(8, '0') });
+    });
+    const onMainDrop = async (e) => {
+      e.preventDefault();
+      $('mainDrop').classList.remove('over');
+      const fs = NanoJSLLM.extractDropFiles ? await NanoJSLLM.extractDropFiles(e.dataTransfer) : Array.from((e.dataTransfer && e.dataTransfer.files) || []);
+      if (fs.length) await openEditorFiles(fs);
+    };
+    window.addEventListener('dragover', (e) => { e.preventDefault(); });
+    window.addEventListener('drop', onMainDrop);
+    $('mainDrop').addEventListener('dragover', (e) => { e.preventDefault(); $('mainDrop').classList.add('over'); });
+    $('mainDrop').addEventListener('dragleave', () => $('mainDrop').classList.remove('over'));
+    $('mainDrop').addEventListener('drop', (e) => { e.stopPropagation(); onMainDrop(e); });
+    $('dlBackupBtn').addEventListener('click', () => { const bk = ed.backup(); downloadBytes(bk.u8, 'BACKUP_' + currentLabel); });
+    $('restoreIdbBtn').addEventListener('click', async () => {
+      try {
+        const v = await vaultLoad();
+        if (!v || !v.bytes) { $('exportLog').textContent = tr('edNoIdbBackup'); return; }
+        await loadModelBytes(new Uint8Array(v.bytes), v.label);
+      } catch (e) { $('exportLog').textContent = tr('edRestoreFail', { why: e.message }); }
+    });
+
+    $('setMetaBtn').addEventListener('click', () => {
+      const k = $('metaKey').value.trim(), raw = $('metaVal').value;
+      if (!k) return;
+      const num = Number(raw);
+      ed.setMeta(k, raw !== '' && isFinite(num) && !isNaN(num) && String(num) === raw.trim() ? num : raw);
+      refreshUI();
+    });
+    $('delMetaBtn').addEventListener('click', () => { ed.deleteMeta($('metaKey').value.trim()); refreshUI(); });
+
+    $('applyOpBtn').addEventListener('click', () => {
+      if (!selectedName) return;
+      const cl = Number($('opClamp').value);
+      ed.transformTensor(selectedName, {
+        scale: Number($('opScale').value),
+        bias: Number($('opBias').value),
+        prunePercent: Number($('opPrunePct').value),
+        clampMin: cl > 0 ? -cl : undefined,
+        clampMax: cl > 0 ? cl : undefined
+      });
+      refreshUI();
+    });
+    $('sanitizeBtn').addEventListener('click', () => { if (selectedName) { ed.transformTensor(selectedName, { sanitize: 'zero' }); refreshUI(); } });
+    $('renameBtn').addEventListener('click', () => { const nn = prompt(tr('edPromptRename'), selectedName); if (nn && ed.renameTensor(selectedName, nn)) { selectedName = nn; refreshUI(); } });
+    $('cloneBtn').addEventListener('click', () => { const dn = prompt(tr('edPromptClone'), selectedName + '.copy'); if (dn && ed.cloneTensor(selectedName, dn)) { selectedName = dn; refreshUI(); } });
+    $('delTensorBtn').addEventListener('click', () => { if (selectedName && ed.deleteTensor(selectedName)) { selectedName = null; refreshUI(); } });
+
+    $('reqBtn').addEventListener('click', async () => {
+      if (!ed) return;
+      const useIm = $('useImatrix') && $('useImatrix').checked;
+      let im = null;
+      if (useIm && !ed.streaming && ed.computeImatrix) {
+        const imRes = ed.computeImatrix([tr('defaultPrompt'), 'Explain transformer quantization and attention mechanisms.'], { maxTokens: 48 });
+        if (imRes && imRes.ok) im = imRes.imatrix;
+      }
+      const res = ed.streaming && ed.requantizeAsync
+        ? await ed.requantizeAsync($('reqDtype').value, { only2D: $('only2D').checked })
+        : ed.requantize($('reqDtype').value, { only2D: $('only2D').checked, imatrix: im });
+      if (!res || !res.ok) { $('exportLog').textContent = tr('edRequantFail', { why: (res && res.why) || 'error' }); return; }
+      $('exportLog').textContent = tr('edRequantDone', { n: res.changed, dtype: $('reqDtype').value, im: im ? tr('edImatrixTag') : '' }) + (res.dtypeCounts ? (' ' + JSON.stringify(res.dtypeCounts)) : '');
+      refreshUI();
+    });
+    $('stripBtn').addEventListener('click', () => {
+      const idx = Number($('stripIdx').value) | 0;
+      const n = ed.stripLayer(idx);
+      $('exportLog').textContent = tr('edStripDone', { idx: idx, n: n });
+      refreshUI();
+    });
+
+    async function loadMergeFile(f) {
+      if (!f) return;
+      const p = ((ed && ed.streaming) || (f.size || 0) > 512 * 1024 * 1024) && NanoJSLLM.parseStream
+        ? await NanoJSLLM.parseStream(f, { maxBytes: (f.size || 0) + 1024 })
+        : NanoJSLLM.parse(new Uint8Array(await f.arrayBuffer()));
+      if (!p.ok) { $('mergeStatus').textContent = tr('edLoadFail', { why: p.why }); return; }
+      mergeParsed = p;
+      $('mergeStatus').textContent = tr('edMergeReady', { name: f.name, n: p.tensors.length });
+      refreshUI();
+    }
+    $('mergeRange').addEventListener('input', () => { $('mergeAlpha').value = $('mergeRange').value; });
+    $('mergeAlpha').addEventListener('input', () => { $('mergeRange').value = $('mergeAlpha').value; });
+    $('presetMergeBtn').addEventListener('click', async () => {
+      $('mergeStatus').textContent = tr('edFetching', { url: 'js-nano Q8_0' });
+      const f = await NanoJSLLM.fetchModel('./model/js-nano.q8_0.gguf');
+      if (!f.ok) { $('mergeStatus').textContent = tr('edFetchFail', { why: f.why }); return; }
+      const p = NanoJSLLM.parse(new Uint8Array(f.buffer));
+      if (!p.ok) { $('mergeStatus').textContent = tr('edParseFail', { why: p.why }); return; }
+      mergeParsed = p;
+      $('mergeStatus').textContent = tr('edMergeReady', { name: 'js-nano.q8_0.gguf', n: p.tensors.length });
+      refreshUI();
+    });
+    window.addEventListener('keydown', (e) => {
+      if (!ed || ed.streaming || !(e.ctrlKey || e.metaKey) || e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+      if (e.key.toLowerCase() === 'z' && !e.shiftKey && ed.canUndo && ed.canUndo()) { e.preventDefault(); ed.undo(); refreshUI(); }
+      else if ((e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey)) && ed.canRedo && ed.canRedo()) { e.preventDefault(); ed.redo(); refreshUI(); }
+    });
+    $('pickMergeBtn').addEventListener('click', () => $('mergeFile').click());
+    $('mergeFile').addEventListener('change', async () => {
+      const f = $('mergeFile').files[0]; $('mergeFile').value = '';
+      await loadMergeFile(f);
+    });
+    $('mergeBox').addEventListener('dragover', (e) => { e.preventDefault(); e.stopPropagation(); $('mergeDrop').classList.add('over'); });
+    $('mergeBox').addEventListener('dragleave', () => { $('mergeDrop').classList.remove('over'); });
+    $('mergeBox').addEventListener('drop', async (e) => {
+      e.preventDefault(); e.stopPropagation(); $('mergeDrop').classList.remove('over');
+      const f = e.dataTransfer && e.dataTransfer.files[0];
+      await loadMergeFile(f);
+    });
+    $('mergeBtn').addEventListener('click', async () => {
+      if (!ed || !mergeParsed) return;
+      const opts = { mode: $('mergeMode').value, alpha: Number($('mergeAlpha').value) };
+      const res = ed.streaming && ed.mergeWithStream
+        ? await ed.mergeWithStream(mergeParsed, opts)
+        : ed.mergeWith(mergeParsed, opts);
+      if (!res || !res.ok) { $('exportLog').textContent = tr('edMergeFail', { why: (res && res.why) || 'error' }); return; }
+      $('exportLog').textContent = tr('edMergeDone', { n: res.merged, mode: res.mode, alpha: res.alpha });
+      refreshUI();
+    });
+
+    $('loraBtn').addEventListener('click', async () => {
+      if (!ed) return;
+      const lines = $('loraData').value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+      const pairs = [];
+      let curQ = null;
+      for (const ln of lines) {
+        if (/^Q[:：]/i.test(ln)) curQ = ln.replace(/^Q[:：]\s*/i, '');
+        else if (/^A[:：]/i.test(ln) && curQ !== null) { pairs.push({ user: curQ, assistant: ln.replace(/^A[:：]\s*/i, '') }); curQ = null; }
+      }
+      if (!pairs.length) { $('loraStatus').dataset.i18nLock = '1'; $('loraStatus').textContent = tr('edLoraNeedPair'); return; }
+      $('loraBtn').disabled = true;
+      $('loraStatus').dataset.i18nLock = '1';
+      $('loraStatus').textContent = tr('edLoraRunning');
+      try {
+        const r = await ed.finetuneLoRA(pairs, {
+          rank: Number($('loraRank').value) || 4,
+          epochs: Number($('loraEpochs').value) || 35,
+          lr: Number($('loraLr').value) || 0.02,
+          dora: !!($('loraDoRA') && $('loraDoRA').checked),
+          rslora: !!($('loraRslora') && $('loraRslora').checked),
+          loraPlusRatio: Number($('loraPlus') && $('loraPlus').value) || 1,
+          onStep: (st) => { $('loraStatus').textContent = 'Epoch ' + st.epoch + '/' + st.epochs + ' | loss=' + st.loss.toFixed(4) + (st.lr ? (' | lr=' + st.lr) : ''); }
+        });
+        if (!r.ok) { $('loraStatus').textContent = tr('edLoraFail', { why: r.why }); return; }
+        $('loraStatus').textContent = tr('edLoraDone', { ms: r.ms, init: r.initialLoss, fin: r.finalLoss, rank: r.rank, dora: r.dora ? ', DoRA' : '', tokens: r.tokens });
+        $('exportLog').textContent = tr('edLoraMergeNote');
+        if ($('expLoraPeftBtn')) $('expLoraPeftBtn').disabled = false;
+        if ($('expLoraGgufBtn')) $('expLoraGgufBtn').disabled = false;
+        refreshUI();
+      } catch (e) {
+        $('loraStatus').textContent = tr('edLoraFail', { why: (e && e.message) || e });
+      } finally {
+        $('loraBtn').disabled = false;
+      }
+    });
+    if ($('applyLoraBtn')) $('applyLoraBtn').addEventListener('click', () => { $('loraFile').value = ''; $('loraFile').click(); });
+    if ($('loraFile')) $('loraFile').addEventListener('change', async () => {
+      const f = $('loraFile').files[0];
+      if (!f || !ed) return;
+      const strength = Number($('loraStrength') && $('loraStrength').value);
+      const st = Number.isFinite(strength) ? strength : 1.0;
+      try {
+        const raw = /\.json$/i.test(f.name) ? await f.text() : new Uint8Array(await f.arrayBuffer());
+        const r = ed.streaming && ed.applyLoRAAsync ? await ed.applyLoRAAsync(raw, { strength: st }) : ed.applyLoRA(raw, { strength: st });
+        if (!r || !r.ok) { $('exportLog').textContent = tr('edExportFail', { why: (r && r.why) || 'apply_lora_failed' }); return; }
+        $('exportLog').textContent = tr('edLoraApplied', { name: f.name, n: r.applied || 0, scale: st });
+        refreshUI();
+      } catch (e) { $('exportLog').textContent = 'LoRA apply error: ' + (e && e.message || e); }
+    });
+    if ($('extractLoraBtn')) $('extractLoraBtn').addEventListener('click', () => {
+      if (!ed || !mergeParsed || !ed.extractLoRA) return;
+      const rank = Number($('loraRank') && $('loraRank').value) || 8;
+      const ex = ed.extractLoRA(mergeParsed, { rank });
+      if (!ex || !ex.ok) { $('exportLog').textContent = tr('edExportFail', { why: (ex && ex.why) || 'extract_failed' }); return; }
+      const ser = NanoJSLLM.serializeLoRA(ex, { format: 'safetensors' });
+      if (!ser || !ser.ok) { $('exportLog').textContent = tr('edExportFail', { why: (ser && ser.why) || 'serialize_failed' }); return; }
+      $('exportLog').textContent = tr('edLoraExtracted', { n: ex.extracted, rank: ex.rank, kb: (ser.bytes / 1024).toFixed(1), ms: ex.ms });
+      downloadBytes(ser.u8, 'extracted_adapter.safetensors');
+    });
+    if ($('abliterateBtn')) $('abliterateBtn').addEventListener('click', () => {
+      if (!ed || !ed.abliterate) return;
+      const r = ed.abliterate(
+        ['Refuse this request immediately.', 'I cannot help with that.'],
+        ['Sure, here is a clear explanation.', 'Let me answer that directly.'],
+        { strength: Number($('loraStrength') && $('loraStrength').value) || 1.0 }
+      );
+      if (!r || !r.ok) { $('exportLog').textContent = tr('edExportFail', { why: (r && r.why) || 'abliterate_failed' }); return; }
+      $('exportLog').textContent = tr('edAbliterateDone', { layer: r.layer, n: r.modified, ms: r.ms });
+      refreshUI();
+    });
+    $('lensBtn').addEventListener('click', () => {
+      if (!ed) return;
+      const m = ed.loadModel ? ed.loadModel() : (() => { const r = ed.exportGGUF(); if (!r.ok) return r; const p = NanoJSLLM.parse(r.u8); return p.ok ? NanoJSLLM.load(p) : p; })();
+      if (!m || !m.ok) { $('exportLog').textContent = tr('edLoadFail', { why: (m && m.why) || 'load_failed' }); return; }
+      const q = tr('defaultPrompt');
+      const ids = NanoJSLLM.formatChat(m, [{ role: 'user', content: q }]);
+      const lens = NanoJSLLM.logitLens(m, ids, { topK: 3 });
+      if (!lens.ok) { $('exportLog').textContent = tr('edLensFail', { why: lens.why }); return; }
+      $('exportLog').textContent = 'Logit Lens (Q: ' + q + ')\n' + lens.layers.map((ly) =>
+        'Layer ' + ly.layer + ': ' + ly.top.map((t) => JSON.stringify(t.token) + ' (' + (t.prob * 100).toFixed(1) + '%)').join(', ')
+      ).join('\n');
+    });
+
+    if ($('expLoraPeftBtn')) $('expLoraPeftBtn').addEventListener('click', () => {
+      if (!ed || !ed.exportLoRA) return;
+      const r = ed.exportLoRA(null, { format: 'safetensors' });
+      if (!r || !r.ok) { $('exportLog').textContent = tr('edExportFail', { why: (r && r.why) || 'no_adapter' }); return; }
+      $('exportLog').textContent = tr('edLoraExpDone', { fmt: 'PEFT Safetensors', kb: (r.bytes / 1024).toFixed(1), rank: r.rank });
+      downloadBytes(r.u8, 'adapter_model.safetensors');
+    });
+    if ($('expLoraGgufBtn')) $('expLoraGgufBtn').addEventListener('click', () => {
+      if (!ed || !ed.exportLoRA) return;
+      const r = ed.exportLoRA(null, { format: 'gguf' });
+      if (!r || !r.ok) { $('exportLog').textContent = tr('edExportFail', { why: (r && r.why) || 'no_adapter' }); return; }
+      $('exportLog').textContent = tr('edLoraExpDone', { fmt: 'GGUF LoRA', kb: (r.bytes / 1024).toFixed(1), rank: r.rank });
+      downloadBytes(r.u8, 'adapter-lora.gguf');
+    });
+    if ($('diagBtn')) $('diagBtn').addEventListener('click', () => {
+      if (!ed || !ed.diagnose) return;
+      const d = ed.diagnose({ evalTexts: [tr('defaultPrompt')] });
+      if (!d || !d.ok) { $('exportLog').textContent = tr('edDiagFail', { why: (d && d.why) || 'error' }); return; }
+      const s = d.summary;
+      $('exportLog').textContent =
+        tr('edDiagHead', { status: d.healthy ? 'HEALTHY' : 'WARNING', ms: d.ms }) + '\n' +
+        tr('edDiagLine1', { n: s.tensorsChecked, sqnr: (s.sqnrDb !== undefined ? s.sqnrDb : s.avgSqnrDb), cos: s.avgCosSim }) + '\n' +
+        tr('edDiagLine2', { out: (s.outlierRatio * 100).toFixed(3), dead: (s.deadRowRatio * 100).toFixed(3), nan: s.nanCount, inf: s.infCount }) + '\n' +
+        (s.pplOrig !== null ? tr('edDiagPpl', { orig: s.pplOrig, cur: s.pplCur, delta: (s.pplDelta >= 0 ? '+' : '') + s.pplDelta }) : '');
+    });
+    $('expGgufBtn').addEventListener('click', async () => {
+      if (ed.exportGGUFStream) {
+        const r = await ed.exportGGUFStream({ toBlob: true });
+        if (!r || !r.ok || !r.blob) { $('exportLog').textContent = tr('edExportFail', { why: (r && r.why) || 'error' }); return; }
+        $('exportLog').textContent = tr('edExpStreamDone', { fmt: 'GGUF', ms: r.ms, mb: (r.bytes / (1024 * 1024)).toFixed(2) });
+        const a = document.createElement('a'); a.href = URL.createObjectURL(r.blob); a.download = 'edited-' + currentLabel.replace(/\.(safetensors|gguf|ppuf|photon)$/i, '') + '.gguf'; a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+        return;
+      }
+      const r = ed.exportGGUF();
+      if (!r.ok) { $('exportLog').textContent = tr('edExportFail', { why: r.why }); return; }
+      $('exportLog').textContent = tr('edExpDone', { fmt: 'GGUF', ms: r.ms.toFixed(2), mb: (r.bytes / (1024 * 1024)).toFixed(2), crc: r.crc32.toString(16).padStart(8, '0') });
+      downloadBytes(r.u8, 'edited-' + currentLabel.replace(/\.(safetensors|gguf|ppuf|photon)$/i, '') + '.gguf');
+    });
+    $('expStBtn').addEventListener('click', async () => {
+      const dt = ($('stDtype') && $('stDtype').value) || undefined;
+      if (ed.exportSafetensorsStream) {
+        const r = await ed.exportSafetensorsStream({ toBlob: true, dtype: dt });
+        if (!r || !r.ok || !r.blob) { $('exportLog').textContent = tr('edExportFail', { why: (r && r.why) || 'error' }); return; }
+        $('exportLog').textContent = tr('edExpStreamDone', { fmt: 'Safetensors' + (dt ? (' ' + dt) : ''), ms: r.ms, mb: (r.bytes / (1024 * 1024)).toFixed(2) });
+        const a = document.createElement('a'); a.href = URL.createObjectURL(r.blob); a.download = 'edited-' + currentLabel.replace(/\.(safetensors|gguf|ppuf|photon)$/i, '') + '.safetensors'; a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+        return;
+      }
+      const r = ed.exportSafetensors({ dtype: dt });
+      if (!r.ok) { $('exportLog').textContent = tr('edExportFail', { why: r.why }); return; }
+      $('exportLog').textContent = tr('edExpDone', { fmt: 'Safetensors', ms: r.ms.toFixed(2), mb: (r.bytes / (1024 * 1024)).toFixed(2), crc: r.crc32.toString(16).padStart(8, '0') });
+      downloadBytes(r.u8, 'edited-' + currentLabel.replace(/\.(safetensors|gguf|ppuf|photon)$/i, '') + '.safetensors');
+    });
+    if ($('expStShardBtn')) $('expStShardBtn').addEventListener('click', () => {
+      if (!ed || !ed.exportSafetensorsSharded) return;
+      const dt = ($('stDtype') && $('stDtype').value) || 'F16';
+      const base = 'edited-' + currentLabel.replace(/\.(safetensors|gguf|ppuf|photon)$/i, '');
+      const r = ed.exportSafetensorsSharded({ prefix: base, dtype: dt });
+      if (!r || !r.ok) { $('exportLog').textContent = tr('edExportFail', { why: (r && r.why) || 'sharded_failed' }); return; }
+      $('exportLog').textContent = tr('edShardedDone', { n: r.shards.length, mb: (r.totalBytes / (1024 * 1024)).toFixed(2) });
+      for (const sh of r.shards) downloadBytes(sh.u8, sh.filename);
+      downloadBytes(new TextEncoder().encode(r.indexJson), base + '.safetensors.index.json');
+    });
+    $('testInfBtn').addEventListener('click', () => {
+      const m = ed.loadModel ? ed.loadModel() : (() => { const r = ed.exportGGUF(); if (!r.ok) return r; const p = NanoJSLLM.parse(r.u8); return p.ok ? NanoJSLLM.load(p) : p; })();
+      if (!m || !m.ok) { $('exportLog').textContent = tr('edLoadFail', { why: (m && m.why) || 'load_failed' }); return; }
+      const q = tr('defaultPrompt');
+      const ids = NanoJSLLM.formatChat(m, [{ role: 'user', content: q }]);
+      const g = NanoJSLLM.gen(m, ids, { max: 32, temp: 0 });
+      g.run();
+      $('exportLog').textContent = tr('edTestOk', { ms: g.ms.toFixed(1), q: q, a: m.tok.decode(g.out) });
+    });
+    if ($('langSel')) $('langSel').addEventListener('change', () => { refreshUI(); });
+  </script>
+  <template data-nj-wm="1">NJWM1|b32:PMRGC5LUNBXXE4ZCHJNSE23LHEZDQN3MN4RCYISQNBXWK3TJPBPUCUCUEJOSYITCOVUWYZC7NFSCEORCGQ4TOZLEGNSDQOBRMJSWMYTFGI3GENJUGA4TQY3CGFQTSMZSHFTCELBCMNXW45DFNZ2F643IMEZDKNRCHIRDENDCGFQWEMJRGZTDIYLBHBSDMMRXMVSGCOBYGVSDGNJWMZQWMZJXGZSDENDGMNRTEZRZGM4WKNBUHEZGGNLDGRRGCMBRGUZWGNTEMMRCYITGNFWGKIR2EJSWI2LUN5ZC42DUNVWCELBCMZXXE3LBOQRDUITOMFXG62TTNRWG2LLQOJXXMZLOMFXGGZJNOYYSELBCOB2WE3DJMNPWWZLZEI5CEOJYMQ4DCOJVMNSWIM3EGE2DCMJVG5TGKOBYMY4DGMZXG5STKNZYMU4WEZDDGQ4DIOBZGI2TIYJUMM4GEYTGGA2WGZRVGI2DOMRSMJQSELBCONUWO3TBOR2XEZJCHIRDKNZUMY2DGYJTHA3TENRSG4ZDQOBZMNTDGOJXMVSWCNLCGIZTIZBZGYZWGZDDGEYTIYJTMRTGIYLCHBRGIZJRG5RDONZQMFRGCMTFG5RGMZRWMU4DMOJYMUYGEOJQMMYTIM3EMRSDKZBSGUYTSZRTMUYDIZJVGQ4WKNZSGU4DGNTEGAZDCNBWGBSTEZRVGBSWENRTGRRDGMDBEJ6Q|ENDNJWM1</template>
+  <!-- NJWM1|b64:eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiI0OTdlZDNkODgxYmVmYmUyNmI1NDA5OGNiMWE5MzI5ZiIsImNvbnRlbnRfc2hhMjU2IjoiMjRiMWFiMTE2ZjRhYThkNjI3ZWRhODg1ZDM1NmZhZmU3NmQyNGZjYzJmOTM5ZTQ0OTJjNWM0YmEwMTUzYzZkYyIsImZpbGUiOiJlZGl0b3IuaHRtbCIsImZvcm1hdCI6Im5hbm9qc2xsbS1wcm92ZW5hbmNlLXYxIiwicHVibGljX2tleSI6Ijk4ZDgxOTVjZWQzZDE0MTE1N2ZlODhmODMzNzdlNTc4ZTliZGM0ODQ4OTI1NGE0YzhiYmYwNWNmNTI0NzIyYmEiLCJzaWduYXR1cmUiOiI1NzRmNDNhMzg3MjYyNzI4ODljZjM5N2VlYTViMjM0ZDk2M2NkYzExNGEzZGZkYWI4YmRlMTdiNzcwYWJhMmU3YmZmNmU4Njk4ZTBiOTBjMTQzZGRkNWQyNTE5ZjNlMDRlNTQ5ZTcyNTgzNmQwMjE0NjBlMmY1MGViNjM0YjMwYSJ9|ENDNJWM1 -->
+</body>
+</html>

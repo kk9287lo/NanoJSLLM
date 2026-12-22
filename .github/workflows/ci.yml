@@ -1,0 +1,83 @@
+# NanoJSLLM CI — Copyright (c) 2026 kk9287lo & Phoenix_APT (MIT)
+name: CI
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  hygiene:
+    name: Repo Hygiene & Supply-Chain Audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Block shortcut, copy, and tracked binary leaks
+        run: |
+          BAD=$(git ls-files | grep -E '(\.lnk$|コピー| - Copy|^(nanojsllm-shell(\.exe)?|nanojsllm\.dll|libnanojsllm\.(so|dylib))$)' || true)
+          if [ -n "$BAD" ]; then
+            echo "Disallowed files tracked in git:"
+            echo "$BAD"
+            exit 1
+          fi
+          echo "Repository hygiene OK"
+
+  test-js:
+    name: Pure-JS Tests (Node ${{ matrix.node-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node-version: [18, 20, 22]
+
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+      - name: Run unit tests (bindings, engine, sandbox, MCP)
+        run: npm test
+      - name: Verify Ed25519 provenance watermarks
+        run: npm run verify:watermark
+      - name: Verify ESM & subpath exports
+        run: node -e "Promise.all([import('./index.mjs'), import('./src/esm/parser.mjs'), import('./src/esm/quant.mjs'), import('./src/esm/engine.mjs'), import('./src/esm/editor.mjs'), import('./src/esm/mesh.mjs')]).then(([m, p, q, e, ed, ms]) => { const req = ['default','probe','limits','edgeProfile','createEngine','fetchModel','openEditor','createMultiLoader','createVirtualRuntime','createMesh','createExternalProvider']; const miss = req.filter(k => !m[k]); if (miss.length || !p.parse || !q.toF32 || !e.createEngine || !ed.openEditor || !ms.createMesh) { console.error('Missing ESM exports:', miss); process.exit(1); } console.log('ESM & subpath exports OK'); })"
+      - name: CLI probe smoke test
+        run: node bin/nanojsllm.mjs probe
+      - name: Verify i18n parity & JSON manifests
+        run: |
+          node -e "const fs = require('fs'); JSON.parse(fs.readFileSync('package.json','utf8')); JSON.parse(fs.readFileSync('sbom.cdx.json','utf8')); const i18n = require('./i18n.js'); const langs = Object.keys(i18n.D); for (const l of langs) { if (!Array.isArray(i18n.D[l]) || i18n.D[l].length !== i18n.KEYS.length || !i18n.D[l].every(s => typeof s === 'string' && s.length > 0)) { console.error('i18n mismatch:', l); process.exit(1); } } console.log('Manifests & i18n OK (' + langs.length + ' languages, ' + i18n.KEYS.length + ' keys)');"
+
+  test-rust-uefi-diff:
+    name: Rust + UEFI + Cross-Runtime Differential Logits
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-uefi
+      - name: Test Pure-Rust shell (zero warnings)
+        env:
+          RUSTFLAGS: "-D warnings"
+        run: cargo test --manifest-path shell/Cargo.toml
+      - name: Build Pure-Rust shell release
+        env:
+          RUSTFLAGS: "-D warnings"
+        run: cargo build --release --manifest-path shell/Cargo.toml
+      - name: Test UEFI bare-metal library (zero warnings)
+        env:
+          RUSTFLAGS: "-D warnings"
+        run: cargo test --lib --manifest-path uefi/Cargo.toml
+      - name: Build UEFI host binary for 3-layer Golden Logits differential test
+        env:
+          RUSTFLAGS: "-D warnings"
+        run: cargo build --release --manifest-path uefi/Cargo.toml
+      - name: Build UEFI x86_64-unknown-uefi bare-metal binary (zero warnings)
+        env:
+          RUSTFLAGS: "-D warnings"
+        run: cargo build --release --target x86_64-unknown-uefi --features uefi-entry --manifest-path uefi/Cargo.toml
+      - name: Run 3-Layer Cross-Runtime Golden Logits Differential Test
+        run: node test/cross-runtime-diff.mjs

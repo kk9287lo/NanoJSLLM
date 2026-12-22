@@ -1,0 +1,142 @@
+# NanoJSLLM Reproducible Multi-Platform Release Workflow
+# Builds zero-crate native binaries (Windows / Linux / macOS) + UEFI Bare-Metal OS image
+# with SHA-256 checksums and reproducible build provenance attached to GitHub Releases.
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  id-token: write
+
+jobs:
+  build-native:
+    name: Build Native (${{ matrix.target_name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target_name: windows-x86_64
+            bin_src: shell/target/release/nanojsllm-shell.exe
+            lib_src: shell/target/release/nanojsllm.dll
+            bin_dst: nanojsllm-shell-windows-x86_64.exe
+            lib_dst: nanojsllm-windows-x86_64.dll
+          - os: ubuntu-latest
+            target_name: linux-x86_64
+            bin_src: shell/target/release/nanojsllm-shell
+            lib_src: shell/target/release/libnanojsllm.so
+            bin_dst: nanojsllm-shell-linux-x86_64
+            lib_dst: libnanojsllm-linux-x86_64.so
+          - os: macos-latest
+            target_name: macos-arm64
+            bin_src: shell/target/release/nanojsllm-shell
+            lib_src: shell/target/release/libnanojsllm.dylib
+            bin_dst: nanojsllm-shell-macos-arm64
+            lib_dst: libnanojsllm-macos-arm64.dylib
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build zero-crate native shell & C ABI shared library
+        env:
+          RUSTFLAGS: "-D warnings"
+        run: cargo build --release --manifest-path shell/Cargo.toml
+      - name: Stage release artifacts
+        shell: bash
+        run: |
+          mkdir -p release-assets
+          cp "${{ matrix.bin_src }}" "release-assets/${{ matrix.bin_dst }}"
+          cp "${{ matrix.lib_src }}" "release-assets/${{ matrix.lib_dst }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-${{ matrix.target_name }}
+          path: release-assets/*
+
+  build-uefi-and-web:
+    name: Build UEFI Bare-Metal & Web Bundles
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-uefi
+      - name: Verify watermarks & build HTML bundles
+        run: |
+          npm run verify:watermark
+          npm run build:bundles
+      - name: Build UEFI BOOTX64.EFI & FAT32 ESP image
+        env:
+          RUSTFLAGS: "-D warnings"
+        run: |
+          cargo build --release --manifest-path shell/Cargo.toml
+          ./shell/target/release/nanojsllm-shell --build-uefi
+      - name: Stage UEFI & Web artifacts
+        run: |
+          mkdir -p release-assets
+          cp dist/uefi/EFI/BOOT/BOOTX64.EFI release-assets/BOOTX64.EFI
+          cp dist/uefi/nanojsllm-uefi.img release-assets/nanojsllm-uefi.img
+          cp nanojsllm.js NanoJSLLM-all.html NanoJSLLM-chat.html release-assets/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: uefi-and-web
+          path: release-assets/*
+
+  publish:
+    name: Publish GitHub Release with SHA-256 & Provenance
+    needs: [build-native, build-uefi-and-web]
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: all-assets
+          merge-multiple: true
+      - name: Generate SHA256SUMS.txt & build-provenance.json
+        run: |
+          cd all-assets
+          rm -f SHA256SUMS.txt build-provenance.json
+          sha256sum * > ../SHA256SUMS.txt
+          mv ../SHA256SUMS.txt SHA256SUMS.txt
+          node -e "
+            const fs = require('fs');
+            const lines = fs.readFileSync('SHA256SUMS.txt','utf8').trim().split('\n');
+            const subjects = lines.map(l => { const [sha256, name] = l.trim().split(/\s+/); return { name, digest: { sha256 } }; });
+            const prov = {
+              _type: 'https://in-toto.io/Statement/v1',
+              predicateType: 'https://slsa.dev/provenance/v1',
+              subject: subjects,
+              predicate: {
+                buildDefinition: {
+                  buildType: 'https://github.com/kk9287lo/NanoJSLLM/.github/workflows/release.yml',
+                  externalParameters: { ref: process.env.GITHUB_REF, sha: process.env.GITHUB_SHA }
+                },
+                runDetails: {
+                  builder: { id: 'https://github.com/actions/runner' },
+                  metadata: { invocationId: process.env.GITHUB_RUN_ID, finishedOn: new Date().toISOString() }
+                }
+              }
+            };
+            fs.writeFileSync('build-provenance.json', JSON.stringify(prov, null, 2) + '\n');
+          "
+      - name: Create or Update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF#refs/tags/}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" all-assets/* --clobber
+          else
+            gh release create "$TAG" all-assets/* \
+              --title "NanoJSLLM $TAG" \
+              --generate-notes
+          fi

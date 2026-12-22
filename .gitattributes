@@ -1,0 +1,17 @@
+* text=auto eol=lf
+*.gguf binary
+*.safetensors binary
+*.photon binary
+*.bin binary
+*.pak binary
+*.efi binary
+*.img binary
+*.exe binary
+*.dll binary
+*.so binary
+*.dylib binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.ico binary
+*.wasm binary

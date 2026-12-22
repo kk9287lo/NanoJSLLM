@@ -1,0 +1,26 @@
+node_modules/
+.DS_Store
+Thumbs.db
+*.log
+*.tmp.*
+*.lnk
+* - コピー*
+* - Copy*
+models/*.safetensors
+models/*.gguf
+model/*.gguf
+model/*.safetensors
+model/*.photon
+.nano-shell/
+shell/target/
+uefi/target/
+# Built native binaries are published via GitHub Actions Releases (.github/workflows/release.yml)
+/nanojsllm-shell.exe
+/nanojsllm-shell
+/nanojsllm.dll
+/libnanojsllm.so
+/libnanojsllm.dylib
+/dist/uefi/
+/NanoJSLLM-all.html
+/NanoJSLLM-chat.html
+/NanoJSLLM-standalone.html
