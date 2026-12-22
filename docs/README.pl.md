@@ -12,14 +12,14 @@ Działa w przeglądarkach, WebWorkerach, Node.js (CJS/ESM), Bun, Deno i Cloudfla
 
 | Obszar | Szczegóły |
 | --- | --- |
-| Architektury | Niezależne od architektury automatyczne wykrywanie struktury dla nowych i przyszłych modeli Transformer oraz hybrydowych (LayerNorm/RMSNorm, Parallel Attn+FFN, Dual MoE+Dense FFN, per-layer NoPE, split 2D/3D MLA, tied K=V, QK/V-Norm, wektorowy LayerScale, biasy linear/FFN/router/head), a także zweryfikowane wsparcie dla NVIDIA Nemotron-3.5 (`nemotron_h_moe`) i DFlash (`dflash`), Llama 2/3/4, Mistral/Ministral-3/Mixtral, Phi-3/4, Qwen 2/2.5/3/3.5/4 (`qwen4exp`), LLM-jp 4.1 Thinking, MiniCPM5 MoE, PLaMo-3, Inkling-2/Loop, Gemma 2/3/4, DeepSeek V2/V3/R1, LFM2/2.5/3, Granite 3/4/5, PrismML `Ternary-Bonsai` (`PTQ1_0` + FWHT), BitNet b1.58 (`I2_S`), GPT-2, BERT, RWKV (zarówno Pure-JS, jak i Pure-Rust) |
-| Kwantyzacja (34 formaty wykonywalne) | `F32`, `F16`, `BF16`, `F8_E4M3`, `F8_E5M2`, `I8`, `Q8_0`, `Q8_1`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `Q8_K`, `IQ4_NL`, `IQ4_XS`, `IQ3_XXS`, `IQ3_S`, `IQ2_XXS`, `IQ2_XS`, `IQ2_S`, `IQ1_S`, `IQ1_M`, `TQ1_0`, `TQ2_0`, `I2_S`, `PTQ1_0`, `MXFP4`, `NVFP4`, `Q2_0_g64` (15 typów do kodowania + 9 receptur mieszanej precyzji `QUANT_RECIPES`; 17 natywnych typów GGUF w Pure-Rust, w tym `MXFP4`/`NVFP4`/`PTQ1_0`) |
+| Architektury | Niezależne od architektury automatyczne wykrywanie struktury dla nowych i przyszłych modeli Transformer oraz hybrydowych (LayerNorm/RMSNorm, Parallel Attn+FFN, Dual MoE+Dense FFN, per-layer NoPE, split 2D/3D MLA, tied K=V, QK/V-Norm, wektorowy LayerScale, biasy linear/FFN/router/head), a także zweryfikowane wsparcie dla natywnego `qwen4exp` (Hyper-Connections, QSA `kpool=4`, GDN `sigmoid`, PLE N-Gram), Muse-Glimmer ATEM (`--reasoning off` + bezpieczny dla UTF-8 `ReasoningBudgetGuard`), `INK2LAT2`/`CISA` Joint KV Latent Attention + `Ink2RoutingConveyor`, NVIDIA Nemotron-3.5 (`nemotron_h_moe`) i DFlash (`dflash`), Llama 2/3/4, Mistral/Ministral-3/Mixtral, Phi-3/4, Qwen 2/2.5/3/3.5/4, LLM-jp 4.1 Thinking, MiniCPM5 MoE, PLaMo-3, Inkling-2/Loop, Gemma 2/3/4, DeepSeek V2/V3/R1, LFM2/2.5/3, Granite 3/4/5, PrismML `Ternary-Bonsai` (`PTQ1_0` + FWHT), BitNet b1.58 (`I2_S`), GPT-2, BERT, RWKV (zarówno Pure-JS, jak i Pure-Rust) |
+| Kwantyzacja (39 formatów GGUF) | `F32`, `F16`, `BF16`, `F8_E4M3`, `F8_E5M2`, `I8`, `Q1_0`, `Q2_0`, `Q8_0`, `Q8_1`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `Q8_K`, `IQ4_NL`, `IQ4_XS`, `IQ3_XXS`, `IQ3_S`, `IQ2_XXS`, `IQ2_XS`, `IQ2_S`, `IQ1_S`, `IQ1_M`, `TQ1_0`, `TQ2_0`, `I2_S`, `PTQ1_0`, `MXFP4`, `NVFP4` (z towarzyszącymi `.scale`/`.input_scale`), `FQ4_G256`, `Q2_0_g64`, łącznie 39 formatów kwantyzacji GGUF (15 typów do kodowania + 9 receptur mieszanej precyzji `QUANT_RECIPES`; 21 typów `#![no_std]` w UEFI) |
 | Formaty i pamięć masowa | `.gguf` (w tym strumieniowanie wieloczęściowe `-NNNNN-of-NNNNN` i OPFS), `.safetensors`, hierarchiczne kontenery `.photon` v1, `llama2.c .bin`, wizja GGUF `mmproj` w Pure-JS i Pure-Rust (`gemma4uv` / `qwen3vl_merger` / Pixtral / LFM3-VL, dekoder PNG/BMP/PPM zero-crate), dźwięk WAV/Log-Mel |
-| Akceleracja i KV | Pure-JS: 85 leniwie kompilowanych potoków WebGPU WGSL, 42 wbudowane jądra WASM SIMD128, bezblokadowy `WorkerPool`; Pure-Rust Zero-Crate Multi-GPU: NVIDIA CUDA PTX 7.0 (`dp4a`, sprzętowy Tensor Core MMA `m16n8k16`, CUDA Graph Capture), Vulkan 1.1+ SPIR-V 1.3 Compute (AMD/Intel/NVIDIA), Apple Metal MSL (macOS), AVX-512 VNNI / AVX2+FMA+F16C / NEON DotProd; pamięć podręczna KV `f16`/`q8`/`k8v4` oraz migawki KV na SSD `NJKV2` |
-| Wysokopoziomowe API, trening i MCP | Zgodne z OpenAI `createEngine` i `--serve` (Continuous Batching `GET /v1/batch/stats`, natywne `tools`/`tool_calls`, dekodowanie spekulatywne Standalone oraz Gemma-4 `nextn` MTP/DFlash), serwer i klient MCP 2025-03-26 (`--mcp-server`, `POST /mcp`, `nanojsllm mcp-server`, `createMcpClient`), trener QLoRA/DoRA w Pure-Rust (`--train-lora`, AdamW + RSLoRA + LoRA+ + eksport PEFT/GGUF), `pipeline()` zgodny z Transformers.js, trening od podstaw (`Value`, `createMicroGPT`) |
+| Akceleracja i KV | Pure-JS: 85 leniwie kompilowanych potoków WebGPU WGSL, 42 wbudowane jądra WASM SIMD128, bezblokadowy `WorkerPool`; Pure-Rust Zero-Crate Multi-GPU: NVIDIA CUDA SM86+ INT8 Tensor Core (`mma.sync.aligned.m16n8k32`), PTX 7.0 (`dp4a`, MMA `m16n8k16`, CUDA Graph Capture), asynchroniczny `copy_stream`, dzielony bank VRAM MoE Permanent/Dynamic 8-Class `CRF-LRU`, międzywarstwowy `Q4O3` Routing Oracle, Vulkan 1.1+ SPIR-V 1.3 Compute (AMD/Intel/NVIDIA), Apple Metal MSL (macOS), AVX-512 VNNI / AVX2+FMA+F16C / NEON DotProd; wielopoziomowa pamięć podręczna KV BasinKV 4.5-bit `NVFP4` + indeksowanie zimnych bloków `SPHERE_INT4` + leniwe slaby CUDA `NVFP4`, pamięć podręczna KV `f16`/`q8`/`k8v4` oraz migawki KV na SSD `NJKV2` |
+| Wysokopoziomowe API, trening i MCP | Zgodne z OpenAI `createEngine` i `--serve` (Continuous Batching `GET /v1/batch/stats`, natywne `tools`/`tool_calls`, bezblokadowa telemetria NVML co 2s `/v1/telemetry`, `/betelgeuse/telemetry`, uwierzytelniany `POST /v1/telemetry/profile`), pakiet dekodowania spekulatywnego (przypisany do slotu `NgramModPool`, `NgramMapK4V`, `CodePhaseGate`, `DFlash-2` 2-stopniowa konwolucja + selektor dwuliniowy + pierścień 2304, `DSparkMarkovHead`, `SoloSpec` `3D+2`, `ChainedSpecDrafter` i dokładna weryfikacja probabilistyczna), serwer i klient MCP 2025-03-26 (`--mcp-server`, `POST /mcp`, `nanojsllm mcp-server`, `createMcpClient`), trener QLoRA/DoRA w Pure-Rust (`--train-lora`, AdamW + RSLoRA + LoRA+ + eksport PEFT/GGUF), `pipeline()` zgodny z Transformers.js, trening od podstaw (`Value`, `createMicroGPT`) |
 | Edytor modeli | Jednoprzebiegowy i strumieniowy (>2 GB) eksport `.gguf` / `.safetensors` (`F32`/`F16`/`BF16`/`FP8` + dzielony na części), kopie zapasowe w pamięci i IndexedDB (CRC32/SHA-256), Cofnij/Ponów, rekwantyzacja 15 typów + 9 receptur oraz imatrix, edycja warstw i `frankenmerge`, łączenie Linear/SLERP/TIES/DARE/Model Stock/DELLA, SVD `extractLoRA`, `abliterate`, `inspectLoRA`, `diffModels`, przenośne LoRA/DoRA (`finetuneLoRA`, `exportLoRA`, `applyLoRA`, `mergeLoRAs`, `resizeLoRA`) oraz niemutujące nakładanie w locie Runtime Multi-LoRA/DoRA |
 | Wiele modeli i media na żywo | Hybrydowy RAG offline (BM25 + Dense + RRF + ładowanie folderów), semantyczna pamięć podręczna LRU O(1), dekodowanie spekulatywne, ładowarka wielu modeli, adaptacyjna pula replik (Adaptive Replica Pool), Rada Modeli (`createModelCouncil`), wejście głosowe/nagrywanie WAV/TTS/kamera (`createLiveMedia`) |
-| Bezpieczeństwo | Odrzucanie `.pt` / `.pkl` przed parsowaniem, szyfrowanie modeli AES-256-GCM, 5-warstwowa bariera przeciw wstrzykiwaniu promptów/RAG/narzędzi (`createInjectionBarrier`), izolowany pod względem realm `runJsSandboxAsync`, zapora PII (`createPrivacyFirewall`), wzmocnione `nanojsllm serve` / MCP / przestrzeń robocza Pure-Rust (blokowanie dowiązań symbolicznych, ADS i zarezerwowanych urządzeń, ograniczona piaskownica, ochrona przed SSRF/CRLF na loopbacku, atomowe aktualizacje wyłącznie przez HTTPS) oraz weryfikacja UEFI PE32+/GPT/FAT32/SHA-256 ([`SECURITY.md`](../SECURITY.md)) |
+| Bezpieczeństwo | Odrzucanie `.pt` / `.pkl` przed parsowaniem, szyfrowanie modeli AES-256-GCM, 5-warstwowa bariera przeciw wstrzykiwaniu promptów/RAG/narzędzi (`createInjectionBarrier`), izolowany pod względem realm `runJsSandboxAsync`, zapora PII (`createPrivacyFirewall`), odporny na dowiązania symboliczne `EndpointRegistryGuard` per użytkownik, audyt wzmacniający red-team eliminujący 56 błędów, wzmocnione `nanojsllm serve` / MCP / przestrzeń robocza Pure-Rust (blokowanie dowiązań symbolicznych, ADS i zarezerwowanych urządzeń, ograniczona piaskownica, ochrona przed SSRF/CRLF na loopbacku, atomowe aktualizacje wyłącznie przez HTTPS) oraz weryfikacja UEFI PE32+/GPT/FAT32/SHA-256 ([`SECURITY.md`](../SECURITY.md)) |
 
 ## Szybki start
 
@@ -106,7 +106,7 @@ npm run build
 
 ## Natywny Pure-Rust Zero-Node i bare-metal UEFI (`nanojsllm-shell` / `BOOTX64.EFI`)
 
-Uruchom cały 7-kartowy desktopowy silnik przeglądarkowy, CLI wnioskowania, serwer OpenAI, serwer MCP 2025-03-26, trener QLoRA/DoRA, lokalną siatkę RAG/Workspace/Editor/Council oraz generator obrazów systemu `#![no_std]` bare-metal UEFI (`BOOTX64.EFI`, 748.0 KB, uniwersalny wielodostawcowy silnik GPU PCIe bare-metal, zunifikowana klawiatura `SimpleTextInputEx`+COM1 VT100+PS/2 `i8042`, mysz/dotyk `SimplePointer`+`AbsolutePointer`+PS/2 IntelliMouse oraz enumeracja na żywo `EFI_USB_IO_PROTOCOL` + ponowne skanowanie hot-plug USB po rozruchu) przy 0 Node.js, 0 Chrome i 0 zewnętrznych crate'ów Cargo (zweryfikowane na Windows, Linux x86_64 Docker bez `node` oraz przy rzeczywistym rozruchu na firmware UEFI QEMU/OVMF z dual-GPU + xHCI USB/PS2 — zob. [`shell/README.md`](../shell/README.md) oraz [`uefi/README.pl.md`](uefi/README.pl.md), aby uzyskać pełne instrukcje rozruchu USB/QEMU/Docker i poleceń Ring-0):
+Uruchom cały 7-kartowy desktopowy silnik przeglądarkowy, CLI wnioskowania, serwer OpenAI, serwer MCP 2025-03-26, trener QLoRA/DoRA, lokalną siatkę RAG/Workspace/Editor/Council oraz generator obrazów systemu `#![no_std]` bare-metal UEFI (`BOOTX64.EFI`, 700 KB Linux / 901 KB Windows PE32+, 21 typów `#![no_std]`, uniwersalny wielodostawcowy silnik GPU PCIe bare-metal, zunifikowana klawiatura `SimpleTextInputEx`+COM1 VT100+PS/2 `i8042`, mysz/dotyk `SimplePointer`+`AbsolutePointer`+PS/2 IntelliMouse oraz enumeracja na żywo `EFI_USB_IO_PROTOCOL` + ponowne skanowanie hot-plug USB po rozruchu) przy 0 Node.js, 0 Chrome i 0 zewnętrznych crate'ów Cargo (zweryfikowane na Windows, Linux x86_64 Docker bez `node` oraz przy rzeczywistym rozruchu na firmware UEFI QEMU/OVMF z dual-GPU + xHCI USB/PS2 — zob. [`shell/README.md`](../shell/README.md) oraz [`uefi/README.pl.md`](uefi/README.pl.md), aby uzyskać pełne instrukcje rozruchu USB/QEMU/Docker i poleceń Ring-0):
 
 ```bash
 ./nanojsllm-shell                                         # 7-kartowy, 30-językowy Win32 GUI / Unix TUI (0 Chrome, 0 Node)
@@ -121,14 +121,15 @@ Uruchom cały 7-kartowy desktopowy silnik przeglądarkowy, CLI wnioskowania, ser
 ## Testy i benchmarki
 
 ```bash
-cargo test --manifest-path shell/Cargo.toml  # 65 testów jednostkowych i doc Pure-Rust (55 lib + 9 bin + 1 doc, 0 ostrzeżeń na Windows i Linux, 0 Node)
-cargo test --manifest-path uefi/Cargo.toml   # 10 testów SIMD/GPU/Input/USB/PS2/engine/driver dla bare-metal UEFI #![no_std] (0 ostrzeżeń)
-npm test                                     # 129 zestawów testów JS + statyczna kontrola 126 eksportów + testy MCP
+cargo test --manifest-path shell/Cargo.toml  # 109 testów Pure-Rust (97 lib + 11 bin + 1 doc, 0 ostrzeżeń przy RUSTFLAGS="-D warnings", 0 Node)
+cargo test --manifest-path uefi/Cargo.toml   # 12 testów dla bare-metal UEFI #![no_std] (21 typów #![no_std], 0 ostrzeżeń)
+npm test                                     # 129 zestawów testów JS + 126 statycznych eksportów + 85 leniwych potoków WGSL + testy MCP
+npm run test:diff                            # 3-warstwowy test różnicowy Golden Logits między środowiskami (js_vs_rust=3.13e-6, js_vs_uefi=4.53e-6, rust_vs_uefi=2.90e-6)
 npm run verify:bindings                      # Statyczna kontrola powiązań CJS/ESM/subpath/d.ts/WGSL
 npm run eval                                 # Dwujęzyczna ewaluacja jakości JP/EN
 npm run bench                                # Szybkość wnioskowania i dokładność kwantyzacji
 npm run demo                                 # Opcjonalne demo Node.js
-npm run verify:watermark                     # Weryfikacja pochodzenia Ed25519
+npm run verify:watermark                     # Weryfikacja znaków wodnych Ed25519 dla 29 plików (53 warstwy)
 ```
 
 Referencyjna przepustowość CPU dla dołączonych modeli (`goldenMaxErr = 0`):
@@ -143,10 +144,10 @@ Referencyjna przepustowość CPU dla dołączonych modeli (`goldenMaxErr = 0`):
 
 Wszystkie 29 plików źródłowych/HTML (53 warstwy) oraz 3 dołączone modele (9 warstw) zawierają pasywne znaki wodne ASCII Ed25519 (`PROVENANCE.json`):
 
-- Wersja: `2.0.0` (`2026-12-17`, zob. [`RELEASE_NOTES.md`](../RELEASE_NOTES.md), [`CHANGELOG.md`](../CHANGELOG.md) oraz [`VERIFIED_MODELS.md`](../VERIFIED_MODELS.md))
+- Wersja: `v2.0.0` (`2026-12-22`, zob. [`RELEASE_NOTES.md`](../RELEASE_NOTES.md), [`CHANGELOG.md`](../CHANGELOG.md) oraz [`VERIFIED_MODELS.md`](../VERIFIED_MODELS.md))
 - Autor: `kk9287lo` (znany również jako `Phoenix_APT`)
-- Build ID: `8ecbf50f3ca26b5ee89e5a3c766ee0c8`
-- Klucz publiczny Ed25519: `024d01f208ea3360519264ba794a30956aec267212915c08118454664c5c528f`
+- Build ID: `a650428bdcc04aa44b93be76df2b7ccd`
+- Klucz publiczny Ed25519: `1c658d7c9ecc62ed248903ce8c2c10cf2fd7444d4a50567a93ed46db3c0bf5a5`
 
 ## Wsparcie
 
@@ -154,4 +155,4 @@ Jeśli NanoJSLLM jest dla Ciebie przydatny, rozważ wsparcie dalszego rozwoju na
 
 ## Licencja
 
-MPL-2.0 © 2026 kk9287lo (Phoenix_APT)
+MPL-2.0 Copyright 2026 kk9287lo (Phoenix_APT)

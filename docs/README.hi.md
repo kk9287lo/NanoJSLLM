@@ -12,14 +12,14 @@
 
 | क्षेत्र | विवरण |
 | --- | --- |
-| आर्किटेक्चर | अनदेखे/भविष्य के Transformers व Hybrids के लिए आर्किटेक्चर-निरपेक्ष संरचनात्मक ऑटो-डिस्कवरी (LayerNorm/RMSNorm, Parallel Attn+FFN, Dual MoE+Dense FFN, प्रति-लेयर NoPE, स्प्लिट 2D/3D MLA, टाइड K=V, QK/V-Norm, वेक्टर LayerScale, linear/FFN/router/head बायस), साथ ही NVIDIA Nemotron-3.5 (`nemotron_h_moe`) व DFlash (`dflash`), Llama 2/3/4, Mistral/Ministral-3/Mixtral, Phi-3/4, Qwen 2/2.5/3/3.5/4 (`qwen4exp`), LLM-jp 4.1 Thinking, MiniCPM5 MoE, PLaMo-3, Inkling-2/Loop, Gemma 2/3/4, DeepSeek V2/V3/R1, LFM2/2.5/3, Granite 3/4/5, PrismML `Ternary-Bonsai` (`PTQ1_0` + FWHT), BitNet b1.58 (`I2_S`), GPT-2, BERT, RWKV के लिए सत्यापित समर्थन (Pure-JS और Pure-Rust दोनों में) |
-| क्वांटाइज़ेशन (34 निष्पादन योग्य फ़ॉर्मेट) | `F32`, `F16`, `BF16`, `F8_E4M3`, `F8_E5M2`, `I8`, `Q8_0`, `Q8_1`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `Q8_K`, `IQ4_NL`, `IQ4_XS`, `IQ3_XXS`, `IQ3_S`, `IQ2_XXS`, `IQ2_XS`, `IQ2_S`, `IQ1_S`, `IQ1_M`, `TQ1_0`, `TQ2_0`, `I2_S`, `PTQ1_0`, `MXFP4`, `NVFP4`, `Q2_0_g64` (15 एन्कोड योग्य dtypes + 9 मिक्स्ड-प्रिसिजन `QUANT_RECIPES`; Pure-Rust में `MXFP4`/`NVFP4`/`PTQ1_0` सहित 17 नेटिव GGUF dtypes) |
+| आर्किटेक्चर | अनदेखे/भविष्य के Transformers व Hybrids के लिए आर्किटेक्चर-निरपेक्ष संरचनात्मक ऑटो-डिस्कवरी (LayerNorm/RMSNorm, Parallel Attn+FFN, Dual MoE+Dense FFN, प्रति-लेयर NoPE, स्प्लिट 2D/3D MLA, टाइड K=V, QK/V-Norm, वेक्टर LayerScale, linear/FFN/router/head बायस), साथ ही नेटिव `qwen4exp` (Hyper-Connections, QSA `kpool=4`, GDN `sigmoid`, PLE N-Gram), Muse-Glimmer ATEM (`--reasoning off` + UTF-8-सुरक्षित `ReasoningBudgetGuard`), `INK2LAT2`/`CISA` Joint KV Latent Attention + `Ink2RoutingConveyor`, NVIDIA Nemotron-3.5 (`nemotron_h_moe`) व DFlash (`dflash`), Llama 2/3/4, Mistral/Ministral-3/Mixtral, Phi-3/4, Qwen 2/2.5/3/3.5/4, LLM-jp 4.1 Thinking, MiniCPM5 MoE, PLaMo-3, Inkling-2/Loop, Gemma 2/3/4, DeepSeek V2/V3/R1, LFM2/2.5/3, Granite 3/4/5, PrismML `Ternary-Bonsai` (`PTQ1_0` + FWHT), BitNet b1.58 (`I2_S`), GPT-2, BERT, RWKV के लिए सत्यापित समर्थन (Pure-JS और Pure-Rust दोनों में) |
+| क्वांटाइज़ेशन (39 GGUF फ़ॉर्मेट) | `F32`, `F16`, `BF16`, `F8_E4M3`, `F8_E5M2`, `I8`, `Q1_0`, `Q2_0`, `Q8_0`, `Q8_1`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `Q8_K`, `IQ4_NL`, `IQ4_XS`, `IQ3_XXS`, `IQ3_S`, `IQ2_XXS`, `IQ2_XS`, `IQ2_S`, `IQ1_S`, `IQ1_M`, `TQ1_0`, `TQ2_0`, `I2_S`, `PTQ1_0`, `MXFP4`, `NVFP4` (सहचर `.scale`/`.input_scale` सहित), `FQ4_G256`, `Q2_0_g64` आदि कुल 39 GGUF क्वांटाइज़ेशन फ़ॉर्मेट (15 एन्कोड योग्य dtypes + 9 मिक्स्ड-प्रिसिजन `QUANT_RECIPES`; `#![no_std]` UEFI में 21 dtypes) |
 | फ़ॉर्मेट व स्टोरेज | `.gguf` (मल्टी-शार्ड `-NNNNN-of-NNNNN` स्ट्रीमिंग व OPFS सहित), `.safetensors`, `.photon` v1 पदानुक्रमित कंटेनर, `llama2.c .bin`, Pure-JS व Pure-Rust GGUF `mmproj` Vision (`gemma4uv` / `qwen3vl_merger` / Pixtral / LFM3-VL, ज़ीरो-क्रेट PNG/BMP/PPM डिकोडर), WAV/Log-Mel ऑडियो |
-| त्वरण व KV | Pure-JS: 85 लेज़ी-कंपाइल्ड WebGPU WGSL पाइपलाइन, 42 इनलाइन WASM SIMD128 कर्नेल, लॉक-फ़्री `WorkerPool`; Pure-Rust Zero-Crate Multi-GPU: NVIDIA CUDA PTX 7.0 (`dp4a`, Hardware Tensor Core MMA `m16n8k16`, CUDA Graph Capture), Vulkan 1.1+ SPIR-V 1.3 Compute (AMD/Intel/NVIDIA), Apple Metal MSL (macOS), AVX-512 VNNI / AVX2+FMA+F16C / NEON DotProd; `f16`/`q8`/`k8v4` KV-कैश व `NJKV2` SSD KV स्नैपशॉट |
-| उच्च-स्तरीय APIs, प्रशिक्षण व MCP | OpenAI-संगत `createEngine` व `--serve` (Continuous Batching `GET /v1/batch/stats`, नेटिव `tools`/`tool_calls`, स्टैंडअलोन व Gemma-4 `nextn` MTP/DFlash स्पेक्युलेटिव डिकोडिंग), MCP 2025-03-26 सर्वर व क्लाइंट (`--mcp-server`, `POST /mcp`, `nanojsllm mcp-server`, `createMcpClient`), Pure-Rust QLoRA/DoRA ट्रेनर (`--train-lora`, AdamW + RSLoRA + LoRA+ + PEFT/GGUF एक्सपोर्ट), Transformers.js `pipeline()`, स्क्रैच से प्रशिक्षण (`Value`, `createMicroGPT`) |
+| त्वरण व KV | Pure-JS: 85 लेज़ी-कंपाइल्ड WebGPU WGSL पाइपलाइन, 42 इनलाइन WASM SIMD128 कर्नेल, लॉक-फ़्री `WorkerPool`; Pure-Rust Zero-Crate Multi-GPU: NVIDIA CUDA SM86+ INT8 Tensor Core (`mma.sync.aligned.m16n8k32`), PTX 7.0 (`dp4a`, MMA `m16n8k16`, CUDA Graph Capture), एसिंक `copy_stream`, विभाजित Permanent/Dynamic 8-Class `CRF-LRU` MoE VRAM बैंक, Cross-Layer `Q4O3` Routing Oracle, Vulkan 1.1+ SPIR-V 1.3 Compute (AMD/Intel/NVIDIA), Apple Metal MSL (macOS), AVX-512 VNNI / AVX2+FMA+F16C / NEON DotProd; BasinKV 4.5-bit `NVFP4` टियर्ड KV-कैश + `SPHERE_INT4` कोल्ड ब्लॉक इंडेक्सिंग + CUDA `NVFP4` लेज़ी स्लैब, `f16`/`q8`/`k8v4` KV-कैश व `NJKV2` SSD KV स्नैपशॉट |
+| उच्च-स्तरीय APIs, प्रशिक्षण व MCP | OpenAI-संगत `createEngine` व `--serve` (Continuous Batching `GET /v1/batch/stats`, नेटिव `tools`/`tool_calls`, शून्य-स्टॉल 2s NVML टेलीमेट्री `/v1/telemetry`, `/betelgeuse/telemetry`, प्रमाणित `POST /v1/telemetry/profile`), स्पेक्युलेटिव डिकोडिंग सूट (प्रति-स्लॉट `NgramModPool`, `NgramMapK4V`, `CodePhaseGate`, `DFlash-2` 2-स्टेज conv + बाइलीनियर सिलेक्टर + 2304 रिंग, `DSparkMarkovHead`, `SoloSpec` `3D+2`, `ChainedSpecDrafter` व सटीक संभाव्य सत्यापन), MCP 2025-03-26 सर्वर व क्लाइंट (`--mcp-server`, `POST /mcp`, `nanojsllm mcp-server`, `createMcpClient`), Pure-Rust QLoRA/DoRA ट्रेनर (`--train-lora`, AdamW + RSLoRA + LoRA+ + PEFT/GGUF एक्सपोर्ट), Transformers.js `pipeline()`, स्क्रैच से प्रशिक्षण (`Value`, `createMicroGPT`) |
 | मॉडल एडिटर | सिंगल-पास व >2 GB स्ट्रीमिंग `.gguf` / `.safetensors` (`F32`/`F16`/`BF16`/`FP8` + शार्डेड) एक्सपोर्ट, मेमोरी व IndexedDB बैकअप (CRC32/SHA-256), Undo/Redo, 15-dtype + 9-रेसिपी री-क्वांटाइज़ेशन व imatrix, लेयर एडिटिंग व `frankenmerge`, Linear/SLERP/TIES/DARE/Model Stock/DELLA मर्ज, SVD `extractLoRA`, `abliterate`, `inspectLoRA`, `diffModels`, पोर्टेबल LoRA/DoRA (`finetuneLoRA`, `exportLoRA`, `applyLoRA`, `mergeLoRAs`, `resizeLoRA`) व नॉन-म्यूटेटिंग Runtime Multi-LoRA/DoRA हॉट-स्टैकिंग |
 | मल्टी-मॉडल व लाइव मीडिया | ऑफ़लाइन Hybrid RAG (BM25 + Dense + RRF + फ़ोल्डर लोडर), O(1) LRU Semantic Cache, स्पेक्युलेटिव डिकोडिंग, Multi-Model Loader, Adaptive Replica Pool, Model Council (`createModelCouncil`), वॉइस इनपुट/WAV रिकॉर्डिंग/TTS/वेबकैम (`createLiveMedia`) |
-| सुरक्षा | पार्सिंग से पहले `.pt` / `.pkl` को अस्वीकार करता है, AES-256-GCM मॉडल एन्क्रिप्शन, 5-स्तरीय प्रॉम्प्ट/RAG/टूल इंजेक्शन बैरियर (`createInjectionBarrier`), realm-आइसोलेटेड `runJsSandboxAsync`, PII फ़ायरवॉल (`createPrivacyFirewall`), कठोरकृत `nanojsllm serve` / MCP / Pure-Rust वर्कस्पेस (सिमलिंक, ADS व आरक्षित डिवाइस नाम अवरोधन, सीमित सैंडबॉक्स, लूपबैक SSRF/CRLF सुरक्षा, केवल HTTPS एटॉमिक अपडेट) और PE32+/GPT/FAT32/SHA-256 UEFI सत्यापन ([`SECURITY.md`](../SECURITY.md)) |
+| सुरक्षा | पार्सिंग से पहले `.pt` / `.pkl` को अस्वीकार करता है, AES-256-GCM मॉडल एन्क्रिप्शन, 5-स्तरीय प्रॉम्प्ट/RAG/टूल इंजेक्शन बैरियर (`createInjectionBarrier`), realm-आइसोलेटेड `runJsSandboxAsync`, PII फ़ायरवॉल (`createPrivacyFirewall`), सिमलिंक-सुरक्षित प्रति-उपयोगकर्ता `EndpointRegistryGuard`, 56-बग एडवरसैरियल रेड-टीम हार्डनिंग पास, कठोरकृत `nanojsllm serve` / MCP / Pure-Rust वर्कस्पेस (सिमलिंक, ADS व आरक्षित डिवाइस नाम अवरोधन, सीमित सैंडबॉक्स, लूपबैक SSRF/CRLF सुरक्षा, केवल HTTPS एटॉमिक अपडेट) और PE32+/GPT/FAT32/SHA-256 UEFI सत्यापन ([`SECURITY.md`](../SECURITY.md)) |
 
 ## त्वरित शुरुआत
 
@@ -106,7 +106,7 @@ npm run build
 
 ## Zero-Node Pure-Rust नेटिव और बेयर-मेटल UEFI (`nanojsllm-shell` / `BOOTX64.EFI`)
 
-संपूर्ण 7-टैब डेस्कटॉप ब्राउज़र इंजन, इन्फ़रेंस CLI, OpenAI सर्वर, MCP 2025-03-26 सर्वर, QLoRA/DoRA ट्रेनर, लोकल RAG/Workspace/Editor/Council मेश और `#![no_std]` बेयर-मेटल UEFI OS इमेज बिल्डर (`BOOTX64.EFI`, 748.0 KB, सार्वभौमिक मल्टी-वेंडर बेयर-मेटल PCIe GPU इंजन, एकीकृत कीबोर्ड `SimpleTextInputEx`+COM1 VT100+PS/2 `i8042`, माउस/टच `SimplePointer`+`AbsolutePointer`+PS/2 IntelliMouse, और `EFI_USB_IO_PROTOCOL` लाइव एन्यूमरेशन + बूट के बाद USB हॉट-प्लग रीस्कैन) को 0 Node.js, 0 Chrome और 0 बाहरी Cargo क्रेट्स के साथ चलाएँ (Windows, `node`-रहित Linux x86_64 Docker और लाइव ड्यूल-GPU + xHCI USB/PS2 QEMU/OVMF UEFI फ़र्मवेयर बूट पर सत्यापित — संपूर्ण USB/QEMU/Docker बूट और Ring-0 कमांड गाइड के लिए [`shell/README.md`](../shell/README.md) और [`uefi/README.hi.md`](uefi/README.hi.md) देखें):
+संपूर्ण 7-टैब डेस्कटॉप ब्राउज़र इंजन, इन्फ़रेंस CLI, OpenAI सर्वर, MCP 2025-03-26 सर्वर, QLoRA/DoRA ट्रेनर, लोकल RAG/Workspace/Editor/Council मेश और `#![no_std]` बेयर-मेटल UEFI OS इमेज बिल्डर (`BOOTX64.EFI`, 700 KB Linux / 901 KB Windows PE32+, 21 dtypes `#![no_std]`, सार्वभौमिक मल्टी-वेंडर बेयर-मेटल PCIe GPU इंजन, एकीकृत कीबोर्ड `SimpleTextInputEx`+COM1 VT100+PS/2 `i8042`, माउस/टच `SimplePointer`+`AbsolutePointer`+PS/2 IntelliMouse, और `EFI_USB_IO_PROTOCOL` लाइव एन्यूमरेशन + बूट के बाद USB हॉट-प्लग रीस्कैन) को 0 Node.js, 0 Chrome और 0 बाहरी Cargo क्रेट्स के साथ चलाएँ (Windows, `node`-रहित Linux x86_64 Docker और लाइव ड्यूल-GPU + xHCI USB/PS2 QEMU/OVMF UEFI फ़र्मवेयर बूट पर सत्यापित — संपूर्ण USB/QEMU/Docker बूट और Ring-0 कमांड गाइड के लिए [`shell/README.md`](../shell/README.md) और [`uefi/README.hi.md`](uefi/README.hi.md) देखें):
 
 ```bash
 ./nanojsllm-shell                                         # 7-टैब 30-भाषा Win32 GUI / Unix TUI (0 Chrome, 0 Node)
@@ -121,14 +121,15 @@ npm run build
 ## परीक्षण और बेंचमार्क
 
 ```bash
-cargo test --manifest-path shell/Cargo.toml  # 65 Pure-Rust यूनिट व डॉक टेस्ट (55 lib + 9 bin + 1 doc, Windows व Linux पर 0 चेतावनी, 0 Node)
-cargo test --manifest-path uefi/Cargo.toml   # 10 #![no_std] बेयर-मेटल UEFI SIMD/GPU/Input/USB/PS2/engine/driver टेस्ट (0 चेतावनी)
-npm test                                     # 129 JS टेस्ट सूट + 126-एक्सपोर्ट स्टैटिक बाइंडिंग जाँच + MCP टेस्ट
+cargo test --manifest-path shell/Cargo.toml  # 109 Pure-Rust टेस्ट (97 lib + 11 bin + 1 doc, RUSTFLAGS="-D warnings" पर 0 चेतावनी, 0 Node)
+cargo test --manifest-path uefi/Cargo.toml   # 12 #![no_std] बेयर-मेटल UEFI टेस्ट (21 dtypes #![no_std], 0 चेतावनी)
+npm test                                     # 129 JS टेस्ट सूट + 126 स्टैटिक एक्सपोर्ट जाँच + 85 लेज़ी WGSL पाइपलाइन + MCP टेस्ट
+npm run test:diff                            # 3-लेयर Golden Logits क्रॉस-रनटाइम डिफरेंशियल (js_vs_rust=3.13e-6, js_vs_uefi=4.53e-6, rust_vs_uefi=2.90e-6)
 npm run verify:bindings                      # स्टैटिक CJS/ESM/subpath/d.ts/WGSL बाइंडिंग जाँच
 npm run eval                                 # द्विभाषी JP/EN गुणवत्ता मूल्यांकन
 npm run bench                                # इन्फ़रेंस गति व क्वांटाइज़ेशन सटीकता
 npm run demo                                 # वैकल्पिक Node.js डेमो
-npm run verify:watermark                     # Ed25519 प्रोवेनेंस सत्यापन
+npm run verify:watermark                     # 29 फ़ाइलें (53 लेयर) Ed25519 वॉटरमार्क प्रोवेनेंस सत्यापन
 ```
 
 बंडल किए गए मॉडलों पर संदर्भ CPU थ्रूपुट (`goldenMaxErr = 0`):
@@ -143,10 +144,10 @@ npm run verify:watermark                     # Ed25519 प्रोवेने�
 
 सभी 29 सोर्स/HTML फ़ाइलें (53 लेयर) और 3 बंडल किए गए मॉडल (9 लेयर) पैसिव ASCII Ed25519 वॉटरमार्क (`PROVENANCE.json`) धारण करते हैं:
 
-- संस्करण: `2.0.0` (`2026-12-17`, देखें [`RELEASE_NOTES.md`](../RELEASE_NOTES.md), [`CHANGELOG.md`](../CHANGELOG.md), और [`VERIFIED_MODELS.md`](../VERIFIED_MODELS.md))
+- संस्करण: `v2.0.0` (`2026-12-22`, देखें [`RELEASE_NOTES.md`](../RELEASE_NOTES.md), [`CHANGELOG.md`](../CHANGELOG.md), और [`VERIFIED_MODELS.md`](../VERIFIED_MODELS.md))
 - लेखक: `kk9287lo` (उर्फ़ `Phoenix_APT`)
-- Build ID: `8ecbf50f3ca26b5ee89e5a3c766ee0c8`
-- Ed25519 सार्वजनिक कुंजी: `024d01f208ea3360519264ba794a30956aec267212915c08118454664c5c528f`
+- Build ID: `a650428bdcc04aa44b93be76df2b7ccd`
+- Ed25519 सार्वजनिक कुंजी: `1c658d7c9ecc62ed248903ce8c2c10cf2fd7444d4a50567a93ed46db3c0bf5a5`
 
 ## समर्थन
 
@@ -154,4 +155,4 @@ npm run verify:watermark                     # Ed25519 प्रोवेने�
 
 ## लाइसेंस
 
-MPL-2.0 © 2026 kk9287lo (Phoenix_APT)
+MPL-2.0 Copyright 2026 kk9287lo (Phoenix_APT)

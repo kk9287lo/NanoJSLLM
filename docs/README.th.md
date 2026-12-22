@@ -12,14 +12,14 @@
 
 | ด้าน | รายละเอียด |
 | --- | --- |
-| สถาปัตยกรรม | การตรวจจับโครงสร้างอัตโนมัติแบบไม่ยึดติดสถาปัตยกรรมสำหรับ Transformer และ Hybrid รุ่นใหม่หรือในอนาคต (LayerNorm/RMSNorm, Parallel Attn+FFN, Dual MoE+Dense FFN, per-layer NoPE, split 2D/3D MLA, tied K=V, QK/V-Norm, vector LayerScale, linear/FFN/router/head biases) พร้อมการรองรับที่ผ่านการตรวจสอบแล้วสำหรับ NVIDIA Nemotron-3.5 (`nemotron_h_moe`) และ DFlash (`dflash`), Llama 2/3/4, Mistral/Ministral-3/Mixtral, Phi-3/4, Qwen 2/2.5/3/3.5/4 (`qwen4exp`), LLM-jp 4.1 Thinking, MiniCPM5 MoE, PLaMo-3, Inkling-2/Loop, Gemma 2/3/4, DeepSeek V2/V3/R1, LFM2/2.5/3, Granite 3/4/5, PrismML `Ternary-Bonsai` (`PTQ1_0` + FWHT), BitNet b1.58 (`I2_S`), GPT-2, BERT, RWKV (ทั้ง Pure-JS และ Pure-Rust) |
-| การบีบอัดข้อมูล (34 รูปแบบที่รันได้) | `F32`, `F16`, `BF16`, `F8_E4M3`, `F8_E5M2`, `I8`, `Q8_0`, `Q8_1`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `Q8_K`, `IQ4_NL`, `IQ4_XS`, `IQ3_XXS`, `IQ3_S`, `IQ2_XXS`, `IQ2_XS`, `IQ2_S`, `IQ1_S`, `IQ1_M`, `TQ1_0`, `TQ2_0`, `I2_S`, `PTQ1_0`, `MXFP4`, `NVFP4`, `Q2_0_g64` (15 dtype ที่เข้ารหัสได้ + 9 สูตรผสมความแม่นยำ `QUANT_RECIPES`; 17 dtype GGUF เนทีฟใน Pure-Rust รวมถึง `MXFP4`/`NVFP4`/`PTQ1_0`) |
+| สถาปัตยกรรม | การตรวจจับโครงสร้างอัตโนมัติแบบไม่ยึดติดสถาปัตยกรรมสำหรับ Transformer และ Hybrid รุ่นใหม่หรือในอนาคต (LayerNorm/RMSNorm, Parallel Attn+FFN, Dual MoE+Dense FFN, per-layer NoPE, split 2D/3D MLA, tied K=V, QK/V-Norm, vector LayerScale, linear/FFN/router/head biases) พร้อมการรองรับที่ผ่านการตรวจสอบแล้วสำหรับ `qwen4exp` เนทีฟ (Hyper-Connections, QSA `kpool=4`, GDN `sigmoid`, PLE N-Gram), Muse-Glimmer ATEM (`--reasoning off` + `ReasoningBudgetGuard` ที่ปลอดภัยต่อ UTF-8), `INK2LAT2`/`CISA` Joint KV Latent Attention + `Ink2RoutingConveyor`, NVIDIA Nemotron-3.5 (`nemotron_h_moe`) และ DFlash (`dflash`), Llama 2/3/4, Mistral/Ministral-3/Mixtral, Phi-3/4, Qwen 2/2.5/3/3.5/4, LLM-jp 4.1 Thinking, MiniCPM5 MoE, PLaMo-3, Inkling-2/Loop, Gemma 2/3/4, DeepSeek V2/V3/R1, LFM2/2.5/3, Granite 3/4/5, PrismML `Ternary-Bonsai` (`PTQ1_0` + FWHT), BitNet b1.58 (`I2_S`), GPT-2, BERT, RWKV (ทั้ง Pure-JS และ Pure-Rust) |
+| การบีบอัดข้อมูล (39 รูปแบบ GGUF) | `F32`, `F16`, `BF16`, `F8_E4M3`, `F8_E5M2`, `I8`, `Q1_0`, `Q2_0`, `Q8_0`, `Q8_1`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `Q8_K`, `IQ4_NL`, `IQ4_XS`, `IQ3_XXS`, `IQ3_S`, `IQ2_XXS`, `IQ2_XS`, `IQ2_S`, `IQ1_S`, `IQ1_M`, `TQ1_0`, `TQ2_0`, `I2_S`, `PTQ1_0`, `MXFP4`, `NVFP4` (รองรับเทนเซอร์คู่ `.scale`/`.input_scale`), `FQ4_G256`, `Q2_0_g64` และรูปแบบอื่น ๆ (39 รูปแบบการบีบอัด GGUF, 15 dtype ที่เข้ารหัสได้ + 9 สูตรผสมความแม่นยำ `QUANT_RECIPES`; `21` dtype แบบ `#![no_std]` ใน UEFI) |
 | รูปแบบไฟล์และการจัดเก็บ | `.gguf` (รองรับสตรีมมิ่งแบบหลายชาร์ด `-NNNNN-of-NNNNN` และ OPFS), `.safetensors`, คอนเทนเนอร์ลำดับชั้น `.photon` v1, `llama2.c .bin`, วิชัน GGUF `mmproj` บน Pure-JS และ Pure-Rust (`gemma4uv` / `qwen3vl_merger` / Pixtral / LFM3-VL, ตัวถอดรหัส PNG/BMP/PPM ไร้ crate), เสียง WAV/Log-Mel |
-| การเร่งความเร็วและ KV | Pure-JS: 85 ไปป์ไลน์ WebGPU WGSL แบบ lazy-compiled, 42 เคอร์เนล WASM SIMD128 อินไลน์, `WorkerPool` ไร้ล็อก; Multi-GPU Pure-Rust ไร้ crate: NVIDIA CUDA PTX 7.0 (`dp4a`, Hardware Tensor Core MMA `m16n8k16`, CUDA Graph Capture), Vulkan 1.1+ SPIR-V 1.3 Compute (AMD/Intel/NVIDIA), Apple Metal MSL (macOS), AVX-512 VNNI / AVX2+FMA+F16C / NEON DotProd; KV-cache แบบ `f16`/`q8`/`k8v4` และสแนปช็อต KV บน SSD `NJKV2` |
-| API ระดับสูง, การฝึกฝน และ MCP | `createEngine` และ `--serve` ที่เข้ากันได้กับ OpenAI (Continuous Batching `GET /v1/batch/stats`, `tools`/`tool_calls` เนทีฟ, Speculative Decoding แบบ Standalone และ Gemma-4 `nextn` MTP/DFlash), เซิร์ฟเวอร์และไคลเอนต์ MCP 2025-03-26 (`--mcp-server`, `POST /mcp`, `nanojsllm mcp-server`, `createMcpClient`), ตัวฝึก QLoRA/DoRA บน Pure-Rust (`--train-lora`, AdamW + RSLoRA + LoRA+ + ส่งออก PEFT/GGUF), `pipeline()` แบบ Transformers.js, การฝึกจากศูนย์ (`Value`, `createMicroGPT`) |
+| การเร่งความเร็วและ KV | Pure-JS: 85 ไปป์ไลน์ WebGPU WGSL แบบ lazy-compiled, 42 เคอร์เนล WASM SIMD128 อินไลน์, `WorkerPool` ไร้ล็อก; Multi-GPU Pure-Rust ไร้ crate: NVIDIA CUDA PTX 7.0 (`dp4a`, SM86+ INT8 Tensor Core `mma.sync.aligned.m16n8k32`, Hardware Tensor Core MMA `m16n8k16`, `copy_stream` แบบอะซิงโครนัส, ธนาคาร VRAM MoE แบบ `CRF-LRU` 8 คลาสที่แยกส่วน Permanent/Dynamic, Cross-Layer `Q4O3` Routing Oracle, CUDA Graph Capture), Vulkan 1.1+ SPIR-V 1.3 Compute (AMD/Intel/NVIDIA), Apple Metal MSL (macOS), AVX-512 VNNI / AVX2+FMA+F16C / NEON DotProd; แคช KV แบบแบ่งชั้น BasinKV 4.5-bit `NVFP4` + การทำดัชนีบล็อกเย็น `SPHERE_INT4` + lazy slabs `NVFP4` บน CUDA, แคช KV แบบ `f16`/`q8`/`k8v4` และสแนปช็อต KV บน SSD `NJKV2` |
+| API ระดับสูง, การฝึกฝน และ MCP | `createEngine` และ `--serve` ที่เข้ากันได้กับ OpenAI (Continuous Batching `GET /v1/batch/stats`, `tools`/`tool_calls` เนทีฟ, เทเลเมทรี NVML ทุก 2 วินาทีแบบไม่สะดุด `/v1/telemetry`, `/betelgeuse/telemetry`, `POST /v1/telemetry/profile` แบบมีการยืนยันตัวตน; ชุด Speculative Decoding: `NgramModPool` ต่อสล็อต, `NgramMapK4V`, `CodePhaseGate`, `DFlash-2` พร้อมคอนโวลูชัน 2 ขั้น + ตัวเลือกแบบไบลิเนียร์ + ริง 2304, `DSparkMarkovHead`, `SoloSpec` `3D+2`, `ChainedSpecDrafter` และการตรวจยืนยันเชิงความน่าจะเป็นแบบแม่นยำ), เซิร์ฟเวอร์และไคลเอนต์ MCP 2025-03-26 (`--mcp-server`, `POST /mcp`, `nanojsllm mcp-server`, `createMcpClient`), ตัวฝึก QLoRA/DoRA บน Pure-Rust (`--train-lora`, AdamW + RSLoRA + LoRA+ + ส่งออก PEFT/GGUF), `pipeline()` แบบ Transformers.js, การฝึกจากศูนย์ (`Value`, `createMicroGPT`) |
 | เครื่องมือแก้ไขโมเดล | ส่งออก `.gguf` / `.safetensors` (`F32`/`F16`/`BF16`/`FP8` + แบบแบ่งชาร์ด) ทั้งรอบเดียวและสตรีมมิ่ง >2 GB, สำรองข้อมูลในหน่วยความจำและ IndexedDB (CRC32/SHA-256), เลิกทำ/ทำซ้ำ, รีควอนไทซ์ 15-dtype + 9-สูตร และ imatrix, แก้ไขเลเยอร์และ `frankenmerge`, ผสานโมเดล Linear/SLERP/TIES/DARE/Model Stock/DELLA, SVD `extractLoRA`, `abliterate`, `inspectLoRA`, `diffModels`, LoRA/DoRA แบบพกพา (`finetuneLoRA`, `exportLoRA`, `applyLoRA`, `mergeLoRAs`, `resizeLoRA`) และซ้อนสลับ Runtime Multi-LoRA/DoRA โดยไม่แก้ค่าน้ำหนักเดิม |
 | หลายโมเดลและสื่อสด | Hybrid RAG ออฟไลน์ (BM25 + Dense + RRF + ตัวโหลดโฟลเดอร์), Semantic Cache แบบ LRU O(1), Speculative Decoding, ตัวโหลดหลายโมเดล, Adaptive Replica Pool, สภาโมเดล (`createModelCouncil`), อินพุตเสียง/บันทึก WAV/TTS/เว็บแคม (`createLiveMedia`) |
-| ความปลอดภัย | ปฏิเสธ `.pt` / `.pkl` ก่อนการแยกวิเคราะห์, การเข้ารหัสโมเดล AES-256-GCM, แนวป้องกันการแทรกคำสั่ง prompt/RAG/tool 5 ชั้น (`createInjectionBarrier`), `runJsSandboxAsync` แยก realm, ไฟร์วอลล์ PII (`createPrivacyFirewall`), การเสริมแกร่ง `nanojsllm serve` / MCP / เวิร์กสเปซ Pure-Rust (บล็อก symlink, ADS และอุปกรณ์สงวน, แซนด์บ็อกซ์แบบจำกัดขอบเขต, ป้องกัน SSRF/CRLF loopback, อัปเดตอะตอมมิกเฉพาะ HTTPS) และการตรวจสอบ UEFI PE32+/GPT/FAT32/SHA-256 ([`SECURITY.md`](../SECURITY.md)) |
+| ความปลอดภัย | ปฏิเสธ `.pt` / `.pkl` ก่อนการแยกวิเคราะห์, การเข้ารหัสโมเดล AES-256-GCM, แนวป้องกันการแทรกคำสั่ง prompt/RAG/tool 5 ชั้น (`createInjectionBarrier`), `runJsSandboxAsync` แยก realm, ไฟร์วอลล์ PII (`createPrivacyFirewall`), `EndpointRegistryGuard` แยกตามผู้ใช้ที่ปลอดภัยต่อ symlink, รอบการเสริมแกร่งแบบ red-team เชิงรุกแก้ไขบั๊ก 56 รายการ, การเสริมแกร่ง `nanojsllm serve` / MCP / เวิร์กสเปซ Pure-Rust (บล็อก symlink, ADS และอุปกรณ์สงวน, แซนด์บ็อกซ์แบบจำกัดขอบเขต, ป้องกัน SSRF/CRLF loopback, อัปเดตอะตอมมิกเฉพาะ HTTPS) และการตรวจสอบ UEFI PE32+/GPT/FAT32/SHA-256 ([`SECURITY.md`](../SECURITY.md)) |
 
 ## เริ่มต้นอย่างรวดเร็ว
 
@@ -106,7 +106,7 @@ npm run build
 
 ## เนทีฟ Pure-Rust Zero-Node และ UEFI Bare-Metal (`nanojsllm-shell` / `BOOTX64.EFI`)
 
-รันเอนจินเบราว์เซอร์เดสก์ท็อป 7 แท็บเต็มรูปแบบ, CLI อนุมาน, เซิร์ฟเวอร์ OpenAI, เซิร์ฟเวอร์ MCP 2025-03-26, ตัวฝึก QLoRA/DoRA, เมช RAG/Workspace/Editor/Council ในเครื่อง และตัวสร้างอิมเมจ OS UEFI bare-metal แบบ `#![no_std]` (`BOOTX64.EFI`, 748.0 KB, เอนจิน PCIe GPU bare-metal หลายผู้ผลิตแบบสากล, คีย์บอร์ดรวมศูนย์ `SimpleTextInputEx`+COM1 VT100+PS/2 `i8042`, เมาส์/สัมผัส `SimplePointer`+`AbsolutePointer`+PS/2 IntelliMouse และการแจงนับสดผ่าน `EFI_USB_IO_PROTOCOL` + สแกนซ้ำ USB hot-plug หลังบูต) โดยใช้ 0 Node.js, 0 Chrome และ 0 Cargo crate ภายนอก (ผ่านการตรวจสอบบน Windows, Docker Linux x86_64 ที่ไม่มี `node` และการบูตจริงบนเฟิร์มแวร์ UEFI QEMU/OVMF แบบ dual-GPU + xHCI USB/PS2 — ดู [`shell/README.md`](../shell/README.md) และ [`uefi/README.th.md`](uefi/README.th.md) สำหรับคู่มือการบูตผ่าน USB/QEMU/Docker และคำสั่ง Ring-0 ฉบับสมบูรณ์):
+รันเอนจินเบราว์เซอร์เดสก์ท็อป 7 แท็บเต็มรูปแบบ, CLI อนุมาน, เซิร์ฟเวอร์ OpenAI, เซิร์ฟเวอร์ MCP 2025-03-26, ตัวฝึก QLoRA/DoRA, เมช RAG/Workspace/Editor/Council ในเครื่อง และตัวสร้างอิมเมจ OS UEFI bare-metal แบบ `#![no_std]` (`BOOTX64.EFI`, `700 KB` บน Linux / `901 KB` PE32+ บน Windows, `21` dtype แบบ `#![no_std]`, เอนจิน PCIe GPU bare-metal หลายผู้ผลิตแบบสากล, คีย์บอร์ดรวมศูนย์ `SimpleTextInputEx`+COM1 VT100+PS/2 `i8042`, เมาส์/สัมผัส `SimplePointer`+`AbsolutePointer`+PS/2 IntelliMouse และการแจงนับสดผ่าน `EFI_USB_IO_PROTOCOL` + สแกนซ้ำ USB hot-plug หลังบูต) โดยใช้ 0 Node.js, 0 Chrome และ 0 Cargo crate ภายนอก (ผ่านการตรวจสอบบน Windows, Docker Linux x86_64 ที่ไม่มี `node` และการบูตจริงบนเฟิร์มแวร์ UEFI QEMU/OVMF แบบ dual-GPU + xHCI USB/PS2 — ดู [`shell/README.md`](../shell/README.md) และ [`uefi/README.th.md`](uefi/README.th.md) สำหรับคู่มือการบูตผ่าน USB/QEMU/Docker และคำสั่ง Ring-0 ฉบับสมบูรณ์):
 
 ```bash
 ./nanojsllm-shell                                         # Win32 GUI / Unix TUI 7 แท็บ 30 ภาษา (0 Chrome, 0 Node)
@@ -121,14 +121,15 @@ npm run build
 ## การทดสอบและการวัดประสิทธิภาพ
 
 ```bash
-cargo test --manifest-path shell/Cargo.toml  # การทดสอบยูนิตและ doc ของ Pure-Rust 65 รายการ (55 lib + 9 bin + 1 doc, 0 คำเตือนบน Windows & Linux, 0 Node)
-cargo test --manifest-path uefi/Cargo.toml   # การทดสอบ SIMD/GPU/Input/USB/PS2/engine/driver บน UEFI bare-metal #![no_std] 10 รายการ (0 คำเตือน)
-npm test                                     # ชุดทดสอบ JS 129 ชุด + ตรวจการผูกแบบสแตติก 126-export + การทดสอบ MCP
+cargo test --manifest-path shell/Cargo.toml  # การทดสอบยูนิตและ doc ของ Pure-Rust 109 รายการ (97 lib + 11 bin + 1 doc, 0 คำเตือนด้วย RUSTFLAGS="-D warnings", 0 Node)
+cargo test --manifest-path uefi/Cargo.toml   # การทดสอบ UEFI bare-metal #![no_std] 12 รายการ (21 dtype #![no_std], SIMD/GPU/Input/USB/PS2/engine/driver, 0 คำเตือน)
+npm test                                     # ชุดทดสอบ JS 129 ชุด + ตรวจการผูกแบบสแตติก 126-export + 85 ไปป์ไลน์ WGSL แบบ lazy + การทดสอบ MCP
+npm run test:diff                            # การทดสอบเปรียบเทียบ Golden Logits ข้ามรันไทม์ 3 ชั้น (js_vs_rust=3.13e-6, js_vs_uefi=4.53e-6, rust_vs_uefi=2.90e-6)
 npm run verify:bindings                      # ตรวจการผูกแบบสแตติก CJS/ESM/subpath/d.ts/WGSL
 npm run eval                                 # ประเมินคุณภาพสองภาษา JP/EN
 npm run bench                                # ความเร็วการอนุมานและความแม่นยำการบีบอัด
 npm run demo                                 # เดโม Node.js เสริม
-npm run verify:watermark                     # ตรวจสอบลายน้ำที่มา Ed25519
+npm run verify:watermark                     # ตรวจสอบลายน้ำที่มา Ed25519 ครบ 29 ไฟล์ (53 เลเยอร์)
 ```
 
 ค่าอ้างอิงปริมาณงาน CPU บนโมเดลที่แนบมา (`goldenMaxErr = 0`):
@@ -143,10 +144,10 @@ npm run verify:watermark                     # ตรวจสอบลายน
 
 ไฟล์ซอร์สโค้ด/HTML ทั้ง 29 ไฟล์ (53 เลเยอร์) และโมเดลที่แนบมา 3 โมเดล (9 เลเยอร์) มีลายน้ำ ASCII Ed25519 แบบพาสซีฟกำกับอยู่ (`PROVENANCE.json`):
 
-- เวอร์ชัน: `2.0.0` (`2026-12-17`, ดู [`RELEASE_NOTES.md`](../RELEASE_NOTES.md), [`CHANGELOG.md`](../CHANGELOG.md) และ [`VERIFIED_MODELS.md`](../VERIFIED_MODELS.md))
+- เวอร์ชัน: `v2.0.0` (`2026-12-22`, ดู [`RELEASE_NOTES.md`](../RELEASE_NOTES.md), [`CHANGELOG.md`](../CHANGELOG.md) และ [`VERIFIED_MODELS.md`](../VERIFIED_MODELS.md))
 - ผู้พัฒนา: `kk9287lo` (หรือ `Phoenix_APT`)
-- Build ID: `8ecbf50f3ca26b5ee89e5a3c766ee0c8`
-- กุญแจสาธารณะ Ed25519: `024d01f208ea3360519264ba794a30956aec267212915c08118454664c5c528f`
+- Build ID: `a650428bdcc04aa44b93be76df2b7ccd`
+- กุญแจสาธารณะ Ed25519: `1c658d7c9ecc62ed248903ce8c2c10cf2fd7444d4a50567a93ed46db3c0bf5a5`
 
 ## สนับสนุน
 
@@ -154,4 +155,4 @@ npm run verify:watermark                     # ตรวจสอบลายน
 
 ## สัญญาอนุญาต
 
-MPL-2.0 © 2026 kk9287lo (Phoenix_APT)
+MPL-2.0 Copyright 2026 kk9287lo (Phoenix_APT)

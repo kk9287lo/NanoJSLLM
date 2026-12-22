@@ -2,7 +2,7 @@
 
 भाषाएँ: [English](../../uefi/README.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [한국어](README.ko.md) | [Español](README.es.md) | [Français](README.fr.md) | [Deutsch](README.de.md) | [Italiano](README.it.md) | [Português](README.pt.md) | [Русский](README.ru.md) | [العربية](README.ar.md) | हिन्दी | [Bahasa Indonesia](README.id.md) | [Tiếng Việt](README.vi.md) | [ไทย](README.th.md) | [Türkçe](README.tr.md) | [Nederlands](README.nl.md) | [Polski](README.pl.md) | [Українська](README.uk.md) | [Svenska](README.sv.md) | [Dansk](README.da.md) | [Suomi](README.fi.md) | [Norsk](README.nb.md) | [Čeština](README.cs.md) | [Ελληνικά](README.el.md) | [עברית](README.he.md) | [فارسی](README.fa.md) | [Română](README.ro.md) | [Magyar](README.hu.md)
 
-NanoJSLLM-UEFI (`uefi/`) एक स्टैंडअलोन `#![no_std]` `#![no_main]` ज़ीरो-क्रेट Pure-Rust UEFI PE32+ एप्लिकेशन (`BOOTX64.EFI`, 748.0 KB, `Subsystem=10 EFI_APPLICATION`, 0 OS DLL इम्पोर्ट) है, जो किसी भी x86_64 UEFI PC या VM को तुरंत लोकल AI कंप्यूटर में बदल देता है — बिना Linux, बिना Windows, बिना libc, बिना Chrome और बिना Node.js के, जिसमें सार्वभौमिक मल्टी-वेंडर बेयर-मेटल PCIe GPU सपोर्ट (NVIDIA, AMD, Intel, VirtIO-GPU, QEMU/Bochs, RedHat QXL, VMware SVGA, VirtualBox VMSVGA, Hyper-V, ASPEED, Matrox, Moore Threads, Qualcomm, ARM, Apple, और कोई भी PCIe `0x03`/`0x12` GPU/एक्सेलरेटर), तथा एकीकृत बेयर-मेटल कीबोर्ड (`SimpleTextInputEx` + `SimpleTextInput` + COM1 VT100 + PS/2 `i8042`), माउस/टचस्क्रीन (`SimplePointer` + `AbsolutePointer` + PS/2 IntelliMouse), और USB (`EFI_USB_IO_PROTOCOL` लाइव एन्यूमरेशन + पोस्ट-बूट USB हॉट-प्लग रीस्कैन) सपोर्ट शामिल है।
+NanoJSLLM-UEFI `v2.0.0` (`uefi/`) एक स्टैंडअलोन `#![no_std]` `#![no_main]` ज़ीरो-क्रेट Pure-Rust UEFI PE32+ एप्लिकेशन (`BOOTX64.EFI`, `700 KB` Linux `x86_64-unknown-uefi` / `901 KB` Windows PE32+, `Subsystem=10 EFI_APPLICATION`, 0 OS DLL इम्पोर्ट) है, जो किसी भी x86_64 UEFI PC या VM को तुरंत लोकल AI कंप्यूटर में बदल देता है — बिना Linux, बिना Windows, बिना libc, बिना Chrome और बिना Node.js के। इसमें `21` बेयर-मेटल `#![no_std]` क्वांटाइज़ेशन डेटा प्रकारों (`F32`, `F16`, `BF16`, `Q8_0`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `IQ4_NL`, `IQ4_XS`, `MXFP4`, `NVFP4`, और अब `Q1_0` dtype 41, `Q2_0` dtype 42, `F8_E4M3` dtype 43 तथा `FQ4_G256` dtype 44 के साथ सीमा-सुरक्षित और `d == 0.0` NaN-सुरक्षित AVX2/F16C + स्केलर कर्नेल) की समतुल्यता, `M=8` टाइल्ड Q8xQ8 Batched GEMM प्रीफ़िल, Ring-0 व्याकरण FSM (`Ring0ToolGrammar`) वाला मल्टी-स्टेप ReAct `/agent` लूप, FAT32 की 4 GiB सीमा को पार करने वाला मल्टी-शार्ड GGUF (`-00001-of-0000N.gguf`), बाहरी CJK फ़ॉन्ट की लेज़ी लोडिंग (`\EFI\nanojsllm\font.bin`), Intel Gen9-Xe Ring-0 बैच कंप्यूट, सार्वभौमिक मल्टी-वेंडर बेयर-मेटल PCIe GPU ड्राइवर (NVIDIA, AMD, Intel, VirtIO-GPU, QEMU/Bochs, RedHat QXL, VMware SVGA, VirtualBox VMSVGA, Hyper-V, ASPEED, Matrox, Moore Threads, Qualcomm, ARM, Apple, और कोई भी PCIe `0x03`/`0x12` GPU/एक्सेलरेटर), तथा एकीकृत बेयर-मेटल HID/USB/PS2/Audio/GFX ड्राइवर — कीबोर्ड (`SimpleTextInputEx` + `SimpleTextInput` + COM1 VT100 + PS/2 `i8042`), माउस/टचस्क्रीन (`SimplePointer` + `AbsolutePointer` + PS/2 IntelliMouse), और USB (`EFI_USB_IO_PROTOCOL` लाइव एन्यूमरेशन + पोस्ट-बूट USB हॉट-प्लग रीस्कैन) शामिल हैं।
 
 ## त्वरित शुरुआत: बूट करने के 3 तरीके
 
@@ -14,11 +14,11 @@ NanoJSLLM-UEFI (`uefi/`) एक स्टैंडअलोन `#![no_std]` `#![
 1. एक USB फ़्लैश ड्राइव को `FAT32` के रूप में फ़ॉर्मेट करें।
 2. प्रीबिल्ट EFI बाइनरी को ठीक इस पथ पर कॉपी करें:
    `\EFI\BOOT\BOOTX64.EFI` (`dist/uefi/EFI/BOOT/BOOTX64.EFI` से)।
-3. USB ड्राइव के रूट में `\models\` फ़ोल्डर बनाएँ और उसमें कोई भी `.gguf` या `.photon` मॉडल फ़ाइल रखें (FAT32 सीमा के कारण प्रत्येक फ़ाइल अधिकतम 4 GiB - 1 तक)।
-4. वैकल्पिक: डिफ़ॉल्ट सेटिंग्स के लिए `\EFI\nanojsllm\config.ini` कॉपी या संपादित करें।
+3. USB ड्राइव के रूट में `\models\` फ़ोल्डर बनाएँ और उसमें कोई भी `.gguf` (एकल फ़ाइल या 4 GiB से बड़े मॉडल के लिए मल्टी-शार्ड `-00001-of-0000N.gguf`) या `.photon` मॉडल फ़ाइल रखें।
+4. वैकल्पिक: डिफ़ॉल्ट सेटिंग्स के लिए `\EFI\nanojsllm\config.ini` कॉपी या संपादित करें, और लेज़ी लोडिंग द्वारा CJK फ़ॉन्ट प्रदर्शित करने के लिए `\EFI\nanojsllm\font.bin` रखें।
 5. अपने PC को रीबूट करें, UEFI बूट मेन्यू (`F12` / `F8` / `Esc` / `Del`) खोलें और अपनी USB ड्राइव चुनें।
 
-विकल्प B — डायरेक्ट रॉ डिस्क इमेज (`dist/uefi/nanojsllm-uefi.img`):
+विकल्प B — डायरेक्ट रॉ डिस्क इमेज (`dist/uefi/nanojsllm-uefi.img`, `34.04 MB` सत्यापित GPT+FAT32 ESP इमेज):
 - Windows: Rufus (DD Image मोड) या balenaEtcher का उपयोग करके `dist/uefi/nanojsllm-uefi.img` को सीधे USB स्टिक पर लिखें।
 - Linux / macOS:
   ```bash
@@ -59,7 +59,7 @@ docker run --rm -it -v "$(pwd)/dist/uefi:/uefi:ro" debian:bookworm-slim bash -c 
 
 ## अपने स्वयं के मॉडल बिल्ड और बंडल करना (100% Zero-Node Pure-Rust)
 
-`x86_64-unknown-uefi` के लिए `BOOTX64.EFI` कंपाइल करने, इसके PE32+ हेडर सत्यापित करने (0 OS इम्पोर्ट, वैध `.reloc`), Protective MBR + Primary/Backup GPT + FAT32 ESP इमेज बनाने, तथा CRC32, FAT1==FAT2, LFN और SHA-256 डाइजेस्ट की स्ट्रीमिंग जाँच के लिए `nanojsllm-shell --build-uefi` का उपयोग करें:
+`x86_64-unknown-uefi` के लिए `BOOTX64.EFI` (`700 KB` Linux / `901 KB` Windows PE32+) कंपाइल करने, इसके PE32+ हेडर सत्यापित करने (0 OS इम्पोर्ट, वैध `.reloc`), सत्यापित Protective MBR + Primary/Backup GPT + FAT32 ESP इमेज (`nanojsllm-uefi.img`, `34.04 MB`) बनाने, तथा CRC32, FAT1==FAT2, LFN और SHA-256 डाइजेस्ट की स्ट्रीमिंग जाँच के लिए `nanojsllm-shell --build-uefi` का उपयोग करें:
 
 ```bash
 # 1. UEFI Rust टारगेट एक बार इंस्टॉल करें (rustup आवश्यक है)
@@ -78,7 +78,7 @@ rustup target add x86_64-unknown-uefi
 #    nano://uefi
 ```
 
-`#![no_std]` यूनिट टेस्ट सूट चलाएँ (गणित, 17-dtype AVX2+FMA+F16C SIMD, 2-रो माइक्रोकर्नेल, FlashAttention-2, स्व-अनुकूलित DeviceHub/GFX/Audio ड्राइवर, NVRAM/RAMFS और वास्तविक GGUF इन्फ़रेंस):
+सत्यापित `#![no_std]` यूनिट टेस्ट सूट चलाएँ (`12` बेयर-मेटल UEFI यूनिट टेस्ट, Windows और Linux `rustc 1.100.1` पर `RUSTFLAGS="-D warnings"` के साथ `0` चेतावनियाँ): गणित, `21` क्वांटाइज़ेशन डेटा प्रकारों की समतुल्यता (`F32`, `F16`, `BF16`, `Q8_0`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `IQ4_NL`, `IQ4_XS`, `MXFP4`, `NVFP4`, `Q1_0` dtype 41, `Q2_0` dtype 42, `F8_E4M3` dtype 43 और `FQ4_G256` dtype 44 के साथ सीमा-सुरक्षित और `d == 0.0` NaN-सुरक्षित AVX2/F16C + स्केलर कर्नेल), `M=8` टाइल्ड Q8xQ8 Batched GEMM प्रीफ़िल, 2-रो माइक्रोकर्नेल, FlashAttention-2, स्व-अनुकूलित DeviceHub/GFX/Audio/PCIe GPU/HID/USB/PS2 ड्राइवर + Intel Gen9-Xe Ring-0 बैच कंप्यूट, NVRAM/RAMFS, वास्तविक GGUF इन्फ़रेंस, और 3-लेयर Golden Logits समतुल्यता (`js_vs_uefi=4.53e-6`, `rust_vs_uefi=2.90e-6`):
 
 ```bash
 cargo test --manifest-path uefi/Cargo.toml
@@ -119,7 +119,7 @@ cargo test --manifest-path uefi/Cargo.toml
 | `/bench` | बेयर-मेटल SIMD/मेमोरी माइक्रोबेंचमार्क चलाएँ |
 | `/ls` / `/cat F` / `/write F TXT` / `/rm F` | इन-मेमोरी RAMFS फ़ाइलों को प्रबंधित करें (`/save` पर स्थायी रूप से सहेजी जाती हैं) |
 | `/eval EXPR` / `/run F` | Ring-0 माइक्रो-VM में NanoScript एक्सप्रेशन या RAMFS स्क्रिप्ट चलाएँ |
-| `/agent <goal>` | `[TOOL:...]` हार्डवेयर/RAMFS क्रियाओं के साथ ऑटोनॉमस बेयर-मेटल LLM लूप चलाएँ |
+| `/agent <goal>` | Ring-0 व्याकरण FSM (`Ring0ToolGrammar`) और `[TOOL:...]` हार्डवेयर/RAMFS क्रियाओं के साथ ऑटोनॉमस मल्टी-स्टेप बेयर-मेटल ReAct LLM लूप चलाएँ |
 | `/config` | सक्रिय कॉन्फ़िगरेशन प्रिंट करें (`INI` फ़ॉर्मेट और स्रोत) |
 | `/save` | सेटिंग्स को ESP `\EFI\nanojsllm\config.ini` + UEFI NVRAM दोनों में सहेजें और RAMFS को `\EFI\nanojsllm\ramfs.pak` में सहेजें |
 | `/reload` | ESP / NVRAM से सेटिंग्स पुनः लोड करें (`gfx_mode`, थीम, स्केल, ऑडियो और KV क्वांटाइज़ेशन लागू करता है) |
@@ -154,4 +154,4 @@ gpu_mode=auto
 - Secure Boot: अहस्ताक्षरित कस्टम `BOOTX64.EFI` बाइनरी के लिए UEFI सेटअप में Secure Boot को बंद करना आवश्यक है (या अपनी स्वयं की MOK / db कुंजी से स्व-हस्ताक्षरित करें)।
 - दोहरा आउटपुट: GOP फ़्रेमबफ़र वाली मशीनों पर आउटपुट एक साथ स्क्रीन पर (HUD RAM/KV बार के साथ) और हेडलेस डीबगिंग के लिए COM1 सीरियल (`0x3F8`, 115200 8N1) पर रेंडर होता है।
 - बड़े मॉडल और RAM: सुनिश्चित करें कि आपकी मशीन या VM में मॉडल फ़ाइल और KV कैश दोनों के लिए पर्याप्त RAM उपलब्ध है। यदि किसी मॉडल का KV आवंटन विफल होता है, तो लोड करने से पहले `/kv q8` पर स्विच करें।
-- FAT32 4 GiB फ़ाइल सीमा: FAT32 ESP पर अलग-अलग फ़ाइलें सख्ती से `4 GiB - 1` (`4,294,967,295` बाइट्स) से कम होनी चाहिए।
+- FAT32 4 GiB फ़ाइल सीमा: FAT32 ESP पर अलग-अलग फ़ाइलें सख्ती से `4 GiB - 1` (`4,294,967,295` बाइट्स) से कम होनी चाहिए; बड़े मॉडल मल्टी-शार्ड GGUF फ़ाइलों (`-00001-of-0000N.gguf`) के माध्यम से इस सीमा को सहजता से पार करते हैं।

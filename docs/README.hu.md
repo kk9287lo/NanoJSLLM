@@ -12,14 +12,14 @@ Fut böngészőkben, WebWorkerekben, Node.js-ben (CJS/ESM), Bunban, Denóban és
 
 | Terület | Részletek |
 | --- | --- |
-| Architektúrák | Architektúrától független strukturális automatikus felismerés új/jövőbeli Transformer és hibrid modellekhez (LayerNorm/RMSNorm, Parallel Attn+FFN, Dual MoE+Dense FFN, rétegenkénti NoPE, osztott 2D/3D MLA, összekapcsolt K=V, QK/V-Norm, vektoros LayerScale, linear/FFN/router/head eltolások), továbbá ellenőrzött támogatás az NVIDIA Nemotron-3.5 (`nemotron_h_moe`) & DFlash (`dflash`), Llama 2/3/4, Mistral/Ministral-3/Mixtral, Phi-3/4, Qwen 2/2.5/3/3.5/4 (`qwen4exp`), LLM-jp 4.1 Thinking, MiniCPM5 MoE, PLaMo-3, Inkling-2/Loop, Gemma 2/3/4, DeepSeek V2/V3/R1, LFM2/2.5/3, Granite 3/4/5, PrismML `Ternary-Bonsai` (`PTQ1_0` + FWHT), BitNet b1.58 (`I2_S`), GPT-2, BERT, RWKV modellekhez (Pure-JS és Pure-Rust alatt egyaránt) |
-| Kvantálás (34 futtatható formátum) | `F32`, `F16`, `BF16`, `F8_E4M3`, `F8_E5M2`, `I8`, `Q8_0`, `Q8_1`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `Q8_K`, `IQ4_NL`, `IQ4_XS`, `IQ3_XXS`, `IQ3_S`, `IQ2_XXS`, `IQ2_XS`, `IQ2_S`, `IQ1_S`, `IQ1_M`, `TQ1_0`, `TQ2_0`, `I2_S`, `PTQ1_0`, `MXFP4`, `NVFP4`, `Q2_0_g64` (15 kódolható adattípus + 9 vegyes pontosságú `QUANT_RECIPES` recept; 17 natív GGUF adattípus Pure-Rustban, beleértve a `MXFP4`/`NVFP4`/`PTQ1_0` típusokat) |
+| Architektúrák | Architektúrától független strukturális automatikus felismerés új/jövőbeli Transformer és hibrid modellekhez (LayerNorm/RMSNorm, Parallel Attn+FFN, Dual MoE+Dense FFN, rétegenkénti NoPE, osztott 2D/3D MLA, összekapcsolt K=V, QK/V-Norm, vektoros LayerScale, linear/FFN/router/head eltolások), továbbá ellenőrzött támogatás: natív `qwen4exp` (Hyper-Connections, QSA `kpool=4`, GDN `sigmoid`, PLE N-Gram), Muse-Glimmer ATEM (`--reasoning off` + UTF-8-biztos `ReasoningBudgetGuard`), `INK2LAT2`/`CISA` Joint KV Latent Attention + `Ink2RoutingConveyor`, NVIDIA Nemotron-3.5 (`nemotron_h_moe`) & DFlash (`dflash`), Llama 2/3/4, Mistral/Ministral-3/Mixtral, Phi-3/4, Qwen 2/2.5/3/3.5/4, LLM-jp 4.1 Thinking, MiniCPM5 MoE, PLaMo-3, Inkling-2/Loop, Gemma 2/3/4, DeepSeek V2/V3/R1, LFM2/2.5/3, Granite 3/4/5, PrismML `Ternary-Bonsai` (`PTQ1_0` + FWHT), BitNet b1.58 (`I2_S`), GPT-2, BERT, RWKV modellekhez (Pure-JS és Pure-Rust alatt egyaránt) |
+| Kvantálás (39 GGUF formátum) | `F32`, `F16`, `BF16`, `F8_E4M3`, `F8_E5M2`, `I8`, `Q1_0`, `Q2_0`, `Q8_0`, `Q8_1`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `Q8_K`, `IQ4_NL`, `IQ4_XS`, `IQ3_XXS`, `IQ3_S`, `IQ2_XXS`, `IQ2_XS`, `IQ2_S`, `IQ1_S`, `IQ1_M`, `TQ1_0`, `TQ2_0`, `I2_S`, `PTQ1_0`, `MXFP4`, `NVFP4` (kísérő `.scale`/`.input_scale` támogatással), `FQ4_G256`, `Q2_0_g64` stb. összesen 39 GGUF kvantálási formátum (15 kódolható adattípus + 9 vegyes pontosságú `QUANT_RECIPES` recept; 21 `#![no_std]` adattípus UEFI-ben) |
 | Formátumok & Tárolás | `.gguf` (beleértve a többrészes `-NNNNN-of-NNNNN` streamelést és az OPFS-t), `.safetensors`, `.photon` v1 hierarchikus konténerek, `llama2.c .bin`, Pure-JS & Pure-Rust GGUF `mmproj` Vision (`gemma4uv` / `qwen3vl_merger` / Pixtral / LFM3-VL, crate-mentes PNG/BMP/PPM dekóder), WAV/Log-Mel hang |
-| Gyorsítás & KV | Pure-JS: 85 lusta fordítású WebGPU WGSL pipeline, 42 beágyazott WASM SIMD128 kernel, lock-free `WorkerPool`; Pure-Rust Zero-Crate Multi-GPU: NVIDIA CUDA PTX 7.0 (`dp4a`, hardveres Tensor Core MMA `m16n8k16`, CUDA Graph Capture), Vulkan 1.1+ SPIR-V 1.3 Compute (AMD/Intel/NVIDIA), Apple Metal MSL (macOS), AVX-512 VNNI / AVX2+FMA+F16C / NEON DotProd; `f16`/`q8`/`k8v4` KV-gyorsítótár és `NJKV2` SSD KV-pillanatképek |
-| Magas szintű API-k, Tanítás & MCP | OpenAI-kompatibilis `createEngine` & `--serve` (Continuous Batching `GET /v1/batch/stats`, natív `tools`/`tool_calls`, önálló és Gemma-4 `nextn` MTP/DFlash spekulatív dekódolás), MCP 2025-03-26 szerver és kliens (`--mcp-server`, `POST /mcp`, `nanojsllm mcp-server`, `createMcpClient`), Pure-Rust QLoRA/DoRA tanító (`--train-lora`, AdamW + RSLoRA + LoRA+ + PEFT/GGUF export), Transformers.js `pipeline()`, nulláról való tanítás (`Value`, `createMicroGPT`) |
+| Gyorsítás & KV | Pure-JS: 85 lusta fordítású WebGPU WGSL pipeline, 42 beágyazott WASM SIMD128 kernel, lock-free `WorkerPool`; Pure-Rust Zero-Crate Multi-GPU: NVIDIA CUDA SM86+ INT8 Tensor Core (`mma.sync.aligned.m16n8k32`), PTX 7.0 (`dp4a`, MMA `m16n8k16`, CUDA Graph Capture), aszinkron `copy_stream`, osztott Permanent/Dynamic 8-Class `CRF-LRU` MoE VRAM-bank, rétegközti `Q4O3` Routing Oracle, Vulkan 1.1+ SPIR-V 1.3 Compute (AMD/Intel/NVIDIA), Apple Metal MSL (macOS), AVX-512 VNNI / AVX2+FMA+F16C / NEON DotProd; BasinKV 4.5-bites `NVFP4` többszintű KV-gyorsítótár + `SPHERE_INT4` hidegblokk-indexelés + CUDA `NVFP4` lusta slab-ek, `f16`/`q8`/`k8v4` KV-gyorsítótár és `NJKV2` SSD KV-pillanatképek |
+| Magas szintű API-k, Tanítás & MCP | OpenAI-kompatibilis `createEngine` & `--serve` (Continuous Batching `GET /v1/batch/stats`, natív `tools`/`tool_calls`, megakadásmentes 2s NVML telemetria `/v1/telemetry`, `/betelgeuse/telemetry`, hitelesített `POST /v1/telemetry/profile`), spekulatív dekódolási csomag (slotonkénti `NgramModPool`, `NgramMapK4V`, `CodePhaseGate`, `DFlash-2` 2 fokozatú konvolúció + bilineáris szelektor + 2304-es gyűrű, `DSparkMarkovHead`, `SoloSpec` `3D+2`, `ChainedSpecDrafter` és pontos valószínűségi ellenőrzés), MCP 2025-03-26 szerver és kliens (`--mcp-server`, `POST /mcp`, `nanojsllm mcp-server`, `createMcpClient`), Pure-Rust QLoRA/DoRA tanító (`--train-lora`, AdamW + RSLoRA + LoRA+ + PEFT/GGUF export), Transformers.js `pipeline()`, nulláról való tanítás (`Value`, `createMicroGPT`) |
 | Modellszerkesztő | Egymenetes és >2 GB streamelt `.gguf` / `.safetensors` (`F32`/`F16`/`BF16`/`FP8` + sharded) exportálás, memória- és IndexedDB-mentés (CRC32/SHA-256), Visszavonás/Újra (Undo/Redo), 15 adattípusos + 9 receptes újrakvantálás és imatrix, rétegszerkesztés és `frankenmerge`, Linear/SLERP/TIES/DARE/Model Stock/DELLA egyesítés, SVD `extractLoRA`, `abliterate`, `inspectLoRA`, `diffModels`, hordozható LoRA/DoRA (`finetuneLoRA`, `exportLoRA`, `applyLoRA`, `mergeLoRAs`, `resizeLoRA`) és az alapmodellt nem módosító futásidejű Multi-LoRA/DoRA hot-stacking |
 | Többmodell & Élő média | Offline hibrid RAG (BM25 + Dense + RRF + mappabetöltő), O(1) LRU szemantikus gyorsítótár, Speculative Decoding, Multi-Model Loader, Adaptive Replica Pool, Model Council (`createModelCouncil`), hangbevitel/WAV-felvétel/TTS/webkamera (`createLiveMedia`) |
-| Biztonság | A `.pt` / `.pkl` fájlok elutasítása értelmezés előtt, AES-256-GCM modelltitkosítás, 5 rétegű prompt/RAG/tool injekció elleni védelem (`createInjectionBarrier`), realm-szintűen elszigetelt `runJsSandboxAsync`, PII tűzfal (`createPrivacyFirewall`), megerősített `nanojsllm serve` / MCP / Pure-Rust munkaterület (szimbolikus linkek, ADS és fenntartott eszközök blokkolása, korlátozott sandbox, loopback SSRF/CRLF védelem, kizárólag HTTPS alapú atomi frissítések) és PE32+/GPT/FAT32/SHA-256 UEFI ellenőrzés ([`SECURITY.md`](../SECURITY.md)) |
+| Biztonság | A `.pt` / `.pkl` fájlok elutasítása értelmezés előtt, AES-256-GCM modelltitkosítás, 5 rétegű prompt/RAG/tool injekció elleni védelem (`createInjectionBarrier`), realm-szintűen elszigetelt `runJsSandboxAsync`, PII tűzfal (`createPrivacyFirewall`), symlink-biztos felhasználónkénti `EndpointRegistryGuard`, 56 hibát javító ellenséges red-team megerősítési kör, megerősített `nanojsllm serve` / MCP / Pure-Rust munkaterület (szimbolikus linkek, ADS és fenntartott eszközök blokkolása, korlátozott sandbox, loopback SSRF/CRLF védelem, kizárólag HTTPS alapú atomi frissítések) és PE32+/GPT/FAT32/SHA-256 UEFI ellenőrzés ([`SECURITY.md`](../SECURITY.md)) |
 
 ## Gyorsindítás
 
@@ -106,7 +106,7 @@ npm run build
 
 ## Zero-Node Pure-Rust Natív & Bare-Metal UEFI (`nanojsllm-shell` / `BOOTX64.EFI`)
 
-Futtassa a teljes 7 lapos asztali böngészőmotort, az inferencia CLI-t, az OpenAI szervert, az MCP 2025-03-26 szervert, a QLoRA/DoRA tanítót, a helyi RAG/Workspace/Editor/Council mesht és a `#![no_std]` bare-metal UEFI operációsrendszer-lemezkép készítőt (`BOOTX64.EFI`, 748.0 KB, univerzális többgyártós bare-metal PCIe GPU-motor, egységes billentyűzet `SimpleTextInputEx`+COM1 VT100+PS/2 `i8042`, egér/érintés `SimplePointer`+`AbsolutePointer`+PS/2 IntelliMouse, valamint `EFI_USB_IO_PROTOCOL` élő számbavétel + rendszerindítás utáni USB hot-plug újrakeresés) 0 Node.js, 0 Chrome és 0 külső Cargo crate mellett (Windows, `node` nélküli Linux x86_64 Docker és élő dual-GPU + xHCI USB/PS2 QEMU/OVMF UEFI firmware rendszerindítás alatt ellenőrizve — a teljes USB/QEMU/Docker rendszerindítási és Ring-0 parancs-útmutatókért lásd: [`shell/README.md`](../shell/README.md) és [`uefi/README.hu.md`](uefi/README.hu.md)):
+Futtassa a teljes 7 lapos asztali böngészőmotort, az inferencia CLI-t, az OpenAI szervert, az MCP 2025-03-26 szervert, a QLoRA/DoRA tanítót, a helyi RAG/Workspace/Editor/Council mesht és a `#![no_std]` bare-metal UEFI operációsrendszer-lemezkép készítőt (`BOOTX64.EFI`, 700 KB Linux / 901 KB Windows PE32+, 21 `#![no_std]` adattípus, univerzális többgyártós bare-metal PCIe GPU-motor, egységes billentyűzet `SimpleTextInputEx`+COM1 VT100+PS/2 `i8042`, egér/érintés `SimplePointer`+`AbsolutePointer`+PS/2 IntelliMouse, valamint `EFI_USB_IO_PROTOCOL` élő számbavétel + rendszerindítás utáni USB hot-plug újrakeresés) 0 Node.js, 0 Chrome és 0 külső Cargo crate mellett (Windows, `node` nélküli Linux x86_64 Docker és élő dual-GPU + xHCI USB/PS2 QEMU/OVMF UEFI firmware rendszerindítás alatt ellenőrizve — a teljes USB/QEMU/Docker rendszerindítási és Ring-0 parancs-útmutatókért lásd: [`shell/README.md`](../shell/README.md) és [`uefi/README.hu.md`](uefi/README.hu.md)):
 
 ```bash
 ./nanojsllm-shell                                         # 7 lapos, 30 nyelvű Win32 GUI / Unix TUI (0 Chrome, 0 Node)
@@ -121,14 +121,15 @@ Futtassa a teljes 7 lapos asztali böngészőmotort, az inferencia CLI-t, az Ope
 ## Tesztek & Teljesítménymérések
 
 ```bash
-cargo test --manifest-path shell/Cargo.toml  # 65 Pure-Rust egység- és dokumentációteszt (55 lib + 9 bin + 1 doc, 0 figyelmeztetés Windows és Linux alatt, 0 Node)
-cargo test --manifest-path uefi/Cargo.toml   # 10 #![no_std] bare-metal UEFI SIMD/GPU/Input/USB/PS2/motor/illesztőprogram teszt (0 figyelmeztetés)
-npm test                                     # 129 JS tesztcsomag + 126 exportos statikus kötésellenőrzés + MCP tesztek
+cargo test --manifest-path shell/Cargo.toml  # 109 Pure-Rust teszt (97 lib + 11 bin + 1 doc, 0 figyelmeztetés RUSTFLAGS="-D warnings" mellett, 0 Node)
+cargo test --manifest-path uefi/Cargo.toml   # 12 #![no_std] bare-metal UEFI teszt (21 #![no_std] adattípus, 0 figyelmeztetés)
+npm test                                     # 129 JS tesztcsomag + 126 statikus export + 85 lusta WGSL pipeline + MCP tesztek
+npm run test:diff                            # 3 rétegű Golden Logits futtatókörnyezetek közötti differenciál (js_vs_rust=3.13e-6, js_vs_uefi=4.53e-6, rust_vs_uefi=2.90e-6)
 npm run verify:bindings                      # Statikus CJS/ESM/subpath/d.ts/WGSL kötésellenőrzés
 npm run eval                                 # Kétnyelvű JP/EN minőségértékelés
 npm run bench                                # Inferenciasebesség és kvantálási pontosság
 npm run demo                                 # Opcionális Node.js demó
-npm run verify:watermark                     # Ed25519 eredetellenőrzés
+npm run verify:watermark                     # 29 fájl (53 réteg) Ed25519 vízjel-eredetellenőrzés
 ```
 
 Referencia CPU-teljesítmény a mellékelt modelleken (`goldenMaxErr = 0`):
@@ -143,10 +144,10 @@ Referencia CPU-teljesítmény a mellékelt modelleken (`goldenMaxErr = 0`):
 
 Mind a 29 forrás-/HTML-fájl (53 réteg) és a 3 mellékelt modell (9 réteg) passzív ASCII Ed25519 vízjeleket tartalmaz (`PROVENANCE.json`):
 
-- Verzió: `2.0.0` (`2026-12-17`, lásd [`RELEASE_NOTES.md`](../RELEASE_NOTES.md), [`CHANGELOG.md`](../CHANGELOG.md) és [`VERIFIED_MODELS.md`](../VERIFIED_MODELS.md))
+- Verzió: `v2.0.0` (`2026-12-22`, lásd [`RELEASE_NOTES.md`](../RELEASE_NOTES.md), [`CHANGELOG.md`](../CHANGELOG.md) és [`VERIFIED_MODELS.md`](../VERIFIED_MODELS.md))
 - Szerző: `kk9287lo` (más néven `Phoenix_APT`)
-- Build ID: `8ecbf50f3ca26b5ee89e5a3c766ee0c8`
-- Ed25519 nyilvános kulcs: `024d01f208ea3360519264ba794a30956aec267212915c08118454664c5c528f`
+- Build ID: `a650428bdcc04aa44b93be76df2b7ccd`
+- Ed25519 nyilvános kulcs: `1c658d7c9ecc62ed248903ce8c2c10cf2fd7444d4a50567a93ed46db3c0bf5a5`
 
 ## Támogatás
 
@@ -154,4 +155,4 @@ Ha a NanoJSLLM hasznos Önnek, fontolja meg a folyamatos fejlesztés támogatás
 
 ## Licenc
 
-MPL-2.0 © 2026 kk9287lo (Phoenix_APT)
+MPL-2.0 Copyright 2026 kk9287lo (Phoenix_APT)

@@ -12,14 +12,14 @@
 
 | 分野 | 詳細 |
 | --- | --- |
-| アーキテクチャ | 未知・将来の Transformer およびハイブリッド向けのアーキテクチャ非依存な構造自動検出（LayerNorm / RMSNorm、Parallel Attn+FFN、Dual MoE+Dense FFN、レイヤーごとの NoPE、分割 2D / 3D MLA、共有 K=V、QK / V-Norm、ベクトル LayerScale、linear / FFN / router / head バイアス）、加えて NVIDIA Nemotron-3.5（`nemotron_h_moe`）および DFlash（`dflash`）、Llama 2/3/4、Mistral / Ministral-3 / Mixtral、Phi-3/4、Qwen 2/2.5/3/3.5/4（`qwen4exp`）、LLM-jp 4.1 Thinking、MiniCPM5 MoE、PLaMo-3、Inkling-2 / Loop、Gemma 2/3/4、DeepSeek V2/V3/R1、LFM2/2.5/3、Granite 3/4/5、PrismML `Ternary-Bonsai`（`PTQ1_0` + FWHT）、BitNet b1.58（`I2_S`）、GPT-2、BERT、RWKV の検証済みサポート（Pure-JS および Pure-Rust 両対応） |
-| 量子化（34 種の実行可能形式） | `F32`, `F16`, `BF16`, `F8_E4M3`, `F8_E5M2`, `I8`, `Q8_0`, `Q8_1`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `Q8_K`, `IQ4_NL`, `IQ4_XS`, `IQ3_XXS`, `IQ3_S`, `IQ2_XXS`, `IQ2_XS`, `IQ2_S`, `IQ1_S`, `IQ1_M`, `TQ1_0`, `TQ2_0`, `I2_S`, `PTQ1_0`, `MXFP4`, `NVFP4`, `Q2_0_g64`（エンコード可能 dtype 15 種 + 混合精度 `QUANT_RECIPES` 9 種、Pure-Rust では `MXFP4` / `NVFP4` / `PTQ1_0` を含むネイティブ GGUF dtype 17 種に対応） |
+| アーキテクチャ | 未知・将来の Transformer およびハイブリッド向けのアーキテクチャ非依存な構造自動検出（LayerNorm / RMSNorm、Parallel Attn+FFN、Dual MoE+Dense FFN、レイヤーごとの NoPE、分割 2D / 3D MLA、共有 K=V、QK / V-Norm、ベクトル LayerScale、linear / FFN / router / head バイアス）、加えてネイティブ `qwen4exp`（Hyper-Connections、QSA `kpool=4`、GDN `sigmoid`、PLE N-Gram）、Muse-Glimmer ATEM（`--reasoning off` + UTF-8 安全な `ReasoningBudgetGuard`）、`INK2LAT2` / `CISA` Joint KV Latent Attention + `Ink2RoutingConveyor`、NVIDIA Nemotron-3.5（`nemotron_h_moe`）および DFlash（`dflash`）、Llama 2/3/4、Mistral / Ministral-3 / Mixtral、Phi-3/4、Qwen 2/2.5/3/3.5/4、LLM-jp 4.1 Thinking、MiniCPM5 MoE、PLaMo-3、Inkling-2 / Loop、Gemma 2/3/4、DeepSeek V2/V3/R1、LFM2/2.5/3、Granite 3/4/5、PrismML `Ternary-Bonsai`（`PTQ1_0` + FWHT）、BitNet b1.58（`I2_S`）、GPT-2、BERT、RWKV の検証済みサポート（Pure-JS および Pure-Rust 両対応） |
+| 量子化（39 種の GGUF 形式） | `F32`, `F16`, `BF16`, `F8_E4M3`, `F8_E5M2`, `I8`, `Q1_0`, `Q2_0`, `Q8_0`, `Q8_1`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `Q8_K`, `IQ4_NL`, `IQ4_XS`, `IQ3_XXS`, `IQ3_S`, `IQ2_XXS`, `IQ2_XS`, `IQ2_S`, `IQ1_S`, `IQ1_M`, `TQ1_0`, `TQ2_0`, `I2_S`, `PTQ1_0`, `MXFP4`, `NVFP4`（コンパニオン `.scale` / `.input_scale` 対応）, `FQ4_G256`, `Q2_0_g64` など計 39 種の GGUF 量子化形式（エンコード可能 dtype 15 種 + 混合精度 `QUANT_RECIPES` 9 種、`#![no_std]` UEFI では 21 dtype 対応） |
 | 形式・ストレージ | `.gguf`（マルチシャード `-NNNNN-of-NNNNN` ストリーミングおよび OPFS 対応）、`.safetensors`、`.photon` v1 階層コンテナ、`llama2.c .bin`、Pure-JS および Pure-Rust の GGUF `mmproj` Vision（`gemma4uv` / `qwen3vl_merger` / Pixtral / LFM3-VL、外部クレートなしの PNG / BMP / PPM デコーダ）、WAV / Log-Mel 音声 |
-| 高速化・KV キャッシュ | Pure-JS: 85 本の遅延コンパイル WebGPU WGSL パイプライン、42 個のインライン WASM SIMD128 カーネル、ロックフリー `WorkerPool`。Pure-Rust 外部クレートゼロ・マルチ GPU: NVIDIA CUDA PTX 7.0（`dp4a`、ハードウェア Tensor Core MMA `m16n8k16`、CUDA Graph Capture）、Vulkan 1.1+ SPIR-V 1.3 Compute（AMD / Intel / NVIDIA）、Apple Metal MSL（macOS）、AVX-512 VNNI / AVX2+FMA+F16C / NEON DotProd。`f16` / `q8` / `k8v4` KV キャッシュおよび `NJKV2` SSD KV スナップショット |
-| 高レベル API・学習・MCP | OpenAI 互換 `createEngine` および `--serve`（Continuous Batching `GET /v1/batch/stats`、ネイティブ `tools` / `tool_calls`、スタンドアロンおよび Gemma-4 `nextn` MTP / DFlash 投機的デコーディング）、MCP 2025-03-26 サーバー＆クライアント（`--mcp-server`、`POST /mcp`、`nanojsllm mcp-server`、`createMcpClient`）、Pure-Rust QLoRA / DoRA トレーナー（`--train-lora`、AdamW + RSLoRA + LoRA+ + PEFT / GGUF エクスポート）、Transformers.js 互換 `pipeline()`、スクラッチ学習（`Value`, `createMicroGPT`） |
+| 高速化・KV キャッシュ | Pure-JS: 85 本の遅延コンパイル WebGPU WGSL パイプライン、42 個のインライン WASM SIMD128 カーネル、ロックフリー `WorkerPool`。Pure-Rust 外部クレートゼロ・マルチ GPU: NVIDIA CUDA SM86+ INT8 Tensor Core（`mma.sync.aligned.m16n8k32`）、PTX 7.0（`dp4a`、MMA `m16n8k16`、CUDA Graph Capture）、非同期 `copy_stream`、分割型 Permanent / Dynamic 8-Class `CRF-LRU` MoE VRAM バンク、クロスレイヤー `Q4O3` Routing Oracle、Vulkan 1.1+ SPIR-V 1.3 Compute（AMD / Intel / NVIDIA）、Apple Metal MSL（macOS）、AVX-512 VNNI / AVX2+FMA+F16C / NEON DotProd。BasinKV 4.5-bit `NVFP4` 階層型 KV キャッシュ + `SPHERE_INT4` コールドブロック索引 + CUDA `NVFP4` 遅延スラブ、`f16` / `q8` / `k8v4` KV キャッシュおよび `NJKV2` SSD KV スナップショット |
+| 高レベル API・学習・MCP | OpenAI 互換 `createEngine` および `--serve`（Continuous Batching `GET /v1/batch/stats`、ネイティブ `tools` / `tool_calls`、ゼロストール 2 秒 NVML テレメトリ `/v1/telemetry`、`/betelgeuse/telemetry`、認証付き `POST /v1/telemetry/profile`）、投機的デコーディングスイート（スロット別 `NgramModPool`、`NgramMapK4V`、`CodePhaseGate`、`DFlash-2` 2 段畳み込み + 双線形セレクタ + 2304 リング、`DSparkMarkovHead`、`SoloSpec` `3D+2`、`ChainedSpecDrafter`、厳密確率検証）、MCP 2025-03-26 サーバー＆クライアント（`--mcp-server`、`POST /mcp`、`nanojsllm mcp-server`、`createMcpClient`）、Pure-Rust QLoRA / DoRA トレーナー（`--train-lora`、AdamW + RSLoRA + LoRA+ + PEFT / GGUF エクスポート）、Transformers.js 互換 `pipeline()`、スクラッチ学習（`Value`, `createMicroGPT`） |
 | モデルエディタ | 単一パスおよび 2 GB 超ストリーミング `.gguf` / `.safetensors`（`F32` / `F16` / `BF16` / `FP8` + シャード分割）エクスポート、メモリ＆IndexedDB バックアップ（CRC32 / SHA-256）、Undo / Redo、15 種 dtype + 9 種レシピの再量子化および imatrix、レイヤー編集と `frankenmerge`、Linear / SLERP / TIES / DARE / Model Stock / DELLA マージ、SVD `extractLoRA`、`abliterate`、`inspectLoRA`、`diffModels`、ポータブル LoRA / DoRA（`finetuneLoRA`, `exportLoRA`, `applyLoRA`, `mergeLoRAs`, `resizeLoRA`）および非破壊ランタイム Multi-LoRA / DoRA ホットスタック |
 | マルチモデル・ライブメディア | オフラインハイブリッド RAG（BM25 + Dense + RRF + フォルダローダー）、O(1) LRU セマンティックキャッシュ、投機的デコーディング、マルチモデルローダー、Adaptive Replica Pool、Model Council（`createModelCouncil`）、音声入力 / WAV 録音 / TTS / Web カメラ（`createLiveMedia`） |
-| セキュリティ | パース前に `.pt` / `.pkl` を拒否、AES-256-GCM モデル暗号化、5 層プロンプト / RAG / ツールインジェクション防御（`createInjectionBarrier`）、レルム分離 `runJsSandboxAsync`、PII ファイアウォール（`createPrivacyFirewall`）、堅牢化された `nanojsllm serve` / MCP / Pure-Rust ワークスペース（シンボリックリンク、ADS、予約デバイス名ブロック、制限付きサンドボックス、ループバック SSRF / CRLF 防御、HTTPS 専用アトミック更新）および PE32+ / GPT / FAT32 / SHA-256 UEFI 検証（[`SECURITY.md`](../SECURITY.md)） |
+| セキュリティ | パース前に `.pt` / `.pkl` を拒否、AES-256-GCM モデル暗号化、5 層プロンプト / RAG / ツールインジェクション防御（`createInjectionBarrier`）、レルム分離 `runJsSandboxAsync`、PII ファイアウォール（`createPrivacyFirewall`）、シンボリックリンク安全なユーザー別 `EndpointRegistryGuard`、56 バグの敵対的レッドチーム堅牢化パス、堅牢化された `nanojsllm serve` / MCP / Pure-Rust ワークスペース（シンボリックリンク、ADS、予約デバイス名ブロック、制限付きサンドボックス、ループバック SSRF / CRLF 防御、HTTPS 専用アトミック更新）および PE32+ / GPT / FAT32 / SHA-256 UEFI 検証（[`SECURITY.md`](../SECURITY.md)） |
 
 ## クイックスタート
 
@@ -106,7 +106,7 @@ npm run build
 
 ## Zero-Node 純 Rust ネイティブ＆ベアメタル UEFI（`nanojsllm-shell` / `BOOTX64.EFI`）
 
-7 タブ構成のデスクトップブラウザエンジン、推論 CLI、OpenAI サーバー、MCP 2025-03-26 サーバー、QLoRA / DoRA トレーナー、ローカル RAG / Workspace / Editor / Council メッシュ、さらに `#![no_std]` ベアメタル UEFI OS イメージビルダー（`BOOTX64.EFI`、748.0 KB、汎用マルチベンダー ベアメタル PCIe GPU エンジン、統合キーボード `SimpleTextInputEx`+COM1 VT100+PS/2 `i8042`、マウス／タッチ `SimplePointer`+`AbsolutePointer`+PS/2 IntelliMouse、および `EFI_USB_IO_PROTOCOL` ライブ列挙＋起動後 USB ホットプラグ再スキャン）のすべてを、Node.js 0、Chrome 0、外部 Cargo クレート 0 で実行できます（Windows、Node 不在の Linux x86_64 Docker、およびデュアル GPU＋xHCI USB/PS2 実機 QEMU / OVMF UEFI ファームウェア起動で検証済み。詳しい使い方・USB 実機起動・QEMU/Docker 手順・全 Ring-0 コマンドは [`shell/README.md`](../shell/README.md) および [`uefi/README.ja.md`](uefi/README.ja.md) を参照してください）。
+7 タブ構成のデスクトップブラウザエンジン、推論 CLI、OpenAI サーバー、MCP 2025-03-26 サーバー、QLoRA / DoRA トレーナー、ローカル RAG / Workspace / Editor / Council メッシュ、さらに `#![no_std]` ベアメタル UEFI OS イメージビルダー（`BOOTX64.EFI`、Linux 700 KB / Windows PE32+ 901 KB、21 dtype `#![no_std]`、汎用マルチベンダー ベアメタル PCIe GPU エンジン、統合キーボード `SimpleTextInputEx`+COM1 VT100+PS/2 `i8042`、マウス／タッチ `SimplePointer`+`AbsolutePointer`+PS/2 IntelliMouse、および `EFI_USB_IO_PROTOCOL` ライブ列挙＋起動後 USB ホットプラグ再スキャン）のすべてを、Node.js 0、Chrome 0、外部 Cargo クレート 0 で実行できます（Windows、Node 不在の Linux x86_64 Docker、およびデュアル GPU＋xHCI USB/PS2 実機 QEMU / OVMF UEFI ファームウェア起動で検証済み。詳しい使い方・USB 実機起動・QEMU/Docker 手順・全 Ring-0 コマンドは [`shell/README.md`](../shell/README.md) および [`uefi/README.ja.md`](uefi/README.ja.md) を参照してください）。
 
 ```bash
 ./nanojsllm-shell                                         # 7 タブ 30 言語 Win32 GUI / Unix TUI（Chrome 0、Node 0）
@@ -121,14 +121,15 @@ npm run build
 ## テスト・ベンチマーク
 
 ```bash
-cargo test --manifest-path shell/Cargo.toml  # 純 Rust ユニット＆ドキュメントテスト 65 件（lib 55 + bin 9 + doc 1、Windows・Linux 警告 0、Node 0）
-cargo test --manifest-path uefi/Cargo.toml   # #![no_std] ベアメタル UEFI SIMD/GPU/Input/USB/PS2/engine/driver テスト 10 件（警告 0）
-npm test                                     # JS テストスイート 129 件 + 126 エクスポート静的バインディング検証 + MCP テスト
+cargo test --manifest-path shell/Cargo.toml  # 純 Rust テスト 109 件（lib 97 + bin 11 + doc 1、RUSTFLAGS="-D warnings" で警告 0、Node 0）
+cargo test --manifest-path uefi/Cargo.toml   # #![no_std] ベアメタル UEFI テスト 12 件（21 dtype #![no_std]、警告 0）
+npm test                                     # JS テストスイート 129 件 + 126 静的エクスポート検証 + 85 遅延 WGSL パイプライン + MCP テスト
+npm run test:diff                            # 3 層 Golden Logits クロスランタイム差分検証（js_vs_rust=3.13e-6, js_vs_uefi=4.53e-6, rust_vs_uefi=2.90e-6）
 npm run verify:bindings                      # CJS / ESM / サブパス / d.ts / WGSL 静的バインディング検証
 npm run eval                                 # 日英バイリンガル品質評価
 npm run bench                                # 推論速度および量子化精度ベンチマーク
 npm run demo                                 # 任意の Node.js デモ
-npm run verify:watermark                     # Ed25519 来歴（プロベナンス）検証
+npm run verify:watermark                     # 29 ファイル（53 層）Ed25519 ウォーターマーク来歴検証
 ```
 
 同梱モデルでの参考 CPU スループット（`goldenMaxErr = 0`）:
@@ -143,10 +144,10 @@ npm run verify:watermark                     # Ed25519 来歴（プロベナン�
 
 全 29 個のソース／HTML ファイル（53 層）および同梱 3 モデル（9 層）にパッシブ ASCII Ed25519 ウォーターマーク（`PROVENANCE.json`）が埋め込まれています。
 
-- バージョン: `2.0.0`（`2026-12-17`、[`RELEASE_NOTES.md`](../RELEASE_NOTES.md)、[`CHANGELOG.md`](../CHANGELOG.md)、[`VERIFIED_MODELS.md`](../VERIFIED_MODELS.md) を参照）
+- バージョン: `v2.0.0`（`2026-12-22`、[`RELEASE_NOTES.md`](../RELEASE_NOTES.md)、[`CHANGELOG.md`](../CHANGELOG.md)、[`VERIFIED_MODELS.md`](../VERIFIED_MODELS.md) を参照）
 - 作者: `kk9287lo`（別名 `Phoenix_APT`）
-- Build ID: `8ecbf50f3ca26b5ee89e5a3c766ee0c8`
-- Ed25519 公開鍵: `024d01f208ea3360519264ba794a30956aec267212915c08118454664c5c528f`
+- Build ID: `a650428bdcc04aa44b93be76df2b7ccd`
+- Ed25519 公開鍵: `1c658d7c9ecc62ed248903ce8c2c10cf2fd7444d4a50567a93ed46db3c0bf5a5`
 
 ## サポート
 
@@ -154,4 +155,4 @@ NanoJSLLM がお役に立ちましたら、Ko-fi での継続的な開発支援�
 
 ## ライセンス
 
-MPL-2.0 © 2026 kk9287lo (Phoenix_APT)
+MPL-2.0 Copyright 2026 kk9287lo (Phoenix_APT)

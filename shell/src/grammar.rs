@@ -1278,6 +1278,7 @@ pub struct JsonGrammarState {
     schema: CompiledSchema,
     pda: PdaState,
     scratch: PdaState,
+    saved_stops: Vec<(usize, f32)>,
 }
 
 impl JsonGrammarState {
@@ -1287,6 +1288,7 @@ impl JsonGrammarState {
             schema,
             pda: PdaState::new(root),
             scratch: PdaState::new(root),
+            saved_stops: Vec::with_capacity(16),
         }
     }
 
@@ -1311,11 +1313,11 @@ impl TokenConstraint for JsonGrammarState {
             logits[n..].fill(f32::NEG_INFINITY);
         }
 
-        // Save stop_ids outside the 196K vocab loop (O(|stop_ids|))
-        let mut saved_stops: Vec<(usize, f32)> = Vec::with_capacity(model.stop_ids.len());
+        // Save stop_ids outside the 196K vocab loop (O(|stop_ids|), zero per-token heap alloc)
+        self.saved_stops.clear();
         for &sid in &model.stop_ids {
             if sid < n {
-                saved_stops.push((sid, logits[sid]));
+                self.saved_stops.push((sid, logits[sid]));
             }
         }
 
@@ -1399,7 +1401,7 @@ impl TokenConstraint for JsonGrammarState {
 
         // Apply stop_ids mask cleanly in O(|stop_ids|)
         let can_eos = self.pda.can_eof();
-        for &(sid, orig_val) in &saved_stops {
+        for &(sid, orig_val) in &self.saved_stops {
             if can_eos {
                 if first_allowed.is_none() {
                     first_allowed = Some(sid);

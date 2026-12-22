@@ -2,7 +2,7 @@
 
 Sprog: [English](../../uefi/README.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [한국어](README.ko.md) | [Español](README.es.md) | [Français](README.fr.md) | [Deutsch](README.de.md) | [Italiano](README.it.md) | [Português](README.pt.md) | [Русский](README.ru.md) | [العربية](README.ar.md) | [हिन्दी](README.hi.md) | [Bahasa Indonesia](README.id.md) | [Tiếng Việt](README.vi.md) | [ไทย](README.th.md) | [Türkçe](README.tr.md) | [Nederlands](README.nl.md) | [Polski](README.pl.md) | [Українська](README.uk.md) | [Svenska](README.sv.md) | Dansk | [Suomi](README.fi.md) | [Norsk](README.nb.md) | [Čeština](README.cs.md) | [Ελληνικά](README.el.md) | [עברית](README.he.md) | [فارسی](README.fa.md) | [Română](README.ro.md) | [Magyar](README.hu.md)
 
-NanoJSLLM-UEFI (`uefi/`) er en selvstændig `#![no_std]` `#![no_main]` crate-fri Pure-Rust UEFI PE32+-applikation (`BOOTX64.EFI`, 748.0 KB, `Subsystem=10 EFI_APPLICATION`, 0 OS-DLL-importer), som forvandler enhver x86_64 UEFI-PC eller VM til en øjeblikkelig lokal AI-computer — med nul Linux, nul Windows, nul libc, nul Chrome, nul Node.js, universel bare-metal PCIe GPU-understøttelse på tværs af producenter (NVIDIA, AMD, Intel, VirtIO-GPU, QEMU/Bochs, RedHat QXL, VMware SVGA, VirtualBox VMSVGA, Hyper-V, ASPEED, Matrox, Moore Threads, Qualcomm, ARM, Apple og enhver PCIe `0x03`/`0x12` GPU/accelerator) samt samlet bare-metal understøttelse af tastatur (`SimpleTextInputEx` + `SimpleTextInput` + COM1 VT100 + PS/2 `i8042`), mus/touchskærm (`SimplePointer` + `AbsolutePointer` + PS/2 IntelliMouse) og USB (`EFI_USB_IO_PROTOCOL` live-opregning + USB hot-plug-genskanning efter boot).
+NanoJSLLM-UEFI `v2.0.0` (`uefi/`) er en selvstændig `#![no_std]` `#![no_main]` crate-fri Pure-Rust UEFI PE32+-applikation (`BOOTX64.EFI`, `700 KB` Linux `x86_64-unknown-uefi` / `901 KB` Windows PE32+, `Subsystem=10 EFI_APPLICATION`, 0 OS-DLL-importer), som forvandler enhver x86_64 UEFI-PC eller VM til en øjeblikkelig lokal AI-computer — med nul Linux, nul Windows, nul libc, nul Chrome og nul Node.js. Den tilbyder kvantiseringsparitet på tværs af `21` bare-metal `#![no_std]`-datatyper (`F32`, `F16`, `BF16`, `Q8_0`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `IQ4_NL`, `IQ4_XS`, `MXFP4`, `NVFP4`, nu inklusiv `Q1_0` dtype 41, `Q2_0` dtype 42, `F8_E4M3` dtype 43 og `FQ4_G256` dtype 44 med AVX2/F16C + skalar grænsesikrede og `d == 0.0` NaN-sikre kerner), `M=8` tiled Q8xQ8 Batched GEMM prefill, flertrins ReAct `/agent`-løkke med Ring-0 grammatik-FSM (`Ring0ToolGrammar`), multi-shard GGUF (`-00001-of-0000N.gguf`), der omgår FAT32's 4 GiB-grænse, doven indlæsning af ekstern CJK-skrifttype (`\EFI\nanojsllm\font.bin`), Intel Gen9-Xe Ring-0 batch-compute samt universelle bare-metal drivere til PCIe GPU på tværs af producenter (NVIDIA, AMD, Intel, VirtIO-GPU, QEMU/Bochs, RedHat QXL, VMware SVGA, VirtualBox VMSVGA, Hyper-V, ASPEED, Matrox, Moore Threads, Qualcomm, ARM, Apple og enhver PCIe `0x03`/`0x12` GPU/accelerator) og samlet HID/USB/PS2/Audio/GFX-understøttelse til tastatur (`SimpleTextInputEx` + `SimpleTextInput` + COM1 VT100 + PS/2 `i8042`), mus/touchskærm (`SimplePointer` + `AbsolutePointer` + PS/2 IntelliMouse) og USB (`EFI_USB_IO_PROTOCOL` live-opregning + USB hot-plug-genskanning efter boot).
 
 ## Hurtig start: 3 måder at boote på
 
@@ -14,11 +14,11 @@ Mulighed A — Simpel FAT32-filkopiering (nemmest; virker med enhver eksisterend
 1. Formatér en USB-nøgle som `FAT32`.
 2. Kopiér den forudbyggede EFI-binær til den nøjagtige sti:
    `\EFI\BOOT\BOOTX64.EFI` (fra `dist/uefi/EFI/BOOT/BOOTX64.EFI`).
-3. Opret mappen `\models\` i roden af USB-drevet og placer valgfrie `.gguf`- eller `.photon`-modelfiler deri (hver fil op til 4 GiB - 1 pga. FAT32-grænsen).
-4. Valgfrit: kopiér eller rediger `\EFI\nanojsllm\config.ini` for standardindstillinger.
+3. Opret mappen `\models\` i roden af USB-drevet og placer valgfrie `.gguf`-filer (enkeltfil eller multi-shard `-00001-of-0000N.gguf` til modeller over 4 GiB) eller `.photon`-modelfiler deri.
+4. Valgfrit: kopiér eller rediger `\EFI\nanojsllm\config.ini` for standardindstillinger, og placer en ekstern CJK-skrifttype på `\EFI\nanojsllm\font.bin` til doven indlæsning af CJK-tegn.
 5. Genstart din PC, åbn UEFI-bootmenuen (`F12` / `F8` / `Esc` / `Del`), og vælg dit USB-drev.
 
-Mulighed B — Direkte råt disk-image (`dist/uefi/nanojsllm-uefi.img`):
+Mulighed B — Direkte råt disk-image (`dist/uefi/nanojsllm-uefi.img`, verificeret GPT+FAT32 ESP-image på `34.04 MB`):
 - Windows: Skriv `dist/uefi/nanojsllm-uefi.img` direkte til en USB-nøgle med Rufus (DD Image-tilstand) eller balenaEtcher.
 - Linux / macOS:
   ```bash
@@ -59,7 +59,7 @@ docker run --rm -it -v "$(pwd)/dist/uefi:/uefi:ro" debian:bookworm-slim bash -c 
 
 ## Bygning og pakning af dine egne modeller (100% Zero-Node Pure-Rust)
 
-Brug `nanojsllm-shell --build-uefi` til at kompilere `BOOTX64.EFI` til `x86_64-unknown-uefi`, verificere dets PE32+-headere (0 OS-importer, gyldig `.reloc`), generere et Protective MBR + Primary/Backup GPT + FAT32 ESP-image og streamende verificere CRC32, FAT1==FAT2, LFN og SHA-256-kontrolsummer:
+Brug `nanojsllm-shell --build-uefi` til at kompilere `BOOTX64.EFI` til `x86_64-unknown-uefi` (`700 KB` Linux / `901 KB` Windows PE32+), verificere dets PE32+-headere (0 OS-importer, gyldig `.reloc`), generere et verificeret Protective MBR + Primary/Backup GPT + FAT32 ESP-image (`nanojsllm-uefi.img`, `34.04 MB`) og streamende verificere CRC32, FAT1==FAT2, LFN og SHA-256-kontrolsummer:
 
 ```bash
 # 1. Installér UEFI Rust-målet én gang (kræver rustup)
@@ -78,7 +78,7 @@ rustup target add x86_64-unknown-uefi
 #    nano://uefi
 ```
 
-Kør enhedstestsuiten for `#![no_std]` (matematik, 17-datatyper AVX2+FMA+F16C SIMD, 2-rækkers mikrokerner, FlashAttention-2, selvtilpassende DeviceHub/GFX/Audio-drivere, NVRAM/RAMFS og rigtig GGUF-inferens):
+Kør den verificerede enhedstestsuite for `#![no_std]` (`12` bare-metal UEFI-enhedstests, `0` advarsler under `RUSTFLAGS="-D warnings"` på Windows og Linux med `rustc 1.100.1`): matematik, kvantiseringsparitet for `21` datatyper (`F32`, `F16`, `BF16`, `Q8_0`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `IQ4_NL`, `IQ4_XS`, `MXFP4`, `NVFP4`, `Q1_0` dtype 41, `Q2_0` dtype 42, `F8_E4M3` dtype 43 og `FQ4_G256` dtype 44 med AVX2/F16C + skalar grænsesikrede og `d == 0.0` NaN-sikre kerner), `M=8` tiled Q8xQ8 Batched GEMM prefill, 2-rækkers mikrokerner, FlashAttention-2, selvtilpassende DeviceHub/GFX/Audio/PCIe GPU/HID/USB/PS2-drivere + Intel Gen9-Xe Ring-0 batch-compute, NVRAM/RAMFS, rigtig GGUF-inferens og 3-lags Golden Logits-paritet (`js_vs_uefi=4.53e-6`, `rust_vs_uefi=2.90e-6`):
 
 ```bash
 cargo test --manifest-path uefi/Cargo.toml
@@ -119,7 +119,7 @@ Skriv enhver prompt direkte ved `nano-uefi> ` for at chatte, eller brug indbygge
 | `/bench` | Kør bare-metal SIMD-/hukommelsesmikrobenchmark |
 | `/ls` / `/cat F` / `/write F TXT` / `/rm F` | Administrér RAMFS-filer i hukommelsen (gemmes med `/save`) |
 | `/eval EXPR` / `/run F` | Kør NanoScript-udtryk eller RAMFS-scripts i Ring-0 mikro-VM |
-| `/agent <goal>` | Kør autonom bare-metal LLM-løkke med `[TOOL:...]` hardware-/RAMFS-handlinger |
+| `/agent <goal>` | Kør autonom flertrins bare-metal ReAct LLM-løkke med Ring-0 grammatik-FSM (`Ring0ToolGrammar`) og `[TOOL:...]` hardware-/RAMFS-handlinger |
 | `/config` | Udskriv aktiv konfiguration (`INI`-format og kilde) |
 | `/save` | Gem indstillinger i både ESP `\EFI\nanojsllm\config.ini` + UEFI NVRAM og gem RAMFS til `\EFI\nanojsllm\ramfs.pak` |
 | `/reload` | Genindlæs indstillinger fra ESP / NVRAM (anvender `gfx_mode`, tema, skala, lyd og KV-kvantisering) |
@@ -154,4 +154,4 @@ gpu_mode=auto
 - Secure Boot: Usignerede brugerdefinerede `BOOTX64.EFI`-binærer kræver, at Secure Boot er deaktiveret i UEFI-opsætningen (eller at de er selvsigneret med din egen MOK-/db-nøgle).
 - Dobbelt output: På maskiner med en GOP-framebuffer vises output samtidigt på skærmen (med HUD RAM/KV-bjælker) og på COM1 serielport (`0x3F8`, 115200 8N1) til skærmløs fejlfinding.
 - Store modeller og RAM: Sørg for, at din maskine eller VM har nok RAM til modelfilen plus KV-cache. Hvis en model fejler KV-allokering, skift til `/kv q8` før indlæsning.
-- FAT32 4 GiB filgrænse: Enkeltfiler på en FAT32 ESP skal være strengt under `4 GiB - 1` (`4,294,967,295` bytes).
+- FAT32 4 GiB filgrænse: Enkeltfiler på en FAT32 ESP skal være strengt under `4 GiB - 1` (`4,294,967,295` bytes); større modeller omgår denne grænse problemfrit via multi-shard GGUF-filer (`-00001-of-0000N.gguf`).

@@ -2,7 +2,7 @@
 
 Nyelvek: [English](../../uefi/README.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [한국어](README.ko.md) | [Español](README.es.md) | [Français](README.fr.md) | [Deutsch](README.de.md) | [Italiano](README.it.md) | [Português](README.pt.md) | [Русский](README.ru.md) | [العربية](README.ar.md) | [हिन्दी](README.hi.md) | [Bahasa Indonesia](README.id.md) | [Tiếng Việt](README.vi.md) | [ไทย](README.th.md) | [Türkçe](README.tr.md) | [Nederlands](README.nl.md) | [Polski](README.pl.md) | [Українська](README.uk.md) | [Svenska](README.sv.md) | [Dansk](README.da.md) | [Suomi](README.fi.md) | [Norsk](README.nb.md) | [Čeština](README.cs.md) | [Ελληνικά](README.el.md) | [עברית](README.he.md) | [فارسی](README.fa.md) | [Română](README.ro.md) | Magyar
 
-A NanoJSLLM-UEFI (`uefi/`) egy önálló, `#![no_std]` `#![no_main]`, külső crate-ektől mentes Pure-Rust UEFI PE32+ alkalmazás (`BOOTX64.EFI`, 748.0 KB, `Subsystem=10 EFI_APPLICATION`, 0 OS DLL import), amely bármely x86_64 UEFI PC-t vagy virtuális gépet azonnali helyi MI-számítógéppé alakít — Linux, Windows, libc, Chrome és Node.js nélkül, univerzális többgyártós bare-metal PCIe GPU-támogatással (NVIDIA, AMD, Intel, VirtIO-GPU, QEMU/Bochs, RedHat QXL, VMware SVGA, VirtualBox VMSVGA, Hyper-V, ASPEED, Matrox, Moore Threads, Qualcomm, ARM, Apple és bármely PCIe `0x03`/`0x12` GPU/gyorsító), valamint egységes bare-metal billentyűzet- (`SimpleTextInputEx` + `SimpleTextInput` + COM1 VT100 + PS/2 `i8042`), egér/érintőképernyő- (`SimplePointer` + `AbsolutePointer` + PS/2 IntelliMouse) és USB-támogatással (`EFI_USB_IO_PROTOCOL` élő felsorolás + rendszerindítás utáni USB hot-plug újrakeresés).
+A NanoJSLLM-UEFI `v2.0.0` (`uefi/`) egy önálló, `#![no_std]` `#![no_main]`, külső crate-ektől mentes Pure-Rust UEFI PE32+ alkalmazás (`BOOTX64.EFI`, `700 KB` Linux `x86_64-unknown-uefi` / `901 KB` Windows PE32+, `Subsystem=10 EFI_APPLICATION`, 0 OS DLL import), amely bármely x86_64 UEFI PC-t vagy virtuális gépet azonnali helyi MI-számítógéppé alakít — Linux, Windows, libc, Chrome és Node.js nélkül. Kvantálási paritást nyújt `21` bare-metal `#![no_std]` adattípuson (`F32`, `F16`, `BF16`, `Q8_0`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `IQ4_NL`, `IQ4_XS`, `MXFP4`, `NVFP4`, immár a `Q1_0` dtype 41, `Q2_0` dtype 42, `F8_E4M3` dtype 43 és `FQ4_G256` dtype 44 típusokkal együtt, határellenőrzéssel megerősített és `d == 0.0` esetén NaN-biztos AVX2/F16C + skaláris kernelekkel), `M=8` csempézett Q8xQ8 Batched GEMM előtöltéssel (prefill), többlépéses ReAct `/agent` ciklussal és Ring-0 nyelvtani véges állapotgéppel (`Ring0ToolGrammar`), a FAT32 4 GiB-os korlátját megkerülő többdarabos GGUF (`-00001-of-0000N.gguf`) betöltéssel, külső CJK betűtípus lusta betöltésével (`\EFI\nanojsllm\font.bin`), Intel Gen9-Xe Ring-0 kötegelt számítással, univerzális többgyártós bare-metal PCIe GPU-illesztőprogramokkal (NVIDIA, AMD, Intel, VirtIO-GPU, QEMU/Bochs, RedHat QXL, VMware SVGA, VirtualBox VMSVGA, Hyper-V, ASPEED, Matrox, Moore Threads, Qualcomm, ARM, Apple és bármely PCIe `0x03`/`0x12` GPU/gyorsító), valamint egységes bare-metal HID/USB/PS2/Audio/GFX illesztőprogramokkal — billentyűzet (`SimpleTextInputEx` + `SimpleTextInput` + COM1 VT100 + PS/2 `i8042`), egér/érintőképernyő (`SimplePointer` + `AbsolutePointer` + PS/2 IntelliMouse) és USB (`EFI_USB_IO_PROTOCOL` élő felsorolás + rendszerindítás utáni USB hot-plug újrakeresés).
 
 ## Gyorsindítás: 3 rendszerindítási mód
 
@@ -14,11 +14,11 @@ A lehetőség — Egyszerű FAT32 fájlmásolás (a legegyszerűbb; bármely meg
 1. Formázzon meg egy USB pendrive-ot `FAT32` fájlrendszerre.
 2. Másolja az előre lefordított EFI binárist a pontos útvonalra:
    `\EFI\BOOT\BOOTX64.EFI` (a `dist/uefi/EFI/BOOT/BOOTX64.EFI` helyről).
-3. Hozzon létre egy `\models\` mappát az USB meghajtó gyökerében, és helyezze bele a kívánt `.gguf` vagy `.photon` modellfájlokat (a FAT32 korlátja miatt fájlonként legfeljebb 4 GiB - 1 méretig).
-4. Opcionális: másolja át vagy szerkessze a `\EFI\nanojsllm\config.ini` fájlt az alapértelmezett beállításokhoz.
+3. Hozzon létre egy `\models\` mappát az USB meghajtó gyökerében, és helyezze bele a kívánt `.gguf` (egyfájlos vagy 4 GiB feletti modellekhez többdarabos `-00001-of-0000N.gguf`) vagy `.photon` modellfájlokat.
+4. Opcionális: másolja át vagy szerkessze a `\EFI\nanojsllm\config.ini` fájlt az alapértelmezett beállításokhoz, és helyezzen el egy külső CJK betűtípust a `\EFI\nanojsllm\font.bin` helyre a lusta CJK-betöltéshez.
 5. Indítsa újra a számítógépet, nyissa meg az UEFI rendszerindítási menüt (`F12` / `F8` / `Esc` / `Del`), és válassza ki az USB meghajtót.
 
-B lehetőség — Közvetlen nyers lemezkép kiírása (`dist/uefi/nanojsllm-uefi.img`):
+B lehetőség — Közvetlen nyers lemezkép kiírása (`dist/uefi/nanojsllm-uefi.img`, ellenőrzött `34.04 MB` méretű GPT+FAT32 ESP lemezkép):
 - Windows: Írja ki a `dist/uefi/nanojsllm-uefi.img` fájlt közvetlenül egy USB pendrive-ra a Rufus (DD Image mód) vagy a balenaEtcher segítségével.
 - Linux / macOS:
   ```bash
@@ -59,7 +59,7 @@ docker run --rm -it -v "$(pwd)/dist/uefi:/uefi:ro" debian:bookworm-slim bash -c 
 
 ## Saját modellek fordítása és csomagolása (100% Zero-Node Pure-Rust)
 
-Használja a `nanojsllm-shell --build-uefi` parancsot a `BOOTX64.EFI` lefordításához `x86_64-unknown-uefi` célplatformra, a PE32+ fejlécek ellenőrzéséhez (0 OS import, érvényes `.reloc`), egy Protective MBR + Primary/Backup GPT + FAT32 ESP lemezkép létrehozásához, valamint a CRC32, FAT1==FAT2, LFN és SHA-256 kivonatok streamelt ellenőrzéséhez:
+Használja a `nanojsllm-shell --build-uefi` parancsot a `BOOTX64.EFI` lefordításához `x86_64-unknown-uefi` célplatformra (`700 KB` Linux / `901 KB` Windows PE32+), a PE32+ fejlécek ellenőrzéséhez (0 OS import, érvényes `.reloc`), egy ellenőrzött Protective MBR + Primary/Backup GPT + FAT32 ESP lemezkép (`nanojsllm-uefi.img`, `34.04 MB`) létrehozásához, valamint a CRC32, FAT1==FAT2, LFN és SHA-256 kivonatok streamelt ellenőrzéséhez:
 
 ```bash
 # 1. A Rust UEFI célplatform egyszeri telepítése (rustup szükséges)
@@ -78,7 +78,7 @@ rustup target add x86_64-unknown-uefi
 #    nano://uefi
 ```
 
-Futtassa a `#![no_std]` egységteszt-csomagot (matematika, 17 adattípusos AVX2+FMA+F16C SIMD, 2 soros mikrokernelek, FlashAttention-2, önadaptív DeviceHub/GFX/Audio illesztőprogramok, NVRAM/RAMFS és valódi GGUF inferencia):
+Futtassa az ellenőrzött `#![no_std]` egységteszt-csomagot (`12` bare-metal UEFI egységteszt, `0` figyelmeztetés `RUSTFLAGS="-D warnings"` mellett Windows és Linux alatt `rustc 1.100.1` fordítóval): matematika, `21` adattípus kvantálási paritása (`F32`, `F16`, `BF16`, `Q8_0`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `IQ4_NL`, `IQ4_XS`, `MXFP4`, `NVFP4`, `Q1_0` dtype 41, `Q2_0` dtype 42, `F8_E4M3` dtype 43 és `FQ4_G256` dtype 44 határellenőrzött és `d == 0.0` NaN-biztos AVX2/F16C + skaláris kernelekkel), `M=8` csempézett Q8xQ8 Batched GEMM előtöltés, 2 soros mikrokernelek, FlashAttention-2, önadaptív DeviceHub/GFX/Audio/PCIe GPU/HID/USB/PS2 illesztőprogramok + Intel Gen9-Xe Ring-0 kötegelt számítás, NVRAM/RAMFS, valódi GGUF inferencia és 3 rétegű Golden Logits paritás (`js_vs_uefi=4.53e-6`, `rust_vs_uefi=2.90e-6`):
 
 ```bash
 cargo test --manifest-path uefi/Cargo.toml
@@ -119,7 +119,7 @@ Csevegéshez írjon be bármilyen promptot közvetlenül a `nano-uefi> ` sorba, 
 | `/bench` | Bare-metal SIMD/memória mikrobenchmark futtatása |
 | `/ls` / `/cat F` / `/write F TXT` / `/rm F` | Memóriabeli RAMFS fájlok kezelése (`/save` paranccsal tartósan mentve) |
 | `/eval EXPR` / `/run F` | NanoScript kifejezések vagy RAMFS szkriptek futtatása a Ring-0 mikro-VM-ben |
-| `/agent <goal>` | Autonóm bare-metal LLM ciklus futtatása `[TOOL:...]` hardver/RAMFS műveletekkel |
+| `/agent <goal>` | Autonóm, többlépéses bare-metal ReAct LLM ciklus futtatása Ring-0 nyelvtani FSM-mel (`Ring0ToolGrammar`) és `[TOOL:...]` hardver/RAMFS műveletekkel |
 | `/config` | Az aktív konfiguráció kiírása (`INI` formátum és forrás) |
 | `/save` | Beállítások tartós mentése az ESP `\EFI\nanojsllm\config.ini` fájlba és az UEFI NVRAM-ba, valamint a RAMFS mentése a `\EFI\nanojsllm\ramfs.pak` fájlba |
 | `/reload` | Beállítások újratöltése ESP-ből / NVRAM-ból (alkalmazza a `gfx_mode`, téma, nagyítás, hang és KV-kvantálás értékeket) |
@@ -154,4 +154,4 @@ gpu_mode=auto
 - Secure Boot: Az aláíratlan, egyedi `BOOTX64.EFI` binárisokhoz ki kell kapcsolni a Secure Boot opciót az UEFI beállításokban (vagy saját MOK / db kulccsal kell aláírni őket).
 - Kettős kimenet: GOP framebufferrel rendelkező gépeken a kimenet egyidejűleg jelenik meg a képernyőn (HUD RAM/KV sávokkal) és a COM1 soros porton (`0x3F8`, 115200 8N1) a headless hibakereséshez.
 - Nagy modellek és RAM: Győződjön meg róla, hogy a gép vagy virtuális gép elegendő RAM-mal rendelkezik a modellfájlhoz és a KV-gyorsítótárhoz. Ha egy modellnél sikertelen a KV-foglalás, betöltés előtt váltson `/kv q8` módra.
-- FAT32 4 GiB fájlméret-korlát: A FAT32 ESP partíción lévő egyes fájloknak szigorúan kisebbnek kell lenniük, mint `4 GiB - 1` (`4,294,967,295` bájt).
+- FAT32 4 GiB fájlméret-korlát: A FAT32 ESP partíción lévő egyes fájloknak szigorúan kisebbnek kell lenniük, mint `4 GiB - 1` (`4,294,967,295` bájt); a nagyobb modellek zökkenőmentesen megkerülik ezt a korlátot többdarabos GGUF fájlokkal (`-00001-of-0000N.gguf`).

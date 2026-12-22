@@ -12,14 +12,14 @@ Chạy trên trình duyệt, WebWorker, Node.js (CJS/ESM), Bun, Deno và Cloudfl
 
 | Lĩnh vực | Chi tiết |
 | --- | --- |
-| Kiến trúc | Tự động phát hiện cấu trúc không phụ thuộc kiến trúc cho các Transformer & Hybrid chưa từng thấy/tương lai (LayerNorm/RMSNorm, Parallel Attn+FFN, Dual MoE+Dense FFN, per-layer NoPE, split 2D/3D MLA, tied K=V, QK/V-Norm, vector LayerScale, các bias linear/FFN/router/head), cùng hỗ trợ đã xác minh cho NVIDIA Nemotron-3.5 (`nemotron_h_moe`) & DFlash (`dflash`), Llama 2/3/4, Mistral/Ministral-3/Mixtral, Phi-3/4, Qwen 2/2.5/3/3.5/4 (`qwen4exp`), LLM-jp 4.1 Thinking, MiniCPM5 MoE, PLaMo-3, Inkling-2/Loop, Gemma 2/3/4, DeepSeek V2/V3/R1, LFM2/2.5/3, Granite 3/4/5, PrismML `Ternary-Bonsai` (`PTQ1_0` + FWHT), BitNet b1.58 (`I2_S`), GPT-2, BERT, RWKV (trên cả Pure-JS và Pure-Rust) |
-| Lượng tử hóa (34 định dạng thực thi) | `F32`, `F16`, `BF16`, `F8_E4M3`, `F8_E5M2`, `I8`, `Q8_0`, `Q8_1`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `Q8_K`, `IQ4_NL`, `IQ4_XS`, `IQ3_XXS`, `IQ3_S`, `IQ2_XXS`, `IQ2_XS`, `IQ2_S`, `IQ1_S`, `IQ1_M`, `TQ1_0`, `TQ2_0`, `I2_S`, `PTQ1_0`, `MXFP4`, `NVFP4`, `Q2_0_g64` (15 kiểu dữ liệu có thể mã hóa + 9 công thức độ chính xác hỗn hợp `QUANT_RECIPES`; 17 kiểu dữ liệu GGUF gốc trong Pure-Rust gồm cả `MXFP4`/`NVFP4`/`PTQ1_0`) |
+| Kiến trúc | Tự động phát hiện cấu trúc không phụ thuộc kiến trúc cho các Transformer & Hybrid chưa từng thấy/tương lai (LayerNorm/RMSNorm, Parallel Attn+FFN, Dual MoE+Dense FFN, per-layer NoPE, split 2D/3D MLA, tied K=V, QK/V-Norm, vector LayerScale, các bias linear/FFN/router/head), cùng hỗ trợ đã xác minh cho `qwen4exp` gốc (Hyper-Connections, QSA `kpool=4`, GDN `sigmoid`, PLE N-Gram), Muse-Glimmer ATEM (`--reasoning off` + `ReasoningBudgetGuard` an toàn UTF-8), `INK2LAT2`/`CISA` Joint KV Latent Attention + `Ink2RoutingConveyor`, NVIDIA Nemotron-3.5 (`nemotron_h_moe`) & DFlash (`dflash`), Llama 2/3/4, Mistral/Ministral-3/Mixtral, Phi-3/4, Qwen 2/2.5/3/3.5/4, LLM-jp 4.1 Thinking, MiniCPM5 MoE, PLaMo-3, Inkling-2/Loop, Gemma 2/3/4, DeepSeek V2/V3/R1, LFM2/2.5/3, Granite 3/4/5, PrismML `Ternary-Bonsai` (`PTQ1_0` + FWHT), BitNet b1.58 (`I2_S`), GPT-2, BERT, RWKV (trên cả Pure-JS và Pure-Rust) |
+| Lượng tử hóa (39 định dạng GGUF) | `F32`, `F16`, `BF16`, `F8_E4M3`, `F8_E5M2`, `I8`, `Q1_0`, `Q2_0`, `Q8_0`, `Q8_1`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `Q8_K`, `IQ4_NL`, `IQ4_XS`, `IQ3_XXS`, `IQ3_S`, `IQ2_XXS`, `IQ2_XS`, `IQ2_S`, `IQ1_S`, `IQ1_M`, `TQ1_0`, `TQ2_0`, `I2_S`, `PTQ1_0`, `MXFP4`, `NVFP4` (kèm tensor `.scale`/`.input_scale`), `FQ4_G256`, `Q2_0_g64` và các định dạng khác (39 định dạng lượng tử hóa GGUF, 15 kiểu dữ liệu có thể mã hóa + 9 công thức độ chính xác hỗn hợp `QUANT_RECIPES`; `21` kiểu dữ liệu `#![no_std]` trên UEFI) |
 | Định dạng & Lưu trữ | `.gguf` (bao gồm truyền phát đa phân mảnh `-NNNNN-of-NNNNN` & OPFS), `.safetensors`, container phân cấp `.photon` v1, `llama2.c .bin`, GGUF `mmproj` Vision trên Pure-JS & Pure-Rust (`gemma4uv` / `qwen3vl_merger` / Pixtral / LFM3-VL, bộ giải mã PNG/BMP/PPM zero-crate), âm thanh WAV/Log-Mel |
-| Tăng tốc & KV | Pure-JS: 85 pipeline WebGPU WGSL biên dịch trễ, 42 kernel WASM SIMD128 nội tuyến, `WorkerPool` không khóa; Đa GPU Zero-Crate Pure-Rust: NVIDIA CUDA PTX 7.0 (`dp4a`, Hardware Tensor Core MMA `m16n8k16`, CUDA Graph Capture), Vulkan 1.1+ SPIR-V 1.3 Compute (AMD/Intel/NVIDIA), Apple Metal MSL (macOS), AVX-512 VNNI / AVX2+FMA+F16C / NEON DotProd; KV-cache `f16`/`q8`/`k8v4` & ảnh chụp nhanh KV trên SSD `NJKV2` |
-| API Cấp cao, Huấn luyện & MCP | `createEngine` & `--serve` tương thích OpenAI (Continuous Batching `GET /v1/batch/stats`, `tools`/`tool_calls` gốc, giải mã suy đoán Standalone & Gemma-4 `nextn` MTP/DFlash), Máy chủ & Máy khách MCP 2025-03-26 (`--mcp-server`, `POST /mcp`, `nanojsllm mcp-server`, `createMcpClient`), bộ huấn luyện QLoRA/DoRA Pure-Rust (`--train-lora`, AdamW + RSLoRA + LoRA+ + xuất PEFT/GGUF), `pipeline()` kiểu Transformers.js, huấn luyện từ đầu (`Value`, `createMicroGPT`) |
+| Tăng tốc & KV | Pure-JS: 85 pipeline WebGPU WGSL biên dịch trễ, 42 kernel WASM SIMD128 nội tuyến, `WorkerPool` không khóa; Đa GPU Zero-Crate Pure-Rust: NVIDIA CUDA PTX 7.0 (`dp4a`, SM86+ INT8 Tensor Core `mma.sync.aligned.m16n8k32`, Hardware Tensor Core MMA `m16n8k16`, `copy_stream` bất đồng bộ, ngân hàng VRAM MoE `CRF-LRU` 8 lớp tách Permanent/Dynamic, Cross-Layer `Q4O3` Routing Oracle, CUDA Graph Capture), Vulkan 1.1+ SPIR-V 1.3 Compute (AMD/Intel/NVIDIA), Apple Metal MSL (macOS), AVX-512 VNNI / AVX2+FMA+F16C / NEON DotProd; bộ nhớ đệm KV phân tầng BasinKV 4.5-bit `NVFP4` + đánh chỉ mục khối lạnh `SPHERE_INT4` + lazy slabs `NVFP4` trên CUDA, KV-cache `f16`/`q8`/`k8v4` & ảnh chụp nhanh KV trên SSD `NJKV2` |
+| API Cấp cao, Huấn luyện & MCP | `createEngine` & `--serve` tương thích OpenAI (Continuous Batching `GET /v1/batch/stats`, `tools`/`tool_calls` gốc, đo đạc NVML chu kỳ 2 giây không gây nghẽn `/v1/telemetry`, `/betelgeuse/telemetry`, `POST /v1/telemetry/profile` có xác thực; bộ giải mã suy đoán: `NgramModPool` theo từng khe, `NgramMapK4V`, `CodePhaseGate`, `DFlash-2` với tích chập 2 giai đoạn + bộ chọn song tuyến + vòng đệm 2304, `DSparkMarkovHead`, `SoloSpec` `3D+2`, `ChainedSpecDrafter` và xác minh xác suất chính xác), Máy chủ & Máy khách MCP 2025-03-26 (`--mcp-server`, `POST /mcp`, `nanojsllm mcp-server`, `createMcpClient`), bộ huấn luyện QLoRA/DoRA Pure-Rust (`--train-lora`, AdamW + RSLoRA + LoRA+ + xuất PEFT/GGUF), `pipeline()` kiểu Transformers.js, huấn luyện từ đầu (`Value`, `createMicroGPT`) |
 | Trình chỉnh sửa mô hình | Xuất `.gguf` / `.safetensors` (`F32`/`F16`/`BF16`/`FP8` + phân mảnh) một lượt & truyền phát >2 GB, sao lưu bộ nhớ & IndexedDB (CRC32/SHA-256), Hoàn tác/Làm lại, tái lượng tử hóa 15 kiểu dữ liệu + 9 công thức & imatrix, chỉnh sửa lớp & `frankenmerge`, hợp nhất Linear/SLERP/TIES/DARE/Model Stock/DELLA, SVD `extractLoRA`, `abliterate`, `inspectLoRA`, `diffModels`, LoRA/DoRA di động (`finetuneLoRA`, `exportLoRA`, `applyLoRA`, `mergeLoRAs`, `resizeLoRA`) & xếp chồng nóng Runtime Multi-LoRA/DoRA không biến đổi gốc |
 | Đa mô hình & Truyền thông trực tiếp | Hybrid RAG ngoại tuyến (BM25 + Dense + RRF + trình nạp thư mục), Bộ nhớ đệm ngữ nghĩa LRU O(1), Giải mã suy đoán, Trình nạp đa mô hình, Nhóm bản sao thích ứng (Adaptive Replica Pool), Hội đồng mô hình (`createModelCouncil`), nhập giọng nói/ghi WAV/TTS/webcam (`createLiveMedia`) |
-| Bảo mật | Từ chối `.pt` / `.pkl` trước khi phân tích, mã hóa mô hình AES-256-GCM, rào chắn chống tiêm nhiễm prompt/RAG/công cụ 5 lớp (`createInjectionBarrier`), `runJsSandboxAsync` cách ly realm, tường lửa PII (`createPrivacyFirewall`), tăng cường bảo mật `nanojsllm serve` / MCP / không gian làm việc Pure-Rust (chặn symlink, ADS & thiết bị dành riêng, sandbox giới hạn, bảo vệ SSRF/CRLF loopback, cập nhật nguyên tử chỉ qua HTTPS) và xác minh UEFI PE32+/GPT/FAT32/SHA-256 ([`SECURITY.md`](../SECURITY.md)) |
+| Bảo mật | Từ chối `.pt` / `.pkl` trước khi phân tích, mã hóa mô hình AES-256-GCM, rào chắn chống tiêm nhiễm prompt/RAG/công cụ 5 lớp (`createInjectionBarrier`), `runJsSandboxAsync` cách ly realm, tường lửa PII (`createPrivacyFirewall`), `EndpointRegistryGuard` theo từng người dùng an toàn với symlink, đợt củng cố phòng thủ red-team đối kháng khắc phục 56 lỗi, tăng cường bảo mật `nanojsllm serve` / MCP / không gian làm việc Pure-Rust (chặn symlink, ADS & thiết bị dành riêng, sandbox giới hạn, bảo vệ SSRF/CRLF loopback, cập nhật nguyên tử chỉ qua HTTPS) và xác minh UEFI PE32+/GPT/FAT32/SHA-256 ([`SECURITY.md`](../SECURITY.md)) |
 
 ## Bắt đầu nhanh
 
@@ -106,7 +106,7 @@ npm run build
 
 ## Bản gốc Pure-Rust Zero-Node & UEFI Bare-Metal (`nanojsllm-shell` / `BOOTX64.EFI`)
 
-Chạy toàn bộ động cơ trình duyệt desktop 7 thẻ, CLI suy luận, máy chủ OpenAI, máy chủ MCP 2025-03-26, bộ huấn luyện QLoRA/DoRA, mạng lưới RAG/Workspace/Editor/Council cục bộ và trình tạo ảnh hệ điều hành UEFI bare-metal `#![no_std]` (`BOOTX64.EFI`, 748.0 KB, bộ xử lý GPU PCIe bare-metal đa nhà cung cấp phổ quát, Bàn phím hợp nhất `SimpleTextInputEx`+COM1 VT100+PS/2 `i8042`, Chuột/Cảm ứng `SimplePointer`+`AbsolutePointer`+PS/2 IntelliMouse, và liệt kê trực tiếp `EFI_USB_IO_PROTOCOL` + quét lại USB hot-plug sau khởi động) với 0 Node.js, 0 Chrome và 0 crate Cargo bên ngoài (đã xác minh trên Windows, Docker Linux x86_64 không có `node` và khởi động thực tế trên firmware UEFI QEMU/OVMF với dual-GPU + xHCI USB/PS2 — xem [`shell/README.md`](../shell/README.md) và [`uefi/README.vi.md`](uefi/README.vi.md) để biết hướng dẫn đầy đủ về khởi động USB/QEMU/Docker và lệnh Ring-0):
+Chạy toàn bộ động cơ trình duyệt desktop 7 thẻ, CLI suy luận, máy chủ OpenAI, máy chủ MCP 2025-03-26, bộ huấn luyện QLoRA/DoRA, mạng lưới RAG/Workspace/Editor/Council cục bộ và trình tạo ảnh hệ điều hành UEFI bare-metal `#![no_std]` (`BOOTX64.EFI`, `700 KB` Linux / `901 KB` Windows PE32+, `21` kiểu dữ liệu `#![no_std]`, bộ xử lý GPU PCIe bare-metal đa nhà cung cấp phổ quát, Bàn phím hợp nhất `SimpleTextInputEx`+COM1 VT100+PS/2 `i8042`, Chuột/Cảm ứng `SimplePointer`+`AbsolutePointer`+PS/2 IntelliMouse, và liệt kê trực tiếp `EFI_USB_IO_PROTOCOL` + quét lại USB hot-plug sau khởi động) với 0 Node.js, 0 Chrome và 0 crate Cargo bên ngoài (đã xác minh trên Windows, Docker Linux x86_64 không có `node` và khởi động thực tế trên firmware UEFI QEMU/OVMF với dual-GPU + xHCI USB/PS2 — xem [`shell/README.md`](../shell/README.md) và [`uefi/README.vi.md`](uefi/README.vi.md) để biết hướng dẫn đầy đủ về khởi động USB/QEMU/Docker và lệnh Ring-0):
 
 ```bash
 ./nanojsllm-shell                                         # Win32 GUI / Unix TUI 7 thẻ, 30 ngôn ngữ (0 Chrome, 0 Node)
@@ -121,14 +121,15 @@ Chạy toàn bộ động cơ trình duyệt desktop 7 thẻ, CLI suy luận, m�
 ## Kiểm thử & Đánh giá hiệu năng
 
 ```bash
-cargo test --manifest-path shell/Cargo.toml  # 65 bài kiểm thử đơn vị & doc Pure-Rust (55 lib + 9 bin + 1 doc, 0 cảnh báo trên Windows & Linux, 0 Node)
-cargo test --manifest-path uefi/Cargo.toml   # 10 bài kiểm thử SIMD/GPU/Input/USB/PS2/engine/driver UEFI bare-metal #![no_std] (0 cảnh báo)
-npm test                                     # 129 bộ kiểm thử JS + kiểm tra liên kết tĩnh 126-export + kiểm thử MCP
+cargo test --manifest-path shell/Cargo.toml  # 109 bài kiểm thử đơn vị & doc Pure-Rust (97 lib + 11 bin + 1 doc, 0 cảnh báo với RUSTFLAGS="-D warnings", 0 Node)
+cargo test --manifest-path uefi/Cargo.toml   # 12 bài kiểm thử UEFI bare-metal #![no_std] (21 kiểu dữ liệu #![no_std], SIMD/GPU/Input/USB/PS2/engine/driver, 0 cảnh báo)
+npm test                                     # 129 bộ kiểm thử JS + kiểm tra liên kết tĩnh 126-export + 85 pipeline WGSL biên dịch trễ + kiểm thử MCP
+npm run test:diff                            # Đối chiếu sai phân Golden Logits 3 tầng xuyên runtime (js_vs_rust=3.13e-6, js_vs_uefi=4.53e-6, rust_vs_uefi=2.90e-6)
 npm run verify:bindings                      # Kiểm tra liên kết tĩnh CJS/ESM/subpath/d.ts/WGSL
 npm run eval                                 # Đánh giá chất lượng song ngữ JP/EN
 npm run bench                                # Tốc độ suy luận & độ chính xác lượng tử hóa
 npm run demo                                 # Bản demo Node.js tùy chọn
-npm run verify:watermark                     # Xác minh nguồn gốc Ed25519
+npm run verify:watermark                     # Xác minh thủy vân nguồn gốc Ed25519 trên 29 tệp (53 lớp)
 ```
 
 Thông lượng CPU tham chiếu trên các mô hình đi kèm (`goldenMaxErr = 0`):
@@ -143,10 +144,10 @@ Thông lượng CPU tham chiếu trên các mô hình đi kèm (`goldenMaxErr = 
 
 Tất cả 29 tệp mã nguồn/HTML (53 lớp) và 3 mô hình đi kèm (9 lớp) đều mang thủy vân ASCII Ed25519 thụ động (`PROVENANCE.json`):
 
-- Phiên bản: `2.0.0` (`2026-12-17`, xem [`RELEASE_NOTES.md`](../RELEASE_NOTES.md), [`CHANGELOG.md`](../CHANGELOG.md) và [`VERIFIED_MODELS.md`](../VERIFIED_MODELS.md))
+- Phiên bản: `v2.0.0` (`2026-12-22`, xem [`RELEASE_NOTES.md`](../RELEASE_NOTES.md), [`CHANGELOG.md`](../CHANGELOG.md) và [`VERIFIED_MODELS.md`](../VERIFIED_MODELS.md))
 - Tác giả: `kk9287lo` (a.k.a. `Phoenix_APT`)
-- Build ID: `8ecbf50f3ca26b5ee89e5a3c766ee0c8`
-- Khóa công khai Ed25519: `024d01f208ea3360519264ba794a30956aec267212915c08118454664c5c528f`
+- Build ID: `a650428bdcc04aa44b93be76df2b7ccd`
+- Khóa công khai Ed25519: `1c658d7c9ecc62ed248903ce8c2c10cf2fd7444d4a50567a93ed46db3c0bf5a5`
 
 ## Ủng hộ
 
@@ -154,4 +155,4 @@ Nếu NanoJSLLM hữu ích với bạn, hãy cân nhắc ủng hộ quá trình 
 
 ## Giấy phép
 
-MPL-2.0 © 2026 kk9287lo (Phoenix_APT)
+MPL-2.0 Copyright 2026 kk9287lo (Phoenix_APT)

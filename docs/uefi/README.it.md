@@ -2,7 +2,7 @@
 
 Lingue: [English](../../uefi/README.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [한국어](README.ko.md) | [Español](README.es.md) | [Français](README.fr.md) | [Deutsch](README.de.md) | Italiano | [Português](README.pt.md) | [Русский](README.ru.md) | [العربية](README.ar.md) | [हिन्दी](README.hi.md) | [Bahasa Indonesia](README.id.md) | [Tiếng Việt](README.vi.md) | [ไทย](README.th.md) | [Türkçe](README.tr.md) | [Nederlands](README.nl.md) | [Polski](README.pl.md) | [Українська](README.uk.md) | [Svenska](README.sv.md) | [Dansk](README.da.md) | [Suomi](README.fi.md) | [Norsk](README.nb.md) | [Čeština](README.cs.md) | [Ελληνικά](README.el.md) | [עברית](README.he.md) | [فارسی](README.fa.md) | [Română](README.ro.md) | [Magyar](README.hu.md)
 
-NanoJSLLM-UEFI (`uefi/`) è un'applicazione UEFI PE32+ autonoma in Rust puro `#![no_std]` `#![no_main]` a zero crate (`BOOTX64.EFI`, 748.0 KB, `Subsystem=10 EFI_APPLICATION`, 0 importazioni DLL di sistema operativo) che trasforma qualsiasi PC o macchina virtuale x86_64 con UEFI in un computer IA locale istantaneo — senza Linux, senza Windows, senza libc, senza Chrome, senza Node.js, con supporto universale multi-produttore per GPU PCIe bare-metal (NVIDIA, AMD, Intel, VirtIO-GPU, QEMU/Bochs, RedHat QXL, VMware SVGA, VirtualBox VMSVGA, Hyper-V, ASPEED, Matrox, Moore Threads, Qualcomm, ARM, Apple e qualsiasi GPU/acceleratore PCIe `0x03`/`0x12`), e supporto bare-metal unificato per Tastiera (`SimpleTextInputEx` + `SimpleTextInput` + COM1 VT100 + PS/2 `i8042`), Mouse/Touchscreen (`SimplePointer` + `AbsolutePointer` + PS/2 IntelliMouse) e USB (enumerazione live `EFI_USB_IO_PROTOCOL` + riscansione hot-plug USB dopo il boot).
+NanoJSLLM-UEFI `v2.0.0` (`uefi/`) è un'applicazione UEFI PE32+ autonoma in Rust puro `#![no_std]` `#![no_main]` a zero crate (`BOOTX64.EFI`, `700 KB` Linux `x86_64-unknown-uefi` / `901 KB` Windows PE32+, `Subsystem=10 EFI_APPLICATION`, 0 importazioni DLL di sistema operativo) che trasforma qualsiasi PC o macchina virtuale x86_64 con UEFI in un computer IA locale istantaneo — senza Linux, senza Windows, senza libc, senza Chrome e senza Node.js. Offre parità di quantizzazione su `21` tipi di dati `#![no_std]` bare-metal (`F32`, `F16`, `BF16`, `Q8_0`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `IQ4_NL`, `IQ4_XS`, `MXFP4`, `NVFP4`, includendo ora `Q1_0` dtype 41, `Q2_0` dtype 42, `F8_E4M3` dtype 43 e `FQ4_G256` dtype 44 con kernel AVX2/F16C e scalari protetti sui limiti e sicuri contro NaN quando `d == 0.0`), prefill Batched GEMM Q8xQ8 a tasselli `M=8`, ciclo ReAct multi-step `/agent` con FSM grammaticale Ring-0 (`Ring0ToolGrammar`), caricamento GGUF multi-shard (`-00001-of-0000N.gguf`) che supera il limite di 4 GiB di FAT32, caricamento differito di font CJK esterno (`\EFI\nanojsllm\font.bin`), calcolo batch Ring-0 Intel Gen9-Xe, driver bare-metal universali multi-produttore per GPU PCIe (NVIDIA, AMD, Intel, VirtIO-GPU, QEMU/Bochs, RedHat QXL, VMware SVGA, VirtualBox VMSVGA, Hyper-V, ASPEED, Matrox, Moore Threads, Qualcomm, ARM, Apple e qualsiasi GPU/acceleratore PCIe `0x03`/`0x12`), e driver bare-metal unificati HID/USB/PS2/Audio/GFX per Tastiera (`SimpleTextInputEx` + `SimpleTextInput` + COM1 VT100 + PS/2 `i8042`), Mouse/Touchscreen (`SimplePointer` + `AbsolutePointer` + PS/2 IntelliMouse) e USB (enumerazione live `EFI_USB_IO_PROTOCOL` + riscansione hot-plug USB dopo il boot).
 
 ## Avvio rapido: 3 modi per effettuare il boot
 
@@ -14,11 +14,11 @@ Opzione A — Semplice copia di file su FAT32 (la più semplice; funziona con qu
 1. Formatta una chiavetta USB in `FAT32`.
 2. Copia il binario EFI precompilato nel percorso esatto:
    `\EFI\BOOT\BOOTX64.EFI` (da `dist/uefi/EFI/BOOT/BOOTX64.EFI`).
-3. Crea una cartella `\models\` nella radice della chiavetta USB e inserisci al suo interno qualsiasi file di modello `.gguf` o `.photon` (ogni file fino a 4 GiB - 1 a causa del limite FAT32).
-4. Opzionale: copia o modifica `\EFI\nanojsllm\config.ini` per le impostazioni predefinite.
+3. Crea una cartella `\models\` nella radice della chiavetta USB e inserisci al suo interno qualsiasi file di modello `.gguf` (file singolo o multi-shard `-00001-of-0000N.gguf` per superare il limite FAT32 di 4 GiB) o `.photon`.
+4. Opzionale: copia o modifica `\EFI\nanojsllm\config.ini` per le impostazioni predefinite, e posiziona un font CJK esterno in `\EFI\nanojsllm\font.bin` per il caricamento differito dei caratteri CJK.
 5. Riavvia il PC, apri il menu di avvio UEFI (`F12` / `F8` / `Esc` / `Del`) e seleziona la tua chiavetta USB.
 
-Opzione B — Immagine disco raw diretta (`dist/uefi/nanojsllm-uefi.img`):
+Opzione B — Immagine disco raw diretta (`dist/uefi/nanojsllm-uefi.img`, immagine GPT+FAT32 ESP verificata da `34.04 MB`):
 - Windows: Scrivi `dist/uefi/nanojsllm-uefi.img` direttamente su una chiavetta USB usando Rufus (modalità Immagine DD) o balenaEtcher.
 - Linux / macOS:
   ```bash
@@ -59,7 +59,7 @@ docker run --rm -it -v "$(pwd)/dist/uefi:/uefi:ro" debian:bookworm-slim bash -c 
 
 ## Compilazione e impacchettamento dei propri modelli (100% Zero-Node Pure-Rust)
 
-Usa `nanojsllm-shell --build-uefi` per compilare `BOOTX64.EFI` per `x86_64-unknown-uefi`, verificare i suoi header PE32+ (0 importazioni OS, `.reloc` valida), generare un'immagine Protective MBR + Primary/Backup GPT + FAT32 ESP e verificare in streaming CRC32, FAT1==FAT2, LFN e digest SHA-256:
+Usa `nanojsllm-shell --build-uefi` per compilare `BOOTX64.EFI` per `x86_64-unknown-uefi` (`700 KB` Linux / `901 KB` Windows PE32+), verificare i suoi header PE32+ (0 importazioni OS, `.reloc` valida), generare un'immagine verificata Protective MBR + Primary/Backup GPT + FAT32 ESP (`nanojsllm-uefi.img`, `34.04 MB`) e verificare in streaming CRC32, FAT1==FAT2, LFN e digest SHA-256:
 
 ```bash
 # 1. Installa una sola volta il target Rust per UEFI (richiede rustup)
@@ -78,7 +78,7 @@ rustup target add x86_64-unknown-uefi
 #    nano://uefi
 ```
 
-Esegui la suite di test unitari `#![no_std]` (matematica, SIMD AVX2+FMA+F16C a 17 dtype, microkernel a 2 righe, FlashAttention-2, driver auto-adattivi DeviceHub/GFX/Audio, NVRAM/RAMFS e inferenza GGUF reale):
+Esegui la suite verificata di test unitari `#![no_std]` (`12` test unitari UEFI bare-metal, `0` avvisi con `RUSTFLAGS="-D warnings"` su Windows e Linux con `rustc 1.100.1`): matematica, parità di quantizzazione per `21` dtype (`F32`, `F16`, `BF16`, `Q8_0`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `IQ4_NL`, `IQ4_XS`, `MXFP4`, `NVFP4`, `Q1_0` dtype 41, `Q2_0` dtype 42, `F8_E4M3` dtype 43 e `FQ4_G256` dtype 44 con kernel AVX2/F16C + scalari protetti sui limiti e NaN-safe quando `d == 0.0`), prefill Batched GEMM Q8xQ8 a tasselli `M=8`, microkernel a 2 righe, FlashAttention-2, driver auto-adattivi DeviceHub/GFX/Audio/PCIe GPU/HID/USB/PS2 + calcolo batch Ring-0 Intel Gen9-Xe, NVRAM/RAMFS, inferenza GGUF reale e parità Golden Logits a 3 livelli (`js_vs_uefi=4.53e-6`, `rust_vs_uefi=2.90e-6`):
 
 ```bash
 cargo test --manifest-path uefi/Cargo.toml
@@ -119,7 +119,7 @@ Digita qualsiasi prompt direttamente al prompt `nano-uefi> ` per chattare, oppur
 | `/bench` | Esegue il microbenchmark SIMD/memoria bare-metal |
 | `/ls` / `/cat F` / `/write F TXT` / `/rm F` | Gestisce i file nel RAMFS in memoria (salvati su disco con `/save`) |
 | `/eval EXPR` / `/run F` | Esegue espressioni NanoScript o script RAMFS nella micro-VM Ring-0 |
-| `/agent <goal>` | Esegue un ciclo LLM autonomo bare-metal con azioni hardware/RAMFS `[TOOL:...]` |
+| `/agent <goal>` | Esegue un ciclo ReAct LLM autonomo multi-step bare-metal con FSM grammaticale Ring-0 (`Ring0ToolGrammar`) e azioni hardware/RAMFS `[TOOL:...]` |
 | `/config` | Stampa la configurazione attiva (formato `INI` e sorgente) |
 | `/save` | Salva le impostazioni sia su ESP `\EFI\nanojsllm\config.ini` + UEFI NVRAM sia il RAMFS su `\EFI\nanojsllm\ramfs.pak` |
 | `/reload` | Ricarica le impostazioni da ESP / NVRAM (applica `gfx_mode`, tema, scala, audio e quantizzazione KV) |
@@ -154,4 +154,4 @@ gpu_mode=auto
 - Secure Boot: I binari personalizzati `BOOTX64.EFI` non firmati richiedono la disattivazione di Secure Boot nelle impostazioni UEFI (oppure la firma autonoma con la propria chiave MOK / db).
 - Doppio output: Su macchine dotate di framebuffer GOP, l'output viene renderizzato simultaneamente sullo schermo (con barre HUD di RAM/KV) e sulla seriale COM1 (`0x3F8`, 115200 8N1) per il debug headless.
 - Modelli grandi e RAM: Assicurati che la tua macchina o VM disponga di RAM sufficiente per il file del modello e la cache KV. Se un modello fallisce l'allocazione della cache KV, passa a `/kv q8` prima di caricarlo.
-- Limite FAT32 di 4 GiB per file: I singoli file su una ESP FAT32 devono essere strettamente inferiori a `4 GiB - 1` (`4,294,967,295` byte).
+- Limite FAT32 di 4 GiB per file: I singoli file su una ESP FAT32 devono essere strettamente inferiori a `4 GiB - 1` (`4,294,967,295` byte); i modelli più grandi superano questo limite in modo trasparente tramite file GGUF multi-shard (`-00001-of-0000N.gguf`).

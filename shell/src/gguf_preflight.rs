@@ -98,6 +98,10 @@ pub fn ggml_dtype_info(dtype: u32) -> Option<(&'static str, u64, u64, bool)> {
         35 => Some(("TQ2_0", 256, 66, true)),
         39 => Some(("MXFP4", 32, 17, true)),
         40 => Some(("NVFP4", 64, 36, true)),
+        41 => Some(("Q1_0", 128, 18, true)),
+        42 => Some(("Q2_0", 64, 18, true)),
+        43 => Some(("F8_E4M3", 1, 1, true)),
+        44 => Some(("FQ4_G256", 256, 132, true)),
         143 => Some(("PTQ1_0", 128, 28, true)),
         _ => None,
     }
@@ -1409,5 +1413,13 @@ mod tests {
         assert!(rep.ok, "PHOTON v1 preflight blockers: {:?}", rep.blockers);
         assert_eq!(rep.container, "PHOTON v1 (GGUF)");
         assert!(rep.layers > 0 && rep.dim > 0 && rep.tensor_count > 0);
+    }
+
+    #[test]
+    fn preflight_recognizes_betelgeuse_dtypes_41_to_44() {
+        assert_eq!(ggml_dtype_info(41), Some(("Q1_0", 128, 18, true)));
+        assert_eq!(ggml_dtype_info(42), Some(("Q2_0", 64, 18, true)));
+        assert_eq!(ggml_dtype_info(43), Some(("F8_E4M3", 1, 1, true)));
+        assert_eq!(ggml_dtype_info(44), Some(("FQ4_G256", 256, 132, true)));
     }
 }

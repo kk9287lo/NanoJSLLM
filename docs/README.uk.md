@@ -12,14 +12,14 @@
 
 | Напрям | Деталі |
 | --- | --- |
-| Архітектури | Незалежне від архітектури структурне автовиявлення для нових/майбутніх Transformer і гібридних моделей (LayerNorm/RMSNorm, Parallel Attn+FFN, Dual MoE+Dense FFN, пошаровий NoPE, split 2D/3D MLA, зв'язані K=V, QK/V-Norm, векторний LayerScale, зміщення linear/FFN/router/head), а також перевірена підтримка NVIDIA Nemotron-3.5 (`nemotron_h_moe`) і DFlash (`dflash`), Llama 2/3/4, Mistral/Ministral-3/Mixtral, Phi-3/4, Qwen 2/2.5/3/3.5/4 (`qwen4exp`), LLM-jp 4.1 Thinking, MiniCPM5 MoE, PLaMo-3, Inkling-2/Loop, Gemma 2/3/4, DeepSeek V2/V3/R1, LFM2/2.5/3, Granite 3/4/5, PrismML `Ternary-Bonsai` (`PTQ1_0` + FWHT), BitNet b1.58 (`I2_S`), GPT-2, BERT, RWKV (як у Pure-JS, так і в Pure-Rust) |
-| Квантування (34 виконувані формати) | `F32`, `F16`, `BF16`, `F8_E4M3`, `F8_E5M2`, `I8`, `Q8_0`, `Q8_1`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `Q8_K`, `IQ4_NL`, `IQ4_XS`, `IQ3_XXS`, `IQ3_S`, `IQ2_XXS`, `IQ2_XS`, `IQ2_S`, `IQ1_S`, `IQ1_M`, `TQ1_0`, `TQ2_0`, `I2_S`, `PTQ1_0`, `MXFP4`, `NVFP4`, `Q2_0_g64` (15 кодованих типів даних + 9 рецептів змішаної точності `QUANT_RECIPES`; 17 нативних типів GGUF у Pure-Rust, зокрема `MXFP4`/`NVFP4`/`PTQ1_0`) |
+| Архітектури | Незалежне від архітектури структурне автовиявлення для нових/майбутніх Transformer і гібридних моделей (LayerNorm/RMSNorm, Parallel Attn+FFN, Dual MoE+Dense FFN, пошаровий NoPE, split 2D/3D MLA, зв'язані K=V, QK/V-Norm, векторний LayerScale, зміщення linear/FFN/router/head), а також перевірена підтримка нативного `qwen4exp` (Hyper-Connections, QSA `kpool=4`, GDN `sigmoid`, PLE N-Gram), Muse-Glimmer ATEM (`--reasoning off` + UTF-8-безпечний `ReasoningBudgetGuard`), `INK2LAT2`/`CISA` Joint KV Latent Attention + `Ink2RoutingConveyor`, NVIDIA Nemotron-3.5 (`nemotron_h_moe`) і DFlash (`dflash`), Llama 2/3/4, Mistral/Ministral-3/Mixtral, Phi-3/4, Qwen 2/2.5/3/3.5/4, LLM-jp 4.1 Thinking, MiniCPM5 MoE, PLaMo-3, Inkling-2/Loop, Gemma 2/3/4, DeepSeek V2/V3/R1, LFM2/2.5/3, Granite 3/4/5, PrismML `Ternary-Bonsai` (`PTQ1_0` + FWHT), BitNet b1.58 (`I2_S`), GPT-2, BERT, RWKV (як у Pure-JS, так і в Pure-Rust) |
+| Квантування (39 форматів GGUF) | `F32`, `F16`, `BF16`, `F8_E4M3`, `F8_E5M2`, `I8`, `Q1_0`, `Q2_0`, `Q8_0`, `Q8_1`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `Q8_K`, `IQ4_NL`, `IQ4_XS`, `IQ3_XXS`, `IQ3_S`, `IQ2_XXS`, `IQ2_XS`, `IQ2_S`, `IQ1_S`, `IQ1_M`, `TQ1_0`, `TQ2_0`, `I2_S`, `PTQ1_0`, `MXFP4`, `NVFP4` (із супутніми `.scale`/`.input_scale`), `FQ4_G256`, `Q2_0_g64` та інші (39 форматів квантування GGUF, 15 кодованих типів даних + 9 рецептів змішаної точності `QUANT_RECIPES`; `21` тип даних `#![no_std]` в UEFI) |
 | Формати та сховище | `.gguf` (включно з потоковим завантаженням багатошардових `-NNNNN-of-NNNNN` і OPFS), `.safetensors`, ієрархічні контейнери `.photon` v1, `llama2.c .bin`, Pure-JS і Pure-Rust GGUF `mmproj` Vision (`gemma4uv` / `qwen3vl_merger` / Pixtral / LFM3-VL, декодер PNG/BMP/PPM без крейтів), аудіо WAV/Log-Mel |
-| Прискорення та KV | Pure-JS: 85 ліниво компільованих конвеєрів WebGPU WGSL, 42 вбудовані ядра WASM SIMD128, неблокуючий `WorkerPool`; Pure-Rust Zero-Crate Multi-GPU: NVIDIA CUDA PTX 7.0 (`dp4a`, апаратні Tensor Core MMA `m16n8k16`, CUDA Graph Capture), Vulkan 1.1+ SPIR-V 1.3 Compute (AMD/Intel/NVIDIA), Apple Metal MSL (macOS), AVX-512 VNNI / AVX2+FMA+F16C / NEON DotProd; KV-кеш `f16`/`q8`/`k8v4` і SSD-знімки KV `NJKV2` |
-| Високорівневі API, навчання та MCP | Сумісні з OpenAI `createEngine` і `--serve` (Continuous Batching `GET /v1/batch/stats`, нативні `tools`/`tool_calls`, автономне та Gemma-4 `nextn` MTP/DFlash спекулятивне декодування), сервер і клієнт MCP 2025-03-26 (`--mcp-server`, `POST /mcp`, `nanojsllm mcp-server`, `createMcpClient`), Pure-Rust тренер QLoRA/DoRA (`--train-lora`, AdamW + RSLoRA + LoRA+ + експорт PEFT/GGUF), `pipeline()` у стилі Transformers.js, навчання з нуля (`Value`, `createMicroGPT`) |
+| Прискорення та KV | Pure-JS: 85 ліниво компільованих конвеєрів WebGPU WGSL, 42 вбудовані ядра WASM SIMD128, неблокуючий `WorkerPool`; Pure-Rust Zero-Crate Multi-GPU: NVIDIA CUDA PTX 7.0 (`dp4a`, SM86+ INT8 Tensor Core `mma.sync.aligned.m16n8k32`, апаратні Tensor Core MMA `m16n8k16`, асинхронний `copy_stream`, розділений Permanent/Dynamic 8-класовий банк VRAM MoE `CRF-LRU`, міжшаровий маршрутизуючий оракул `Q4O3`, CUDA Graph Capture), Vulkan 1.1+ SPIR-V 1.3 Compute (AMD/Intel/NVIDIA), Apple Metal MSL (macOS), AVX-512 VNNI / AVX2+FMA+F16C / NEON DotProd; багаторівневий 4.5-бітний `NVFP4` KV-кеш BasinKV + індексування холодних блоків `SPHERE_INT4` + ліниві слеби CUDA `NVFP4`, KV-кеш `f16`/`q8`/`k8v4` і SSD-знімки KV `NJKV2` |
+| Високорівневі API, навчання та MCP | Сумісні з OpenAI `createEngine` і `--serve` (Continuous Batching `GET /v1/batch/stats`, нативні `tools`/`tool_calls`, беззупинна 2-секундна телеметрія NVML `/v1/telemetry`, `/betelgeuse/telemetry`, автентифікований `POST /v1/telemetry/profile`; набір спекулятивного декодування: послотовий `NgramModPool`, `NgramMapK4V`, `CodePhaseGate`, `DFlash-2` із 2-ступеневою згорткою + білінійним селектором + кільцем 2304, `DSparkMarkovHead`, `SoloSpec` `3D+2`, `ChainedSpecDrafter` та точна ймовірнісна верифікація), сервер і клієнт MCP 2025-03-26 (`--mcp-server`, `POST /mcp`, `nanojsllm mcp-server`, `createMcpClient`), Pure-Rust тренер QLoRA/DoRA (`--train-lora`, AdamW + RSLoRA + LoRA+ + експорт PEFT/GGUF), `pipeline()` у стилі Transformers.js, навчання з нуля (`Value`, `createMicroGPT`) |
 | Редактор моделей | Однопрохідний і потоковий (>2 ГБ) експорт `.gguf` / `.safetensors` (`F32`/`F16`/`BF16`/`FP8` + шардування), резервне копіювання в пам'яті та IndexedDB (CRC32/SHA-256), скасування/повторення, переквантування (15 типів + 9 рецептів) та imatrix, редагування шарів і `frankenmerge`, злиття Linear/SLERP/TIES/DARE/Model Stock/DELLA, SVD `extractLoRA`, `abliterate`, `inspectLoRA`, `diffModels`, портативний LoRA/DoRA (`finetuneLoRA`, `exportLoRA`, `applyLoRA`, `mergeLoRAs`, `resizeLoRA`) і немутабельне гаряче стекування Multi-LoRA/DoRA під час виконання |
 | Мультимодельність і живі медіа | Офлайн-гібридний RAG (BM25 + Dense + RRF + завантажувач тек), O(1) LRU семантичний кеш, спекулятивне декодування, завантажувач кількох моделей, адаптивний пул реплік, Рада моделей (`createModelCouncil`), голосове введення/запис WAV/TTS/вебкамера (`createLiveMedia`) |
-| Безпека | Відхиляє `.pt` / `.pkl` ще до парсингу, шифрування моделей AES-256-GCM, 5-рівневий бар'єр від ін'єкцій у промптах/RAG/інструментах (`createInjectionBarrier`), ізольований `runJsSandboxAsync`, брандмауер PII (`createPrivacyFirewall`), захищені `nanojsllm serve` / MCP / робочий простір Pure-Rust (блокування симлінків, ADS і зарезервованих пристроїв, обмежена пісочниця, захист від loopback SSRF/CRLF, атомарні оновлення лише через HTTPS) та верифікація PE32+/GPT/FAT32/SHA-256 для UEFI ([`SECURITY.md`](../SECURITY.md)) |
+| Безпека | Відхиляє `.pt` / `.pkl` ще до парсингу, шифрування моделей AES-256-GCM, 5-рівневий бар'єр від ін'єкцій у промптах/RAG/інструментах (`createInjectionBarrier`), ізольований `runJsSandboxAsync`, брандмауер PII (`createPrivacyFirewall`), захищений від симлінків користувацький `EndpointRegistryGuard`, етап зміцнення безпеки за підсумками змагального red-team аудиту (56 виправлених помилок), захищені `nanojsllm serve` / MCP / робочий простір Pure-Rust (блокування симлінків, ADS і зарезервованих пристроїв, обмежена пісочниця, захист від loopback SSRF/CRLF, атомарні оновлення лише через HTTPS) та верифікація PE32+/GPT/FAT32/SHA-256 для UEFI ([`SECURITY.md`](../SECURITY.md)) |
 
 ## Швидкий старт
 
@@ -106,7 +106,7 @@ npm run build
 
 ## Нативний Pure-Rust без Node та Bare-Metal UEFI (`nanojsllm-shell` / `BOOTX64.EFI`)
 
-Запускайте повний 7-вкладковий настільний браузерний рушій, CLI для інференсу, OpenAI-сервер, сервер MCP 2025-03-26, тренер QLoRA/DoRA, локальну mesh-мережу RAG/Workspace/Editor/Council і збирач bare-metal UEFI-образів ОС на `#![no_std]` (`BOOTX64.EFI`, 748.0 KB, універсальний мульти-вендорний bare-metal PCIe GPU-рушій, уніфікована клавіатура `SimpleTextInputEx`+COM1 VT100+PS/2 `i8042`, миша/сенсор `SimplePointer`+`AbsolutePointer`+PS/2 IntelliMouse та жива енумерація `EFI_USB_IO_PROTOCOL` + повторне сканування USB hot-plug після завантаження) з 0 Node.js, 0 Chrome і 0 зовнішніх Cargo-крейтів (перевірено на Windows, Linux x86_64 Docker без `node` та під час живого завантаження прошивки QEMU/OVMF UEFI з dual-GPU + xHCI USB/PS2 — див. [`shell/README.md`](../shell/README.md) та [`uefi/README.uk.md`](uefi/README.uk.md) для повних посібників із завантаження через USB/QEMU/Docker і команд Ring-0):
+Запускайте повний 7-вкладковий настільний браузерний рушій, CLI для інференсу, OpenAI-сервер, сервер MCP 2025-03-26, тренер QLoRA/DoRA, локальну mesh-мережу RAG/Workspace/Editor/Council і збирач bare-metal UEFI-образів ОС на `#![no_std]` (`BOOTX64.EFI`, `700 KB` Linux / `901 KB` Windows PE32+, `21` тип даних `#![no_std]`, універсальний мульти-вендорний bare-metal PCIe GPU-рушій, уніфікована клавіатура `SimpleTextInputEx`+COM1 VT100+PS/2 `i8042`, миша/сенсор `SimplePointer`+`AbsolutePointer`+PS/2 IntelliMouse та жива енумерація `EFI_USB_IO_PROTOCOL` + повторне сканування USB hot-plug після завантаження) з 0 Node.js, 0 Chrome і 0 зовнішніх Cargo-крейтів (перевірено на Windows, Linux x86_64 Docker без `node` та під час живого завантаження прошивки QEMU/OVMF UEFI з dual-GPU + xHCI USB/PS2 — див. [`shell/README.md`](../shell/README.md) та [`uefi/README.uk.md`](uefi/README.uk.md) для повних посібників із завантаження через USB/QEMU/Docker і команд Ring-0):
 
 ```bash
 ./nanojsllm-shell                                         # 7-вкладковий 30-мовний Win32 GUI / Unix TUI (0 Chrome, 0 Node)
@@ -121,14 +121,15 @@ npm run build
 ## Тести та бенчмарки
 
 ```bash
-cargo test --manifest-path shell/Cargo.toml  # 65 Pure-Rust unit і doc тестів (55 lib + 9 bin + 1 doc, 0 попереджень на Windows і Linux, 0 Node)
-cargo test --manifest-path uefi/Cargo.toml   # 10 #![no_std] bare-metal UEFI тестів SIMD/GPU/Input/USB/PS2/рушія/драйвера (0 попереджень)
-npm test                                     # 129 JS-наборів тестів + статична перевірка 126 експортів + тести MCP
+cargo test --manifest-path shell/Cargo.toml  # 109 Pure-Rust unit і doc тестів (97 lib + 11 bin + 1 doc, 0 попереджень із RUSTFLAGS="-D warnings", 0 Node)
+cargo test --manifest-path uefi/Cargo.toml   # 12 #![no_std] bare-metal UEFI тестів (21 тип даних #![no_std], SIMD/GPU/Input/USB/PS2/рушій/драйвер, 0 попереджень)
+npm test                                     # 129 JS-наборів тестів + статична перевірка 126 експортів + 85 лінивих WGSL-конвеєрів + тести MCP
+npm run test:diff                            # 3-шарова крос-рантаймова звірка Golden Logits (js_vs_rust=3.13e-6, js_vs_uefi=4.53e-6, rust_vs_uefi=2.90e-6)
 npm run verify:bindings                      # Статична перевірка прив'язок CJS/ESM/subpath/d.ts/WGSL
 npm run eval                                 # Двомовна оцінка якості JP/EN
 npm run bench                                # Швидкість інференсу та точність квантування
 npm run demo                                 # Опціональне демо Node.js
-npm run verify:watermark                     # Перевірка походження Ed25519
+npm run verify:watermark                     # Перевірка водяних знаків Ed25519 у 29 файлах (53 шари)
 ```
 
 Еталонна пропускна здатність CPU на вбудованих моделях (`goldenMaxErr = 0`):
@@ -143,10 +144,10 @@ npm run verify:watermark                     # Перевірка походже
 
 Усі 29 вихідних/HTML-файлів (53 шари) та 3 вбудовані моделі (9 шарів) містять пасивні ASCII-водяні знаки Ed25519 (`PROVENANCE.json`):
 
-- Версія: `2.0.0` (`2026-12-17`, див. [`RELEASE_NOTES.md`](../RELEASE_NOTES.md), [`CHANGELOG.md`](../CHANGELOG.md) та [`VERIFIED_MODELS.md`](../VERIFIED_MODELS.md))
+- Версія: `v2.0.0` (`2026-12-22`, див. [`RELEASE_NOTES.md`](../RELEASE_NOTES.md), [`CHANGELOG.md`](../CHANGELOG.md) та [`VERIFIED_MODELS.md`](../VERIFIED_MODELS.md))
 - Автор: `kk9287lo` (також відомий як `Phoenix_APT`)
-- Build ID: `8ecbf50f3ca26b5ee89e5a3c766ee0c8`
-- Публічний ключ Ed25519: `024d01f208ea3360519264ba794a30956aec267212915c08118454664c5c528f`
+- Build ID: `a650428bdcc04aa44b93be76df2b7ccd`
+- Публічний ключ Ed25519: `1c658d7c9ecc62ed248903ce8c2c10cf2fd7444d4a50567a93ed46db3c0bf5a5`
 
 ## Підтримка
 
@@ -154,4 +155,4 @@ npm run verify:watermark                     # Перевірка походже
 
 ## Ліцензія
 
-MPL-2.0 © 2026 kk9287lo (Phoenix_APT)
+MPL-2.0 Copyright 2026 kk9287lo (Phoenix_APT)

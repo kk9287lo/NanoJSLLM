@@ -2,7 +2,7 @@
 
 Γλώσσες: [English](../../uefi/README.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [한국어](README.ko.md) | [Español](README.es.md) | [Français](README.fr.md) | [Deutsch](README.de.md) | [Italiano](README.it.md) | [Português](README.pt.md) | [Русский](README.ru.md) | [العربية](README.ar.md) | [हिन्दी](README.hi.md) | [Bahasa Indonesia](README.id.md) | [Tiếng Việt](README.vi.md) | [ไทย](README.th.md) | [Türkçe](README.tr.md) | [Nederlands](README.nl.md) | [Polski](README.pl.md) | [Українська](README.uk.md) | [Svenska](README.sv.md) | [Dansk](README.da.md) | [Suomi](README.fi.md) | [Norsk](README.nb.md) | [Čeština](README.cs.md) | Ελληνικά | [עברית](README.he.md) | [فارسی](README.fa.md) | [Română](README.ro.md) | [Magyar](README.hu.md)
 
-Το NanoJSLLM-UEFI (`uefi/`) είναι μια αυτόνομη εφαρμογή UEFI PE32+ σε Pure-Rust `#![no_std]` `#![no_main]` χωρίς εξωτερικά crates (`BOOTX64.EFI`, 748.0 KB, `Subsystem=10 EFI_APPLICATION`, 0 εισαγωγές OS DLL) που μετατρέπει οποιονδήποτε x86_64 υπολογιστή UEFI ή εικονική μηχανή σε έναν άμεσο τοπικό υπολογιστή ΤΝ — χωρίς Linux, χωρίς Windows, χωρίς libc, χωρίς Chrome, χωρίς Node.js, με καθολική bare-metal υποστήριξη PCIe GPU πολλών κατασκευαστών (NVIDIA, AMD, Intel, VirtIO-GPU, QEMU/Bochs, RedHat QXL, VMware SVGA, VirtualBox VMSVGA, Hyper-V, ASPEED, Matrox, Moore Threads, Qualcomm, ARM, Apple και οποιαδήποτε PCIe `0x03`/`0x12` GPU/επιταχυντή) και ενοποιημένη bare-metal υποστήριξη πληκτρολογίου (`SimpleTextInputEx` + `SimpleTextInput` + COM1 VT100 + PS/2 `i8042`), ποντικιού/οθόνης αφής (`SimplePointer` + `AbsolutePointer` + PS/2 IntelliMouse) και USB (ζωντανή απαρίθμηση `EFI_USB_IO_PROTOCOL` + εκ νέου σάρωση USB hot-plug μετά την εκκίνηση).
+Το NanoJSLLM-UEFI `v2.0.0` (`uefi/`) είναι μια αυτόνομη εφαρμογή UEFI PE32+ σε Pure-Rust `#![no_std]` `#![no_main]` χωρίς εξωτερικά crates (`BOOTX64.EFI`, `700 KB` Linux `x86_64-unknown-uefi` / `901 KB` Windows PE32+, `Subsystem=10 EFI_APPLICATION`, 0 εισαγωγές OS DLL) που μετατρέπει οποιονδήποτε x86_64 υπολογιστή UEFI ή εικονική μηχανή σε έναν άμεσο τοπικό υπολογιστή ΤΝ — χωρίς Linux, χωρίς Windows, χωρίς libc, χωρίς Chrome και χωρίς Node.js. Διαθέτει ισοδυναμία κβαντισμού για `21` bare-metal `#![no_std]` τύπους δεδομένων (`F32`, `F16`, `BF16`, `Q8_0`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `IQ4_NL`, `IQ4_XS`, `MXFP4`, `NVFP4`, συμπεριλαμβανομένων πλέον των `Q1_0` dtype 41, `Q2_0` dtype 42, `F8_E4M3` dtype 43 και `FQ4_G256` dtype 44 με πυρήνες AVX2/F16C + βαθμωτούς πυρήνες θωρακισμένους ως προς τα όρια και ασφαλείς έναντι NaN για `d == 0.0`), προπλήρωση `M=8` tiled Q8xQ8 Batched GEMM, πολυβηματικό βρόχο ReAct `/agent` με γραμματική FSM σε Ring-0 (`Ring0ToolGrammar`), φόρτωση πολυτμηματικών GGUF (`-00001-of-0000N.gguf`) που παρακάμπτει το όριο 4 GiB του FAT32, καθυστερημένη φόρτωση εξωτερικής γραμματοσειράς CJK (`\EFI\nanojsllm\font.bin`), ομαδικούς υπολογισμούς Intel Gen9-Xe σε Ring-0, καθολικούς bare-metal οδηγούς PCIe GPU πολλών κατασκευαστών (NVIDIA, AMD, Intel, VirtIO-GPU, QEMU/Bochs, RedHat QXL, VMware SVGA, VirtualBox VMSVGA, Hyper-V, ASPEED, Matrox, Moore Threads, Qualcomm, ARM, Apple και οποιαδήποτε PCIe `0x03`/`0x12` GPU/επιταχυντή) και ενοποιημένους bare-metal οδηγούς HID/USB/PS2/Audio/GFX για πληκτρολόγιο (`SimpleTextInputEx` + `SimpleTextInput` + COM1 VT100 + PS/2 `i8042`), ποντίκι/οθόνη αφής (`SimplePointer` + `AbsolutePointer` + PS/2 IntelliMouse) και USB (ζωντανή απαρίθμηση `EFI_USB_IO_PROTOCOL` + εκ νέου σάρωση USB hot-plug μετά την εκκίνηση).
 
 ## Γρήγορη εκκίνηση: 3 τρόποι εκκίνησης
 
@@ -14,11 +14,11 @@
 1. Διαμορφώστε μια μονάδα USB ως `FAT32`.
 2. Αντιγράψτε το προμεταγλωττισμένο εκτελέσιμο EFI στην ακριβή διαδρομή:
    `\EFI\BOOT\BOOTX64.EFI` (από `dist/uefi/EFI/BOOT/BOOTX64.EFI`).
-3. Δημιουργήστε έναν φάκελο `\models\` στη ρίζα της μονάδας USB και τοποθετήστε μέσα οποιαδήποτε αρχεία μοντέλων `.gguf` ή `.photon` (κάθε αρχείο έως 4 GiB - 1 λόγω του ορίου FAT32).
-4. Προαιρετικά: αντιγράψτε ή επεξεργαστείτε το `\EFI\nanojsllm\config.ini` για προεπιλεγμένες ρυθμίσεις.
+3. Δημιουργήστε έναν φάκελο `\models\` στη ρίζα της μονάδας USB και τοποθετήστε μέσα οποιαδήποτε αρχεία μοντέλων `.gguf` (μονό αρχείο ή πολυτμηματικό `-00001-of-0000N.gguf` για μοντέλα άνω των 4 GiB) ή `.photon`.
+4. Προαιρετικά: αντιγράψτε ή επεξεργαστείτε το `\EFI\nanojsllm\config.ini` για προεπιλεγμένες ρυθμίσεις και τοποθετήστε μια εξωτερική γραμματοσειρά CJK στο `\EFI\nanojsllm\font.bin` για καθυστερημένη φόρτωση γραμματοσειράς CJK.
 5. Επανεκκινήστε τον υπολογιστή σας, ανοίξτε το μενού εκκίνησης UEFI (`F12` / `F8` / `Esc` / `Del`) και επιλέξτε τη μονάδα USB σας.
 
-Επιλογή B — Απευθείας εγγραφή raw εικόνας δίσκου (`dist/uefi/nanojsllm-uefi.img`):
+Επιλογή B — Απευθείας εγγραφή raw εικόνας δίσκου (`dist/uefi/nanojsllm-uefi.img`, επαληθευμένη εικόνα GPT+FAT32 ESP μεγέθους `34.04 MB`):
 - Windows: Γράψτε το `dist/uefi/nanojsllm-uefi.img` απευθείας σε μια μονάδα USB χρησιμοποιώντας το Rufus (λειτουργία DD Image) ή το balenaEtcher.
 - Linux / macOS:
   ```bash
@@ -59,7 +59,7 @@ docker run --rm -it -v "$(pwd)/dist/uefi:/uefi:ro" debian:bookworm-slim bash -c 
 
 ## Μεταγλώττιση & ενσωμάτωση δικών σας μοντέλων (100% Zero-Node Pure-Rust)
 
-Χρησιμοποιήστε το `nanojsllm-shell --build-uefi` για να μεταγλωττίσετε το `BOOTX64.EFI` για `x86_64-unknown-uefi`, να επαληθεύσετε τις κεφαλίδες PE32+ (0 εισαγωγές OS, έγκυρο `.reloc`), να δημιουργήσετε μια εικόνα Protective MBR + Primary/Backup GPT + FAT32 ESP και να επαληθεύσετε σε ροή τα αθροίσματα CRC32, FAT1==FAT2, LFN και SHA-256:
+Χρησιμοποιήστε το `nanojsllm-shell --build-uefi` για να μεταγλωττίσετε το `BOOTX64.EFI` για `x86_64-unknown-uefi` (`700 KB` Linux / `901 KB` Windows PE32+), να επαληθεύσετε τις κεφαλίδες PE32+ (0 εισαγωγές OS, έγκυρο `.reloc`), να δημιουργήσετε μια επαληθευμένη εικόνα Protective MBR + Primary/Backup GPT + FAT32 ESP (`nanojsllm-uefi.img`, `34.04 MB`) και να επαληθεύσετε σε ροή τα αθροίσματα CRC32, FAT1==FAT2, LFN και SHA-256:
 
 ```bash
 # 1. Εγκατάσταση του στόχου Rust UEFI μία φορά (απαιτεί rustup)
@@ -78,7 +78,7 @@ rustup target add x86_64-unknown-uefi
 #    nano://uefi
 ```
 
-Εκτελέστε τη σουίτα δοκιμών μονάδας `#![no_std]` (μαθηματικά, SIMD 17 τύπων AVX2+FMA+F16C, μικροπυρήνες 2 γραμμών, FlashAttention-2, αυτοπροσαρμοζόμενοι οδηγοί DeviceHub/GFX/Audio, NVRAM/RAMFS και πραγματικό συμπέρασμα GGUF):
+Εκτελέστε την επαληθευμένη σουίτα δοκιμών μονάδας `#![no_std]` (`12` bare-metal UEFI δοκιμές μονάδας, `0` προειδοποιήσεις με `RUSTFLAGS="-D warnings"` σε Windows & Linux με `rustc 1.100.1`): μαθηματικά, ισοδυναμία κβαντισμού για `21` τύπους δεδομένων (`F32`, `F16`, `BF16`, `Q8_0`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `IQ4_NL`, `IQ4_XS`, `MXFP4`, `NVFP4`, `Q1_0` dtype 41, `Q2_0` dtype 42, `F8_E4M3` dtype 43 και `FQ4_G256` dtype 44 με πυρήνες AVX2/F16C + βαθμωτούς θωρακισμένους στα όρια και ασφαλείς από NaN όταν `d == 0.0`), προπλήρωση `M=8` tiled Q8xQ8 Batched GEMM, μικροπυρήνες 2 γραμμών, FlashAttention-2, αυτοπροσαρμοζόμενοι οδηγοί DeviceHub/GFX/Audio/PCIe GPU/HID/USB/PS2 + Intel Gen9-Xe Ring-0 batch compute, NVRAM/RAMFS, πραγματικό συμπέρασμα GGUF και ισοδυναμία Golden Logits 3 επιπέδων (`js_vs_uefi=4.53e-6`, `rust_vs_uefi=2.90e-6`):
 
 ```bash
 cargo test --manifest-path uefi/Cargo.toml
@@ -119,7 +119,7 @@ cargo test --manifest-path uefi/Cargo.toml
 | `/bench` | Εκτέλεση μικρο-μετροπρογράμματος bare-metal SIMD/μνήμης |
 | `/ls` / `/cat F` / `/write F TXT` / `/rm F` | Διαχείριση αρχείων RAMFS στη μνήμη (αποθηκεύονται μόνιμα με `/save`) |
 | `/eval EXPR` / `/run F` | Εκτέλεση εκφράσεων NanoScript ή σεναρίων RAMFS στη μικρο-VM Ring-0 |
-| `/agent <goal>` | Εκτέλεση αυτόνομου βρόχου bare-metal LLM με ενέργειες υλικού/RAMFS `[TOOL:...]` |
+| `/agent <goal>` | Εκτέλεση αυτόνομου πολυβηματικού βρόχου bare-metal ReAct LLM με γραμματική FSM σε Ring-0 (`Ring0ToolGrammar`) και ενέργειες υλικού/RAMFS `[TOOL:...]` |
 | `/config` | Εκτύπωση ενεργής διαμόρφωσης (μορφή `INI` και πηγή) |
 | `/save` | Μόνιμη αποθήκευση ρυθμίσεων τόσο στο ESP `\EFI\nanojsllm\config.ini` όσο και στη UEFI NVRAM, και αποθήκευση RAMFS στο `\EFI\nanojsllm\ramfs.pak` |
 | `/reload` | Επαναφόρτωση ρυθμίσεων από ESP / NVRAM (εφαρμόζει `gfx_mode`, θέμα, κλίμακα, ήχο και κβαντισμό KV) |
@@ -154,4 +154,4 @@ gpu_mode=auto
 - Secure Boot: Τα ανυπόγραφα προσαρμοσμένα εκτελέσιμα `BOOTX64.EFI` απαιτούν απενεργοποίηση του Secure Boot στις ρυθμίσεις UEFI (ή αυτοϋπογραφή με το δικό σας κλειδί MOK / db).
 - Διπλή έξοδος: Σε μηχανήματα με GOP framebuffer, η έξοδος αποδίδεται ταυτόχρονα στην οθόνη (με μπάρες HUD RAM/KV) και στη σειριακή θύρα COM1 (`0x3F8`, 115200 8N1) για αποσφαλμάτωση headless.
 - Μεγάλα μοντέλα & RAM: Βεβαιωθείτε ότι ο υπολογιστής ή η εικονική μηχανή διαθέτει επαρκή RAM για το αρχείο του μοντέλου συν την κρυφή μνήμη KV. Εάν ένα μοντέλο αποτύχει στην εκχώρηση KV, αλλάξτε σε `/kv q8` πριν τη φόρτωση.
-- Όριο αρχείου 4 GiB του FAT32: Μεμονωμένα αρχεία σε ένα FAT32 ESP πρέπει να είναι αυστηρά μικρότερα από `4 GiB - 1` (`4,294,967,295` bytes).
+- Όριο αρχείου 4 GiB του FAT32: Μεμονωμένα αρχεία σε ένα FAT32 ESP πρέπει να είναι αυστηρά μικρότερα από `4 GiB - 1` (`4,294,967,295` bytes)· τα μεγαλύτερα μοντέλα παρακάμπτουν απρόσκοπτα αυτό το όριο μέσω πολυτμηματικών αρχείων GGUF (`-00001-of-0000N.gguf`).

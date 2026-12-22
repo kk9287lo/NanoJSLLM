@@ -2,7 +2,7 @@
 
 Kielet: [English](../../uefi/README.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [한국어](README.ko.md) | [Español](README.es.md) | [Français](README.fr.md) | [Deutsch](README.de.md) | [Italiano](README.it.md) | [Português](README.pt.md) | [Русский](README.ru.md) | [العربية](README.ar.md) | [हिन्दी](README.hi.md) | [Bahasa Indonesia](README.id.md) | [Tiếng Việt](README.vi.md) | [ไทย](README.th.md) | [Türkçe](README.tr.md) | [Nederlands](README.nl.md) | [Polski](README.pl.md) | [Українська](README.uk.md) | [Svenska](README.sv.md) | [Dansk](README.da.md) | Suomi | [Norsk](README.nb.md) | [Čeština](README.cs.md) | [Ελληνικά](README.el.md) | [עברית](README.he.md) | [فارسی](README.fa.md) | [Română](README.ro.md) | [Magyar](README.hu.md)
 
-NanoJSLLM-UEFI (`uefi/`) on itsenäinen `#![no_std]` `#![no_main]` riippuvuudeton Pure-Rust UEFI PE32+ -sovellus (`BOOTX64.EFI`, 748.0 KB, `Subsystem=10 EFI_APPLICATION`, 0 käyttöjärjestelmän DLL-tuontia), joka muuttaa minkä tahansa x86_64 UEFI -tietokoneen tai virtuaalikoneen välittömäksi paikalliseksi tekoälytietokoneeksi — ilman Linuxia, ilman Windowsia, ilman libc:tä, ilman Chromea, ilman Node.js:ää, universaalilla monivalmistajatuella bare-metal PCIe-näytönohjaimille (NVIDIA, AMD, Intel, VirtIO-GPU, QEMU/Bochs, RedHat QXL, VMware SVGA, VirtualBox VMSVGA, Hyper-V, ASPEED, Matrox, Moore Threads, Qualcomm, ARM, Apple ja mikä tahansa PCIe `0x03`/`0x12` GPU/kiihdytin) sekä yhdistetyllä bare-metal-tuella näppäimistölle (`SimpleTextInputEx` + `SimpleTextInput` + COM1 VT100 + PS/2 `i8042`), hiirelle/kosketusnäytölle (`SimplePointer` + `AbsolutePointer` + PS/2 IntelliMouse) ja USB:lle (`EFI_USB_IO_PROTOCOL` reaaliaikainen luettelointi + käynnistyksen jälkeinen USB hot-plug -uudelleenskannaus).
+NanoJSLLM-UEFI `v2.0.0` (`uefi/`) on itsenäinen `#![no_std]` `#![no_main]` riippuvuudeton Pure-Rust UEFI PE32+ -sovellus (`BOOTX64.EFI`, `700 KB` Linux `x86_64-unknown-uefi` / `901 KB` Windows PE32+, `Subsystem=10 EFI_APPLICATION`, 0 käyttöjärjestelmän DLL-tuontia), joka muuttaa minkä tahansa x86_64 UEFI -tietokoneen tai virtuaalikoneen välittömäksi paikalliseksi tekoälytietokoneeksi — ilman Linuxia, ilman Windowsia, ilman libc:tä, ilman Chromea ja ilman Node.js:ää. Se tarjoaa kvantisointipariteetin `21` bare-metal `#![no_std]` -tietotyypille (`F32`, `F16`, `BF16`, `Q8_0`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `IQ4_NL`, `IQ4_XS`, `MXFP4`, `NVFP4`, mukaan lukien nyt `Q1_0` dtype 41, `Q2_0` dtype 42, `F8_E4M3` dtype 43 ja `FQ4_G256` dtype 44 rajatarkistetuilla ja `d == 0.0` NaN-turvallisilla AVX2/F16C- ja skalaariytimillä), `M=8` laatoitetun Q8xQ8 Batched GEMM -esitäytön, monivaiheisen ReAct `/agent` -silmukan Ring-0-kielioppi-FSM:llä (`Ring0ToolGrammar`), FAT32:n 4 GiB -rajan ohittavan moniosaisen GGUF-latauksen (`-00001-of-0000N.gguf`), ulkoisen CJK-fontin laiskan latauksen (`\EFI\nanojsllm\font.bin`), Intel Gen9-Xe Ring-0 -erälaskennan sekä universaalit bare-metal-ajurit monivalmistajien PCIe-näytönohjaimille (NVIDIA, AMD, Intel, VirtIO-GPU, QEMU/Bochs, RedHat QXL, VMware SVGA, VirtualBox VMSVGA, Hyper-V, ASPEED, Matrox, Moore Threads, Qualcomm, ARM, Apple ja mikä tahansa PCIe `0x03`/`0x12` GPU/kiihdytin) sekä yhtenäiselle HID/USB/PS2/Audio/GFX-tuelle — näppäimistö (`SimpleTextInputEx` + `SimpleTextInput` + COM1 VT100 + PS/2 `i8042`), hiiri/kosketusnäyttö (`SimplePointer` + `AbsolutePointer` + PS/2 IntelliMouse) ja USB (`EFI_USB_IO_PROTOCOL` reaaliaikainen luettelointi + käynnistyksen jälkeinen USB hot-plug -uudelleenskannaus).
 
 ## Pika-aloitus: 3 tapaa käynnistää
 
@@ -14,11 +14,11 @@ Vaihtoehto A — Yksinkertainen FAT32-tiedostokopiointi (helpoin; toimii millä 
 1. Alusta USB-muistitikku `FAT32`-tiedostojärjestelmään.
 2. Kopioi esikäännetty EFI-binääri tarkalleen polkuun:
    `\EFI\BOOT\BOOTX64.EFI` (tiedostosta `dist/uefi/EFI/BOOT/BOOTX64.EFI`).
-3. Luo USB-aseman juureen kansio `\models\` ja aseta sinne haluamasi `.gguf`- tai `.photon`-mallitiedostot (kukin tiedosto enintään 4 GiB - 1 FAT32-rajoituksen vuoksi).
-4. Valinnainen: kopioi tai muokkaa tiedostoa `\EFI\nanojsllm\config.ini` oletusasetuksia varten.
+3. Luo USB-aseman juureen kansio `\models\` ja aseta sinne haluamasi `.gguf`- (yksittäistiedosto tai moniosainen `-00001-of-0000N.gguf` yli 4 GiB malleille) tai `.photon`-mallitiedostot.
+4. Valinnainen: kopioi tai muokkaa tiedostoa `\EFI\nanojsllm\config.ini` oletusasetuksia varten ja aseta ulkoinen CJK-fonttitiedosto polkuun `\EFI\nanojsllm\font.bin` laiskaa CJK-fonttilatausta varten.
 5. Käynnistä tietokone uudelleen, avaa UEFI-käynnistysvalikko (`F12` / `F8` / `Esc` / `Del`) ja valitse USB-asemasi.
 
-Vaihtoehto B — Suora raaka levykuva (`dist/uefi/nanojsllm-uefi.img`):
+Vaihtoehto B — Suora raaka levykuva (`dist/uefi/nanojsllm-uefi.img`, varmennettu `34.04 MB` GPT+FAT32 ESP -levykuva):
 - Windows: Kirjoita `dist/uefi/nanojsllm-uefi.img` suoraan USB-tikulle käyttämällä Rufusia (DD Image -tila) tai balenaEtcheriä.
 - Linux / macOS:
   ```bash
@@ -59,7 +59,7 @@ docker run --rm -it -v "$(pwd)/dist/uefi:/uefi:ro" debian:bookworm-slim bash -c 
 
 ## Omien mallien kääntäminen ja paketointi (100% Zero-Node Pure-Rust)
 
-Käytä komentoa `nanojsllm-shell --build-uefi` kääntääksesi `BOOTX64.EFI`:n kohteelle `x86_64-unknown-uefi`, varmentaaksesi sen PE32+-otsikot (0 käyttöjärjestelmätuontia, kelvollinen `.reloc`), luodaksesi Protective MBR + Primary/Backup GPT + FAT32 ESP -levykuvan ja varmentaaksesi suoratoistona CRC32-, FAT1==FAT2-, LFN- ja SHA-256-tarkistussummat:
+Käytä komentoa `nanojsllm-shell --build-uefi` kääntääksesi `BOOTX64.EFI`:n kohteelle `x86_64-unknown-uefi` (`700 KB` Linux / `901 KB` Windows PE32+), varmentaaksesi sen PE32+-otsikot (0 käyttöjärjestelmätuontia, kelvollinen `.reloc`), luodaksesi varmennetun Protective MBR + Primary/Backup GPT + FAT32 ESP -levykuvan (`nanojsllm-uefi.img`, `34.04 MB`) ja varmentaaksesi suoratoistona CRC32-, FAT1==FAT2-, LFN- ja SHA-256-tarkistussummat:
 
 ```bash
 # 1. Asenna UEFI Rust -käännöskohde kerran (vaatii rustupin)
@@ -78,7 +78,7 @@ rustup target add x86_64-unknown-uefi
 #    nano://uefi
 ```
 
-Suorita `#![no_std]`-yksikkötestisarja (matematiikka, 17 tietotyypin AVX2+FMA+F16C SIMD, 2-riviset mikroytimet, FlashAttention-2, itsemukautuvat DeviceHub/GFX/Audio-ajurit, NVRAM/RAMFS ja aito GGUF-päättely):
+Suorita varmennettu `#![no_std]`-yksikkötestisarja (`12` bare-metal UEFI -yksikkötestiä, `0` varoitusta asetuksella `RUSTFLAGS="-D warnings"` Windowsissa ja Linuxissa `rustc 1.100.1`:llä): matematiikka, `21` tietotyypin kvantisointipariteetti (`F32`, `F16`, `BF16`, `Q8_0`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `IQ4_NL`, `IQ4_XS`, `MXFP4`, `NVFP4`, `Q1_0` dtype 41, `Q2_0` dtype 42, `F8_E4M3` dtype 43 ja `FQ4_G256` dtype 44 rajatarkistetuilla ja `d == 0.0` NaN-turvallisilla AVX2/F16C- sekä skalaariytimillä), `M=8` laatoitettu Q8xQ8 Batched GEMM -esitäyttö, 2-riviset mikroytimet, FlashAttention-2, itsemukautuvat DeviceHub/GFX/Audio/PCIe GPU/HID/USB/PS2-ajurit + Intel Gen9-Xe Ring-0 -erälaskenta, NVRAM/RAMFS, aito GGUF-päättely sekä 3-kerroksinen Golden Logits -pariteetti (`js_vs_uefi=4.53e-6`, `rust_vs_uefi=2.90e-6`):
 
 ```bash
 cargo test --manifest-path uefi/Cargo.toml
@@ -119,7 +119,7 @@ Kirjoita mikä tahansa kehote suoraan `nano-uefi> `-kehotteeseen keskustellakses
 | `/bench` | Suorita bare-metal SIMD-/muistimikrovertailu |
 | `/ls` / `/cat F` / `/write F TXT` / `/rm F` | Hallitse muistissa olevia RAMFS-tiedostoja (tallennetaan komennolla `/save`) |
 | `/eval EXPR` / `/run F` | Suorita NanoScript-lausekkeita tai RAMFS-skriptejä Ring-0-mikrovirtuaalikoneessa |
-| `/agent <goal>` | Suorita autonominen bare-metal LLM-silmukka `[TOOL:...]`-laitteisto-/RAMFS-toiminnoilla |
+| `/agent <goal>` | Suorita autonominen monivaiheinen bare-metal ReAct LLM -silmukka Ring-0-kielioppi-FSM:llä (`Ring0ToolGrammar`) ja `[TOOL:...]`-laitteisto-/RAMFS-toiminnoilla |
 | `/config` | Tulosta aktiivinen konfiguraatio (`INI`-muoto ja lähde) |
 | `/save` | Tallenna asetukset sekä ESP-tiedostoon `\EFI\nanojsllm\config.ini` + UEFI NVRAMiin että RAMFS tiedostoon `\EFI\nanojsllm\ramfs.pak` |
 | `/reload` | Lataa asetukset uudelleen ESP:stä / NVRAMista (ottaa käyttöön `gfx_mode`:n, teeman, skaalauksen, äänen ja KV-kvantisoinnin) |
@@ -154,4 +154,4 @@ gpu_mode=auto
 - Secure Boot: Allekirjoittamattomat mukautetut `BOOTX64.EFI`-binäärit edellyttävät Secure Bootin poistamista käytöstä UEFI-asetuksissa (tai omaa allekirjoitusta MOK-/db-avaimella).
 - Kaksoistulostus: Laitteissa, joissa on GOP-kuvapuskuri, tuloste piirtyy samanaikaisesti näytölle (HUD RAM/KV -palkkeineen) ja COM1-sarjaporttiin (`0x3F8`, 115200 8N1) näytötöntä virheenjäljitystä varten.
 - Suuret mallit ja RAM: Varmista, että tietokoneessasi tai virtuaalikoneessasi on riittävästi RAM-muistia mallitiedostolle ja KV-välimuistille. Jos mallin KV-varaus epäonnistuu, vaihda tilaan `/kv q8` ennen lataamista.
-- FAT32 4 GiB -tiedostokokoraja: Yksittäisten tiedostojen koon FAT32 ESP -osiolla on oltava ehdottomasti alle `4 GiB - 1` (`4,294,967,295` tavua).
+- FAT32 4 GiB -tiedostokokoraja: Yksittäisten tiedostojen koon FAT32 ESP -osiolla on oltava ehdottomasti alle `4 GiB - 1` (`4,294,967,295` tavua); suuremmat mallit ohittavat rajan saumattomasti moniosaisten GGUF-tiedostojen (`-00001-of-0000N.gguf`) avulla.

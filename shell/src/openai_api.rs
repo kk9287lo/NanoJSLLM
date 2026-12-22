@@ -7,7 +7,9 @@ use crate::gguf_preflight::{self, PreflightReport};
 use crate::gpu_probe;
 use crate::grammar::{CompiledSchema, JsonGrammarState};
 use crate::native_llm::{NativeModel, NativeSession, TokenConstraint};
-use crate::native_spec::{KvCache, KvQuant, SampleParams};
+use crate::native_spec::{
+    KvCache, KvQuant, NgramModPool, ReasoningBudgetGuard, ReasoningGuardState, SampleParams,
+};
 use crate::simd;
 use crate::simd_q8;
 use crate::ssd_cache::SsdCacheStore;
@@ -630,14 +632,249 @@ fn parse_response_format(body: &str) -> Result<Option<JsonGrammarState>, String>
     parse_response_format_at(body, val_start)
 }
 
+/// Parsed OpenAI `/v1/chat/completions` request parameters (zero-crate single-pass linear parser).
+#[derive(Clone, Debug)]
+pub struct ChatCompletionRequest {
+    pub messages: Vec<(String, String)>,
+    pub max_tokens: usize,
+    pub stream: bool,
+    pub sample: SampleParams,
+    pub reasoning_effort: Option<String>,
+    pub reasoning_budget: Option<usize>,
+    pub enable_thinking: Option<bool>,
+}
+
+impl ChatCompletionRequest {
+    #[inline]
+    pub fn is_reasoning_disabled(&self) -> bool {
+        matches!(self.reasoning_effort.as_deref(), Some("none" | "off"))
+            || self.enable_thinking == Some(false)
+            || self.reasoning_budget == Some(0)
+    }
+}
+
+fn normalize_reasoning_effort(raw: &str) -> Option<String> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "none" => Some("none".to_string()),
+        "off" => Some("off".to_string()),
+        "low" => Some("low".to_string()),
+        "medium" => Some("medium".to_string()),
+        "high" => Some("high".to_string()),
+        "xhigh" => Some("xhigh".to_string()),
+        _ => None,
+    }
+}
+
+fn parse_chat_completion_request_with_keys(
+    body: &str,
+    keys: &HashMap<&str, usize>,
+) -> ChatCompletionRequest {
+    let mut messages = keys
+        .get("messages")
+        .map(|&p| parse_messages_array_at(body, p))
+        .unwrap_or_default();
+    if messages.is_empty() {
+        if let Some(p) = keys.get("prompt").and_then(|&o| json_str_at(body, o)) {
+            messages.push(("user".to_string(), p));
+        }
+    }
+    let max_tokens = keys
+        .get("max_tokens")
+        .and_then(|&o| json_f64_at(body, o))
+        .or_else(|| {
+            keys.get("max_completion_tokens")
+                .and_then(|&o| json_f64_at(body, o))
+        })
+        .map(|v| (v.max(1.0) as usize).clamp(1, 192_000))
+        .unwrap_or(256);
+    let stream = keys
+        .get("stream")
+        .and_then(|&o| json_bool_at(body, o))
+        .unwrap_or(false);
+    let sample = SampleParams {
+        temperature: keys
+            .get("temperature")
+            .and_then(|&o| json_f64_at(body, o))
+            .unwrap_or(0.0)
+            .max(0.0) as f32,
+        top_k: keys
+            .get("top_k")
+            .and_then(|&o| json_f64_at(body, o))
+            .map(|v| v.max(0.0) as usize)
+            .unwrap_or(40),
+        top_p: keys
+            .get("top_p")
+            .and_then(|&o| json_f64_at(body, o))
+            .unwrap_or(0.95)
+            .clamp(0.01, 1.0) as f32,
+        min_p: keys
+            .get("min_p")
+            .and_then(|&o| json_f64_at(body, o))
+            .unwrap_or(0.0)
+            .clamp(0.0, 0.99) as f32,
+        repeat_penalty: keys
+            .get("repetition_penalty")
+            .and_then(|&o| json_f64_at(body, o))
+            .or_else(|| {
+                keys.get("repeat_penalty")
+                    .and_then(|&o| json_f64_at(body, o))
+            })
+            .unwrap_or(1.0)
+            .clamp(0.5, 2.5) as f32,
+        repeat_last_n: 64,
+        seed: keys
+            .get("seed")
+            .and_then(|&o| json_f64_at(body, o))
+            .map(|v| v.max(0.0) as u64)
+            .unwrap_or(42),
+        stop_strings: keys
+            .get("stop")
+            .map(|&o| parse_stop_list_at(body, o))
+            .unwrap_or_default(),
+    };
+    let enable_thinking = keys
+        .get("chat_template_kwargs")
+        .and_then(|&o| extract_json_value_at(body, o))
+        .and_then(|obj| json_bool(obj, "enable_thinking"))
+        .or_else(|| {
+            keys.get("enable_thinking")
+                .and_then(|&o| json_bool_at(body, o))
+        });
+    let mut reasoning_effort = keys
+        .get("reasoning_effort")
+        .and_then(|&o| json_str_at(body, o))
+        .and_then(|s| normalize_reasoning_effort(&s));
+    if reasoning_effort.is_none() && enable_thinking == Some(false) {
+        reasoning_effort = Some("none".to_string());
+    }
+    let reasoning_budget = keys
+        .get("reasoning_budget")
+        .and_then(|&o| json_f64_at(body, o))
+        .or_else(|| {
+            keys.get("thinking_budget")
+                .and_then(|&o| json_f64_at(body, o))
+        })
+        .or_else(|| {
+            keys.get("max_thinking_tokens")
+                .and_then(|&o| json_f64_at(body, o))
+        })
+        .filter(|&v| v >= 0.0)
+        .map(|v| v as usize);
+
+    ChatCompletionRequest {
+        messages,
+        max_tokens,
+        stream,
+        sample,
+        reasoning_effort,
+        reasoning_budget,
+        enable_thinking,
+    }
+}
+
+/// Zero-crate single-pass linear parser for `/v1/chat/completions` JSON bodies,
+/// extracting `reasoning_effort`, `chat_template_kwargs.enable_thinking`, and `reasoning_budget`.
+pub fn parse_chat_completion_request(body: &str) -> ChatCompletionRequest {
+    let keys = index_top_level_keys(body);
+    parse_chat_completion_request_with_keys(body, &keys)
+}
+
+/// Format chat messages honoring `reasoning_effort` (`"none" | "off" | "low" | "medium" | "high" | "xhigh"`):
+/// Delegates cleanly to `NativeModel::format_chat_with_reasoning` using ONE canonical ATEM strength scale
+/// (`none/off -> 0`, `low -> 8`, `medium -> 32`, `high -> 256`, `xhigh -> 512`), strict ATEM gating,
+/// and duplicate-free `<think>` prefill.
+pub fn format_chat_with_reasoning(
+    model: &NativeModel,
+    messages: &[(String, String)],
+    reasoning_effort: Option<&str>,
+    has_tools: bool,
+) -> Vec<usize> {
+    model.format_chat_with_reasoning(messages, reasoning_effort, has_tools)
+}
+
+fn build_reasoning_budget_guard(
+    model: &NativeModel,
+    budget: usize,
+) -> Option<ReasoningBudgetGuard> {
+    if budget == 0 {
+        return None;
+    }
+    let is_atem = model.is_atem_model();
+    let has_tok = |needle: &str| model.tokens.iter().any(|t| t == needle);
+    let close_tokens = if is_atem && has_tok("<|eom|>") && has_tok("<|start|>") && has_tok("<|message|>") {
+        model.encode("<|eom|><|start|>assistant to=user<|message|>")
+    } else if has_tok("</think>") {
+        model.encode("\n</think>\n")
+    } else {
+        return None;
+    };
+    if close_tokens.is_empty() {
+        None
+    } else {
+        Some(ReasoningBudgetGuard::new(budget, &close_tokens))
+    }
+}
+
+/// Composes optional JSON-schema grammar constraints with an optional UTF-8-safe `ReasoningBudgetGuard`.
+struct CompositeConstraint {
+    grammar: Option<JsonGrammarState>,
+    reasoning: Option<ReasoningBudgetGuard>,
+}
+
+impl CompositeConstraint {
+    fn is_active(&self) -> bool {
+        self.grammar.is_some() || self.reasoning.is_some()
+    }
+}
+
+impl TokenConstraint for CompositeConstraint {
+    fn mask_logits(&mut self, model: &NativeModel, logits: &mut [f32]) {
+        if let Some(ref mut rg) = self.reasoning {
+            if rg.state() == ReasoningGuardState::WaitingUtf8Boundary {
+                let cand_id = crate::simd::argmax_f32(logits);
+                let cand_bytes = model.decode_token_bytes(cand_id);
+                let _ = rg.check_utf8_boundary(&cand_bytes);
+            }
+            if rg.mask_logits(logits).is_some() {
+                return;
+            }
+            if rg.state() != ReasoningGuardState::Closed {
+                return;
+            }
+        }
+        if let Some(ref mut gr) = self.grammar {
+            gr.mask_logits(model, logits);
+        }
+    }
+
+    fn accept_token(&mut self, model: &NativeModel, tok_id: usize) -> bool {
+        let allow_grammar = if let Some(ref mut rg) = self.reasoning {
+            let was_closed = rg.state() == ReasoningGuardState::Closed;
+            let bytes = model.decode_token_bytes(tok_id);
+            rg.on_token_emitted(tok_id, &bytes);
+            was_closed && rg.state() == ReasoningGuardState::Closed
+        } else {
+            true
+        };
+        if allow_grammar {
+            if let Some(ref mut gr) = self.grammar {
+                return gr.accept_token(model, tok_id);
+            }
+        }
+        false
+    }
+}
+
 // ============================================================================
 // Multi-Session Prefix-Aware LRU KV Cache Pool (`SessionPool`)
 // ============================================================================
 pub struct SessionSlot {
     pub id: usize,
     pub session: Option<NativeSession>,
+    pub ngram_pool: NgramModPool,
     pub last_pos: usize,
     pub last_cached_len: usize,
+    pub last_kv_bytes: usize,
     pub last_used: u64,
     pub hits: u64,
 }
@@ -649,7 +886,8 @@ struct SpilledKvEntry {
     bytes: usize,
 }
 
-/// Prefix-Aware LRU Multi-Session KV Pool with Zero-Destruction Prefix-Forking
+/// Prefix-Aware LRU Multi-Session KV Pool with Zero-Destruction Prefix-Forking,
+/// Per-Slot Isolated `NgramModPool` (zero cross-user leakage!),
 /// and NVMe `NJKV1` Spill-to-Disk & Hot-Reload:
 /// 1) Exact / extension LCP hits reuse the slot in-place.
 /// 2) Branching LCP hits (`lcp < slot.cached_ids.len()`) FORK `0..lcp` into an empty slot via
@@ -671,6 +909,7 @@ pub struct SessionPool {
 }
 
 const MAX_SPILLED_KV_FILES: usize = 16;
+pub const DEFAULT_NGRAM_POOL_SIZE: usize = 1 << 16;
 
 impl SessionPool {
     pub fn new(model: &NativeModel, kv_quant: KvQuant, num_slots: usize) -> Self {
@@ -693,6 +932,24 @@ impl SessionPool {
         ssd_dir: Option<PathBuf>,
         loras: &[(Arc<crate::native_lora::LoraAdapter>, f32)],
     ) -> Self {
+        Self::with_ssd_dir_loras_and_ngram(
+            model,
+            kv_quant,
+            num_slots,
+            ssd_dir,
+            loras,
+            DEFAULT_NGRAM_POOL_SIZE,
+        )
+    }
+
+    pub fn with_ssd_dir_loras_and_ngram(
+        model: &NativeModel,
+        kv_quant: KvQuant,
+        num_slots: usize,
+        ssd_dir: Option<PathBuf>,
+        loras: &[(Arc<crate::native_lora::LoraAdapter>, f32)],
+        ngram_pool_size: usize,
+    ) -> Self {
         let cap = num_slots.clamp(1, 16);
         let mut slots = Vec::with_capacity(cap);
         let mut lora_sig_u64 = 0u64;
@@ -704,11 +961,14 @@ impl SessionPool {
             if id == 0 {
                 lora_sig_u64 = sess.lora_signature_u64();
             }
+            let kv_b = sess.kv.byte_size();
             slots.push(SessionSlot {
                 id,
                 session: Some(sess),
+                ngram_pool: NgramModPool::with_size(ngram_pool_size),
                 last_pos: 0,
                 last_cached_len: 0,
+                last_kv_bytes: kv_b,
                 last_used: 0,
                 hits: 0,
             });
@@ -772,6 +1032,11 @@ impl SessionPool {
                 }
             }
         }
+        let ngram_bytes: u64 = slots
+            .iter()
+            .map(|s| (s.ngram_pool.capacity() * std::mem::size_of::<i32>()) as u64)
+            .sum();
+        gpu_probe::global_telemetry().set_ngram_cache_bytes(ngram_bytes);
         Self {
             slots,
             max_ctx: model.ctx,
@@ -790,6 +1055,67 @@ impl SessionPool {
 
     pub fn slot_count(&self) -> usize {
         self.slots.len()
+    }
+
+    #[inline]
+    pub fn ngram_cache_bytes(&self) -> usize {
+        self.slots
+            .iter()
+            .map(|s| s.ngram_pool.capacity() * std::mem::size_of::<i32>())
+            .sum()
+    }
+
+    #[inline]
+    pub fn ngram_used(&self) -> usize {
+        self.slots.iter().map(|s| s.ngram_pool.used()).sum()
+    }
+
+    /// Reconfigure per-slot isolated `NgramModPool` capacity (rounded to power-of-2) and report to telemetry.
+    pub fn set_ngram_pool_size(&mut self, size: usize) {
+        for s in &mut self.slots {
+            s.ngram_pool = NgramModPool::with_size(size);
+        }
+        gpu_probe::global_telemetry().set_ngram_cache_bytes(self.ngram_cache_bytes() as u64);
+    }
+
+    /// Warm a specific slot's isolated `NgramModPool` with a token span (zero cross-slot leakage).
+    pub fn warm_ngram_slot(&mut self, slot_idx: usize, tokens: &[usize]) {
+        if tokens.len() > 4 {
+            if let Some(slot) = self.slots.get_mut(slot_idx) {
+                slot.ngram_pool.ingest_span(tokens);
+                slot.ngram_pool.record_round(0, 0);
+                gpu_probe::global_telemetry().set_ngram_cache_bytes(self.ngram_cache_bytes() as u64);
+            }
+        }
+    }
+
+    /// Propose autoregressive self-chained continuations strictly from `slot_idx`'s isolated `NgramModPool`.
+    pub fn propose_ngram_slot(&self, slot_idx: usize, context: &[usize], out: &mut Vec<usize>) -> usize {
+        let Some(slot) = self.slots.get(slot_idx) else {
+            out.clear();
+            return 0;
+        };
+        slot.ngram_pool.propose_into(context, out)
+    }
+
+    /// Snapshot aggregate `(host_kv_bytes, active_kv_tokens, cold_spilled_bytes)` across all pool slots.
+    pub fn kv_memory_snapshot(&self) -> (u64, u64, u64) {
+        let mut host_bytes = 0u64;
+        let mut active_tokens = 0u64;
+        for s in &self.slots {
+            match &s.session {
+                Some(sess) => {
+                    host_bytes = host_bytes.saturating_add(sess.kv.byte_size() as u64);
+                    active_tokens = active_tokens.saturating_add(sess.pos as u64);
+                }
+                None => {
+                    host_bytes = host_bytes.saturating_add(s.last_kv_bytes as u64);
+                    active_tokens = active_tokens.saturating_add(s.last_pos as u64);
+                }
+            }
+        }
+        let cold_bytes: u64 = self.spilled.iter().map(|e| e.bytes as u64).sum();
+        (host_bytes, active_tokens, cold_bytes)
     }
 
     fn spill_session_to_ssd(
@@ -966,6 +1292,7 @@ impl SessionPool {
                         self.total_requests += 1;
                         self.prefix_hits += 1;
                         self.ssd_reloads += 1;
+                        self.slots[target_idx].ngram_pool.reset();
                         self.slots[target_idx].hits += 1;
                         self.slots[target_idx].last_used = self.clock;
                         return Some((target_idx, ssd_lcp));
@@ -1030,8 +1357,13 @@ impl SessionPool {
                             if let (Some(ref src), Some(ref mut dst)) = (&src_slot.session, &mut dst_slot.session) {
                                 if dst.kv.copy_prefix_from(&src.kv, best_lcp) {
                                     dst.pos = best_lcp;
-                                    dst.cached_ids = prefix_ids;
+                                    dst.cached_ids = prefix_ids.clone();
                                     dst.gpu_kv_synced_pos = 0;
+                                    dst_slot.ngram_pool.reset();
+                                    if prefix_ids.len() > 4 {
+                                        dst_slot.ngram_pool.ingest_span(&prefix_ids);
+                                        dst_slot.ngram_pool.record_round(0, 0);
+                                    }
                                     self.clock += 1;
                                     self.total_requests += 1;
                                     self.prefix_hits += 1;
@@ -1055,6 +1387,7 @@ impl SessionPool {
         if let Some(empty_idx) = first_empty {
             self.clock += 1;
             self.total_requests += 1;
+            self.slots[empty_idx].ngram_pool.reset();
             self.slots[empty_idx].last_used = self.clock;
             return Some((empty_idx, 0));
         }
@@ -1067,6 +1400,7 @@ impl SessionPool {
             }
             self.clock += 1;
             self.total_requests += 1;
+            self.slots[idx].ngram_pool.reset();
             self.slots[idx].last_used = self.clock;
             return Some((idx, 0));
         }
@@ -1085,19 +1419,33 @@ impl SessionPool {
     }
 
     fn take_slot(&mut self, prompt_ids: &[usize], model: Option<&NativeModel>) -> Option<(usize, NativeSession)> {
-        let (idx, _) = self.pick_available_slot(prompt_ids, model)?;
+        let (idx, lcp) = self.pick_available_slot(prompt_ids, model)?;
+        if lcp == 0 {
+            self.slots[idx].ngram_pool.reset();
+        }
+        self.warm_ngram_slot(idx, prompt_ids);
         let sess = self.slots[idx].session.take()?;
         self.slots[idx].last_pos = sess.pos;
         self.slots[idx].last_cached_len = sess.cached_ids.len();
+        self.slots[idx].last_kv_bytes = sess.kv.byte_size();
         Some((idx, sess))
     }
 
     fn return_slot(&mut self, idx: usize, sess: NativeSession) {
         if let Some(slot) = self.slots.get_mut(idx) {
+            if sess.cached_ids.len() > 4 {
+                slot.ngram_pool.ingest_span(&sess.cached_ids);
+                slot.ngram_pool.record_round(0, 0);
+            }
             slot.last_pos = sess.pos;
             slot.last_cached_len = sess.cached_ids.len();
+            slot.last_kv_bytes = sess.kv.byte_size();
             slot.session = Some(sess);
         }
+        let (host_b, active_toks, cold_b) = self.kv_memory_snapshot();
+        let tel = gpu_probe::global_telemetry();
+        tel.set_ngram_cache_bytes(self.ngram_cache_bytes() as u64);
+        tel.update_kv_cache(0, host_b, cold_b, active_toks);
     }
 
     pub fn status_json(&self) -> String {
@@ -1119,7 +1467,7 @@ impl SessionPool {
         };
         let ssd_bytes: usize = self.spilled.iter().map(|e| e.bytes).sum();
         format!(
-            "{{\"slot_count\":{},\"total_requests\":{},\"prefix_hits\":{},\"prefix_forks\":{},\"ssd_spills\":{},\"ssd_reloads\":{},\"ssd_spilled_slots\":{},\"ssd_spilled_bytes\":{},\"hit_rate_pct\":{:.1},\"slots\":[{}]}}",
+            "{{\"slot_count\":{},\"total_requests\":{},\"prefix_hits\":{},\"prefix_forks\":{},\"ssd_spills\":{},\"ssd_reloads\":{},\"ssd_spilled_slots\":{},\"ssd_spilled_bytes\":{},\"ngram_cache_bytes\":{},\"ngram_used\":{},\"hit_rate_pct\":{:.1},\"slots\":[{}]}}",
             self.slots.len(),
             self.total_requests,
             self.prefix_hits,
@@ -1128,6 +1476,8 @@ impl SessionPool {
             self.ssd_reloads,
             self.spilled.len(),
             ssd_bytes,
+            self.ngram_cache_bytes(),
+            self.ngram_used(),
             hit_pct,
             items.join(",")
         )
@@ -1210,6 +1560,7 @@ pub struct BatchStats {
 
 impl BatchStats {
     pub fn enter_request(&self) -> usize {
+        gpu_probe::global_telemetry().request_started();
         let cur = self.in_flight.fetch_add(1, Ordering::AcqRel) + 1;
         let mut prev = self.max_batch_size.load(Ordering::Relaxed);
         while cur > prev {
@@ -1231,6 +1582,7 @@ impl BatchStats {
         self.total_requests.fetch_add(1, Ordering::Relaxed);
         self.total_batches.fetch_add(1, Ordering::Relaxed);
         self.total_tokens.fetch_add(gen_tokens as u64, Ordering::Relaxed);
+        gpu_probe::global_telemetry().request_finished();
     }
 
     pub fn to_json(&self) -> String {
@@ -1455,6 +1807,19 @@ pub fn spawn_openai_server(cfg: ServeConfig) -> Result<RunningOpenAiServer, Stri
         ),
     );
 
+    let tel = gpu_probe::global_telemetry();
+    tel.set_server_port(port);
+    tel.set_model_info(&model.name, &model.arch, model.is_moe, model.ctx as u32);
+    tel.set_kv_format(cfg.kv_quant.as_str());
+    tel.set_spec_method("ngram-mod");
+    tel.set_ngram_cache_bytes(pool.ngram_cache_bytes() as u64);
+    let (host_kv_b, active_toks, cold_kv_b) = pool.kv_memory_snapshot();
+    let gpu_kv_b = model
+        .cuda_status()
+        .map(|(_, _, kv_mb)| (kv_mb as u64).saturating_mul(1024 * 1024))
+        .unwrap_or(0);
+    tel.update_kv_cache(gpu_kv_b, host_kv_b, cold_kv_b, active_toks);
+
     let gpu_name = gpu_probe::probe_gpu().name;
     let state = Arc::new(OpenAiServerState {
         model,
@@ -1473,6 +1838,7 @@ pub fn spawn_openai_server(cfg: ServeConfig) -> Result<RunningOpenAiServer, Stri
 
     let st_bg = Arc::clone(&state);
     let handle = thread::spawn(move || {
+        let _endpoint_guard = gpu_probe::EndpointRegistryGuard::register(port).ok();
         while !st_bg.shutdown.load(Ordering::Relaxed) {
             match listener.accept() {
                 Ok((stream, _)) => {
@@ -1882,6 +2248,11 @@ fn handle_openai_conn(stream: TcpStream, state: Arc<OpenAiServerState>) -> io::R
         return write_http_json(&mut writer, "200 OK", &state.cors_origin, &state.batch.to_json());
     }
 
+    if method == "GET" && (path == "/v1/telemetry" || path == "/betelgeuse/telemetry") {
+        let j = gpu_probe::global_telemetry().to_betelgeuse_json();
+        return write_http_json(&mut writer, "200 OK", &state.cors_origin, &j);
+    }
+
     if method == "POST" && path == "/mcp" {
         let pool_json = {
             let pool = state.pool.lock().unwrap_or_else(|e| e.into_inner());
@@ -1899,6 +2270,8 @@ fn handle_openai_conn(stream: TcpStream, state: Arc<OpenAiServerState>) -> io::R
             let (txt, _, st) = state.model.generate_with_session(sess, &ids, max_tok, &sp, |_| true);
             drop(lease);
             bg.finish(st.gen_tokens);
+            let fin_reason = if st.gen_tokens >= max_tok { "length" } else { "stop" };
+            record_completion_telemetry(&state, &st, fin_reason);
             Ok(txt)
         };
         match crate::mcp::handle_mcp_jsonrpc_with_gen(
@@ -1964,16 +2337,8 @@ fn handle_openai_conn(stream: TcpStream, state: Arc<OpenAiServerState>) -> io::R
 
     if method == "POST" && path == "/v1/chat/completions" {
         let keys = index_top_level_keys(&body);
-        let mut msgs = keys
-            .get("messages")
-            .map(|&p| parse_messages_array_at(&body, p))
-            .unwrap_or_default();
-        if msgs.is_empty() {
-            if let Some(p) = keys.get("prompt").and_then(|&o| json_str_at(&body, o)) {
-                msgs.push(("user".to_string(), p));
-            }
-        }
-        if msgs.is_empty() {
+        let mut chat_req = parse_chat_completion_request_with_keys(&body, &keys);
+        if chat_req.messages.is_empty() {
             return write_http_json(
                 &mut writer,
                 "400 Bad Request",
@@ -1981,55 +2346,10 @@ fn handle_openai_conn(stream: TcpStream, state: Arc<OpenAiServerState>) -> io::R
                 "{\"error\":{\"message\":\"messages array is empty\"}}",
             );
         }
-        let max_tokens = keys
-            .get("max_tokens")
-            .and_then(|&o| json_f64_at(&body, o))
-            .or_else(|| keys.get("max_completion_tokens").and_then(|&o| json_f64_at(&body, o)))
-            .map(|v| (v as usize).clamp(1, 192_000))
-            .unwrap_or(256);
-        let stream_mode = keys
-            .get("stream")
-            .and_then(|&o| json_bool_at(&body, o))
-            .unwrap_or(false);
-        let sample = SampleParams {
-            temperature: keys
-                .get("temperature")
-                .and_then(|&o| json_f64_at(&body, o))
-                .unwrap_or(0.0)
-                .max(0.0) as f32,
-            top_k: keys
-                .get("top_k")
-                .and_then(|&o| json_f64_at(&body, o))
-                .map(|v| v.max(0.0) as usize)
-                .unwrap_or(40),
-            top_p: keys
-                .get("top_p")
-                .and_then(|&o| json_f64_at(&body, o))
-                .unwrap_or(0.95)
-                .clamp(0.01, 1.0) as f32,
-            min_p: keys
-                .get("min_p")
-                .and_then(|&o| json_f64_at(&body, o))
-                .unwrap_or(0.0)
-                .clamp(0.0, 0.99) as f32,
-            repeat_penalty: keys
-                .get("repetition_penalty")
-                .and_then(|&o| json_f64_at(&body, o))
-                .or_else(|| keys.get("repeat_penalty").and_then(|&o| json_f64_at(&body, o)))
-                .unwrap_or(1.0)
-                .clamp(0.5, 2.5) as f32,
-            repeat_last_n: 64,
-            seed: keys
-                .get("seed")
-                .and_then(|&o| json_f64_at(&body, o))
-                .map(|v| v.max(0.0) as u64)
-                .unwrap_or(42),
-            stop_strings: keys
-                .get("stop")
-                .map(|&o| parse_stop_list_at(&body, o))
-                .unwrap_or_default(),
-        };
-        let mut grammar_opt = match keys
+        let max_tokens = chat_req.max_tokens;
+        let stream_mode = chat_req.stream;
+        let sample = chat_req.sample.clone();
+        let grammar_opt = match keys
             .get("response_format")
             .map(|&o| parse_response_format_at(&body, o))
             .transpose()
@@ -2072,7 +2392,7 @@ fn handle_openai_conn(stream: TcpStream, state: Arc<OpenAiServerState>) -> io::R
                 .map(|s| s.trim())
                 .unwrap_or("");
             if !inner.is_empty() {
-                crate::mcp::inject_tools_prompt(&mut msgs, &tools_raw, tool_choice.as_deref());
+                crate::mcp::inject_tools_prompt(&mut chat_req.messages, &tools_raw, tool_choice.as_deref());
                 true
             } else {
                 false
@@ -2080,8 +2400,29 @@ fn handle_openai_conn(stream: TcpStream, state: Arc<OpenAiServerState>) -> io::R
         } else {
             false
         };
+        let eff_reasoning_effort = if chat_req.is_reasoning_disabled() {
+            Some("none")
+        } else {
+            chat_req.reasoning_effort.as_deref()
+        };
+        let reasoning_guard_opt = if !chat_req.is_reasoning_disabled() {
+            chat_req
+                .reasoning_budget
+                .and_then(|b| build_reasoning_budget_guard(&state.model, b))
+        } else {
+            None
+        };
+        let mut composite = CompositeConstraint {
+            grammar: grammar_opt,
+            reasoning: reasoning_guard_opt,
+        };
         let req_id = format!("chatcmpl-nano-{}", state.req_seq.fetch_add(1, Ordering::Relaxed));
-        let ids = state.model.format_chat(&msgs);
+        let ids = format_chat_with_reasoning(
+            &state.model,
+            &chat_req.messages,
+            eff_reasoning_effort,
+            has_tools,
+        );
         let batch_guard = BatchGuard::new(&state.batch);
 
         let Some(mut lease) = SlotLease::acquire(&state, &ids) else {
@@ -2095,9 +2436,11 @@ fn handle_openai_conn(stream: TcpStream, state: Arc<OpenAiServerState>) -> io::R
         };
         let slot_idx = lease.slot_idx;
         let sess = lease.session_mut();
-        let constraint: Option<&mut dyn TokenConstraint> = grammar_opt
-            .as_mut()
-            .map(|g| g as &mut dyn TokenConstraint);
+        let constraint: Option<&mut dyn TokenConstraint> = if composite.is_active() {
+            Some(&mut composite as &mut dyn TokenConstraint)
+        } else {
+            None
+        };
         if stream_mode {
             write!(
                 writer,
@@ -2147,6 +2490,7 @@ fn handle_openai_conn(stream: TcpStream, state: Arc<OpenAiServerState>) -> io::R
             } else {
                 "stop"
             };
+            record_completion_telemetry(&state, &st, finish_reason);
             if write_ok {
                 if !tool_calls.is_empty() {
                     let tc_chunk = format!(
@@ -2197,6 +2541,7 @@ fn handle_openai_conn(stream: TcpStream, state: Arc<OpenAiServerState>) -> io::R
             } else {
                 "stop"
             };
+            record_completion_telemetry(&state, &st, finish_reason);
             let tc_field = if !tool_calls.is_empty() {
                 format!(",\"tool_calls\":{}", crate::mcp::tool_calls_to_json(&tool_calls))
             } else {
@@ -2229,8 +2574,46 @@ fn handle_openai_conn(stream: TcpStream, state: Arc<OpenAiServerState>) -> io::R
         &mut writer,
         "404 Not Found",
         &state.cors_origin,
-        "{\"error\":{\"message\":\"Unknown endpoint (use /health, /v1/models, /v1/loras, /v1/sessions, /v1/batch/stats, /v1/chat/completions, /v1/preflight, /mcp)\"}}",
+        "{\"error\":{\"message\":\"Unknown endpoint (use /health, /v1/models, /v1/loras, /v1/sessions, /v1/batch/stats, /v1/telemetry, /betelgeuse/telemetry, /v1/chat/completions, /v1/preflight, /mcp)\"}}",
     )
+}
+
+fn record_completion_telemetry(
+    state: &OpenAiServerState,
+    st: &crate::native_llm::NativeStats,
+    finish_reason: &str,
+) {
+    let tel = gpu_probe::global_telemetry();
+    let prompt_ms = st.prefill_ms.round().max(0.0) as u64;
+    let gen_ms = st.decode_ms.round().max(0.0) as u64;
+    tel.record_request(
+        st.prompt_tokens as u64,
+        st.cached_prefix_tokens as u64,
+        st.gen_tokens as u64,
+        prompt_ms,
+        gen_ms,
+        st.spec_proposed > 0,
+        finish_reason,
+    );
+    if st.spec_proposed > 0 {
+        tel.record_speculative_round(
+            st.spec_proposed.min(u32::MAX as usize) as u32,
+            st.spec_proposed as u64,
+            st.spec_accepted as u64,
+            0,
+            gen_ms,
+        );
+    }
+    let gpu_kv_b = state
+        .model
+        .cuda_status()
+        .map(|(_, _, kv_mb)| (kv_mb as u64).saturating_mul(1024 * 1024))
+        .unwrap_or(0);
+    if let Ok(pool) = state.pool.try_lock() {
+        let (host_b, active_toks, cold_b) = pool.kv_memory_snapshot();
+        tel.update_kv_cache(gpu_kv_b, host_b, cold_b, active_toks);
+        tel.set_ngram_cache_bytes(pool.ngram_cache_bytes() as u64);
+    }
 }
 
 // ============================================================================
@@ -2327,6 +2710,10 @@ pub fn run_embed_stdio_with_opts(
                                 }
                             }
                         }
+                        let tel = gpu_probe::global_telemetry();
+                        tel.set_model_info(&m.name, &m.arch, m.is_moe, m.ctx as u32);
+                        tel.set_kv_format(kv_q.as_str());
+                        tel.update_kv_cache(0, sess.kv.byte_size() as u64, 0, 0);
                         emit(&format!(
                             "{{\"ev\":\"loaded\",\"name\":{},\"arch\":{},\"isMoe\":{},\"layers\":{},\"dim\":{},\"vocab\":{},\"ctx\":{},\"kvQuant\":{},\"cuda\":{},\"loras\":{},\"ms\":{:.1}}}",
                             json_escape(&m.name),
@@ -2506,17 +2893,38 @@ pub fn run_embed_stdio_with_opts(
                     seed: json_f64(s, "seed").map(|v| v.max(0.0) as u64).unwrap_or(42),
                     stop_strings: parse_stop_list(s),
                 };
-                let mut grammar_opt = match parse_response_format(s) {
+                let grammar_opt = match parse_response_format(s) {
                     Ok(g) => g,
                     Err(e) => {
                         emit(&format!("{{\"ev\":\"error\",\"message\":{}}}", json_escape(&e)));
                         continue;
                     }
                 };
-                let constraint: Option<&mut dyn TokenConstraint> = grammar_opt
-                    .as_mut()
-                    .map(|g| g as &mut dyn TokenConstraint);
-                let ids = m.format_chat(&msgs);
+                let parsed_r = parse_chat_completion_request(s);
+                let eff_effort = if parsed_r.is_reasoning_disabled() {
+                    Some("none")
+                } else {
+                    parsed_r.reasoning_effort.as_deref()
+                };
+                let reasoning_guard_opt = if !parsed_r.is_reasoning_disabled() {
+                    parsed_r
+                        .reasoning_budget
+                        .and_then(|b| build_reasoning_budget_guard(m, b))
+                } else {
+                    None
+                };
+                let mut composite = CompositeConstraint {
+                    grammar: grammar_opt,
+                    reasoning: reasoning_guard_opt,
+                };
+                let constraint: Option<&mut dyn TokenConstraint> = if composite.is_active() {
+                    Some(&mut composite as &mut dyn TokenConstraint)
+                } else {
+                    None
+                };
+                let ids = format_chat_with_reasoning(m, &msgs, eff_effort, false);
+                let tel = gpu_probe::global_telemetry();
+                tel.request_started();
                 let (_txt, _logits, st) = m.generate_with_session_constrained(
                     sess,
                     &ids,
@@ -2528,6 +2936,17 @@ pub fn run_embed_stdio_with_opts(
                         true
                     },
                 );
+                tel.request_finished();
+                tel.record_request(
+                    st.prompt_tokens as u64,
+                    st.cached_prefix_tokens as u64,
+                    st.gen_tokens as u64,
+                    st.prefill_ms.round().max(0.0) as u64,
+                    st.decode_ms.round().max(0.0) as u64,
+                    st.spec_proposed > 0,
+                    if st.gen_tokens >= max_tokens { "length" } else { "stop" },
+                );
+                tel.update_kv_cache(0, sess.kv.byte_size() as u64, 0, sess.pos as u64);
                 emit(&format!(
                     "{{\"ev\":\"done\",\"tokens\":{},\"cachedPrefix\":{},\"ttftMs\":{:.1},\"decodeMs\":{:.1},\"tokPerSec\":{:.2},\"ctxUsed\":{},\"ctxMax\":{},\"kvQuant\":{},\"rssMB\":{:.1}}}",
                     st.gen_tokens,
@@ -2717,5 +3136,274 @@ mod tests {
         bs.leave_request(12);
         let j = bs.to_json();
         assert!(j.contains("\"max_concurrent_batch\":2") && j.contains("\"total_tokens\":22"));
+    }
+
+    #[test]
+    fn parse_reasoning_effort_enable_thinking_and_budget() {
+        // Explicit reasoning_effort: "none"
+        let r1 = parse_chat_completion_request(
+            r#"{"messages":[{"role":"user","content":"2+2?"}],"reasoning_effort":"none","reasoning_budget":128}"#,
+        );
+        assert_eq!(r1.reasoning_effort.as_deref(), Some("none"));
+        assert_eq!(r1.reasoning_budget, Some(128));
+        assert!(r1.is_reasoning_disabled());
+
+        // chat_template_kwargs.enable_thinking: false maps to reasoning_effort = "none"
+        let r2 = parse_chat_completion_request(
+            r#"{"messages":[{"role":"user","content":"hi"}],"chat_template_kwargs":{"enable_thinking":false},"reasoning_budget":64}"#,
+        );
+        assert_eq!(r2.enable_thinking, Some(false));
+        assert_eq!(r2.reasoning_effort.as_deref(), Some("none"));
+        assert_eq!(r2.reasoning_budget, Some(64));
+        assert!(r2.is_reasoning_disabled());
+
+        // Explicit reasoning levels: off, low, medium, high, xhigh
+        for lvl in ["off", "low", "medium", "high", "xhigh"] {
+            let body = format!(
+                r#"{{"messages":[{{"role":"user","content":"x"}}],"reasoning_effort":"{}","reasoning_budget":256}}"#,
+                lvl
+            );
+            let parsed = parse_chat_completion_request(&body);
+            assert_eq!(parsed.reasoning_effort.as_deref(), Some(lvl));
+            assert_eq!(parsed.reasoning_budget, Some(256));
+            assert_eq!(parsed.is_reasoning_disabled(), lvl == "off");
+        }
+
+        // reasoning_budget: 0 disables reasoning
+        let r0 = parse_chat_completion_request(
+            r#"{"messages":[{"role":"user","content":"hi"}],"reasoning_budget":0}"#,
+        );
+        assert_eq!(r0.reasoning_budget, Some(0));
+        assert!(r0.is_reasoning_disabled());
+    }
+
+    #[test]
+    fn session_pool_per_slot_ngram_isolation_and_live_telemetry_json() {
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("model")
+            .join("js-nano.q4_0.gguf");
+        if !path.exists() {
+            return;
+        }
+        let m = NativeModel::load_gguf(&path).expect("load js-nano");
+        let mut pool = SessionPool::with_ssd_dir_loras_and_ngram(
+            &m,
+            KvQuant::NvFp4,
+            2,
+            None,
+            &[],
+            1 << 14,
+        );
+        // 2 slots * (1 << 14) * sizeof(i32)
+        assert_eq!(pool.ngram_cache_bytes(), 2 * (1 << 14) * std::mem::size_of::<i32>());
+
+        // User A warms a private continuation into Slot A's isolated NgramModPool
+        let span_a = [10usize, 20, 30, 40, 50, 60, 70, 80, 90, 100];
+        let (sa, _) = pool.select_slot(&span_a);
+        let mut sess_a = pool.slots[sa].session.take().unwrap();
+        sess_a.cached_ids = span_a.to_vec();
+        sess_a.pos = span_a.len();
+        pool.return_slot(sa, sess_a);
+
+        // Slot A itself benefits from its own warmed NgramModPool!
+        let mut draft_a = Vec::new();
+        let n_prop_a = pool.propose_ngram_slot(sa, &[10, 20, 30, 40], &mut draft_a);
+        assert_eq!(n_prop_a, 6, "same-slot NgramModPool must self-chain 6 tokens");
+        assert_eq!(draft_a, vec![50, 60, 70, 80, 90, 100]);
+
+        // User B (disjoint conversation on Slot B) MUST NOT see User A's private n-grams!
+        let span_b = [111usize, 112, 113, 114, 115, 116];
+        let (sb, lcp_b) = pool.select_slot(&span_b);
+        assert_ne!(sa, sb);
+        assert_eq!(lcp_b, 0);
+        let mut draft_b = Vec::new();
+        let n_prop_b = pool.propose_ngram_slot(sb, &[10, 20, 30, 40], &mut draft_b);
+        assert_eq!(n_prop_b, 0, "Slot B must NOT leak Slot A's private n-grams");
+
+        // Reassigning Slot A via LRU eviction (lcp == 0) to User C must wipe Slot A's old n-grams!
+        let mut sess_b = pool.slots[sb].session.take().unwrap();
+        sess_b.cached_ids = span_b.to_vec();
+        sess_b.pos = span_b.len();
+        pool.return_slot(sb, sess_b);
+        let span_c = [201usize, 202, 203, 204, 205, 206];
+        let (sc, lcp_c) = pool.select_slot(&span_c);
+        assert_eq!(sc, sa, "LRU slot A should be evicted for User C");
+        assert_eq!(lcp_c, 0);
+        let mut draft_c = Vec::new();
+        let n_prop_c = pool.propose_ngram_slot(sc, &[10, 20, 30, 40], &mut draft_c);
+        assert_eq!(n_prop_c, 0, "Reassigned slot with lcp=0 must reset its isolated NgramModPool");
+
+        let status = pool.status_json();
+        assert!(status.contains(&format!("\"ngram_cache_bytes\":{}", pool.ngram_cache_bytes())));
+        assert!(status.contains("\"ngram_used\":"));
+
+        // Populate global telemetry and verify Betelgeuse schema v1 JSON output
+        let tel = gpu_probe::global_telemetry();
+        tel.set_model_info(&m.name, &m.arch, m.is_moe, m.ctx as u32);
+        tel.set_kv_format(KvQuant::NvFp4.as_str());
+        tel.set_spec_method("ngram-mod");
+        tel.set_ngram_cache_bytes(pool.ngram_cache_bytes() as u64);
+        let (host_b, active_toks, cold_b) = pool.kv_memory_snapshot();
+        tel.update_kv_cache(0, host_b, cold_b, active_toks);
+        tel.request_started();
+        tel.request_finished();
+        tel.record_request(24, 10, 16, 12, 80, true, "stop");
+
+        let json = tel.to_betelgeuse_json();
+        assert!(json.contains("\"schema_version\":1"));
+        assert!(json.contains(&format!("\"name\":{}", json_escape(&m.name))));
+        assert!(json.contains(&format!("\"arch\":{}", json_escape(&m.arch))));
+        assert!(json.contains("\"format\":\"nvfp4\""));
+        assert!(json.contains("\"method\":\"ngram-mod\""));
+        assert!(json.contains(&format!("\"ngram_cache_bytes\":{}", pool.ngram_cache_bytes())));
+        assert!(json.contains("\"recent_requests\":[{"));
+        assert!(json.contains("\"finish_reason\":\"stop\""));
+    }
+
+    #[test]
+    fn composite_constraint_reasoning_budget_and_json_grammar_no_deadlock() {
+        // Synthesize a minimal GGUF with `<think>`, `</think>`, ASCII JSON chars, and multi-byte UTF-8 pieces
+        let mut buf: Vec<u8> = Vec::new();
+        let w_u32 = |b: &mut Vec<u8>, v: u32| b.extend_from_slice(&v.to_le_bytes());
+        let w_u64 = |b: &mut Vec<u8>, v: u64| b.extend_from_slice(&v.to_le_bytes());
+        let w_str = |b: &mut Vec<u8>, s: &str| {
+            b.extend_from_slice(&(s.len() as u64).to_le_bytes());
+            b.extend_from_slice(s.as_bytes());
+        };
+        let kv_str = |b: &mut Vec<u8>, k: &str, v: &str| { w_str(b, k); w_u32(b, 8); w_str(b, v); };
+        let kv_u32 = |b: &mut Vec<u8>, k: &str, v: u32| { w_str(b, k); w_u32(b, 4); w_u32(b, v); };
+
+        let mut toks: Vec<String> = vec![
+            "<pad>".into(), "<s>".into(), "</s>".into(),
+            "<think>".into(), "</think>".into(),
+            "<0xC3>".into(), "<0xA9>".into(),
+        ];
+        let mut ttypes: Vec<u32> = vec![3, 3, 3, 3, 3, 6, 6];
+        for c in 0x20u8..=0x7Eu8 {
+            toks.push((c as char).to_string());
+            ttypes.push(1);
+        }
+        let d = 8usize;
+        let vocab = toks.len();
+        let tensors: Vec<(&str, Vec<usize>, Vec<f32>)> = vec![
+            ("token_embd.weight", vec![d, vocab], vec![0.01f32; d * vocab]),
+            ("output_norm.weight", vec![d], vec![1.0f32; d]),
+            ("blk.0.attn_norm.weight", vec![d], vec![1.0f32; d]),
+            ("blk.0.attn_q.weight", vec![d, d], vec![0.01f32; d * d]),
+            ("blk.0.attn_k.weight", vec![d, d], vec![0.01f32; d * d]),
+            ("blk.0.attn_v.weight", vec![d, d], vec![0.01f32; d * d]),
+            ("blk.0.attn_output.weight", vec![d, d], vec![0.01f32; d * d]),
+            ("blk.0.ffn_norm.weight", vec![d], vec![1.0f32; d]),
+            ("blk.0.ffn_gate.weight", vec![d, d], vec![0.01f32; d * d]),
+            ("blk.0.ffn_up.weight", vec![d, d], vec![0.01f32; d * d]),
+            ("blk.0.ffn_down.weight", vec![d, d], vec![0.01f32; d * d]),
+        ];
+        buf.extend_from_slice(b"GGUF");
+        w_u32(&mut buf, 3);
+        w_u64(&mut buf, tensors.len() as u64);
+        w_u64(&mut buf, 10);
+        kv_str(&mut buf, "general.architecture", "llama");
+        kv_str(&mut buf, "general.name", "CompositeConstraint-Test");
+        kv_u32(&mut buf, "llama.block_count", 1);
+        kv_u32(&mut buf, "llama.embedding_length", d as u32);
+        kv_u32(&mut buf, "llama.attention.head_count", 2);
+        kv_u32(&mut buf, "llama.attention.head_count_kv", 2);
+        kv_u32(&mut buf, "tokenizer.ggml.bos_token_id", 1);
+        kv_u32(&mut buf, "tokenizer.ggml.eos_token_id", 2);
+        w_str(&mut buf, "tokenizer.ggml.tokens");
+        w_u32(&mut buf, 9);
+        w_u32(&mut buf, 8);
+        w_u64(&mut buf, toks.len() as u64);
+        for t in &toks { w_str(&mut buf, t); }
+        w_str(&mut buf, "tokenizer.ggml.token_type");
+        w_u32(&mut buf, 9);
+        w_u32(&mut buf, 4);
+        w_u64(&mut buf, ttypes.len() as u64);
+        for &tt in &ttypes { w_u32(&mut buf, tt); }
+        let mut rel_off = 0u64;
+        let mut offsets = Vec::with_capacity(tensors.len());
+        for (name, dims, data) in &tensors {
+            w_str(&mut buf, name);
+            w_u32(&mut buf, dims.len() as u32);
+            for &dv in dims { w_u64(&mut buf, dv as u64); }
+            w_u32(&mut buf, 0);
+            w_u64(&mut buf, rel_off);
+            offsets.push(rel_off as usize);
+            let nb = (data.len() * 4) as u64;
+            rel_off = (rel_off + nb + 31) & !31;
+        }
+        while buf.len() % 32 != 0 { buf.push(0); }
+        let base = buf.len();
+        buf.resize(base + rel_off as usize, 0);
+        for (i, (_, _, data)) in tensors.iter().enumerate() {
+            let off = base + offsets[i];
+            for (j, &fv) in data.iter().enumerate() {
+                buf[off + j * 4..off + j * 4 + 4].copy_from_slice(&fv.to_le_bytes());
+            }
+        }
+        let tmp_path = std::env::temp_dir().join(format!(
+            "nanojsllm_composite_constraint_test_{}.gguf",
+            std::process::id()
+        ));
+        std::fs::write(&tmp_path, &buf).expect("write composite test gguf");
+        let m = NativeModel::load_gguf(&tmp_path).expect("load composite test gguf");
+
+        let grammar = parse_response_format(
+            r#"{"response_format":{"type":"json_schema","json_schema":{"name":"r","schema":{"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"]}}}}"#,
+        )
+        .unwrap()
+        .expect("compiled json grammar");
+        let think_open_id = 3usize;
+        let think_close_id = 4usize;
+        let utf8_lead_id = 5usize; // <0xC3> (first byte of 'é')
+        let utf8_cont_id = 6usize; // <0xA9> (continuation byte of 'é')
+        let a_id = m.tokens.iter().position(|t| t == "a").unwrap();
+        let lbrace_id = m.tokens.iter().position(|t| t == "{").unwrap();
+
+        let mut comp = CompositeConstraint {
+            grammar: Some(grammar),
+            reasoning: Some(ReasoningBudgetGuard::new(1, &[think_close_id])),
+        };
+
+        // 1. While Inactive: <think> must NOT be masked out by JSON grammar!
+        let mut logits = vec![0.0f32; m.vocab];
+        logits[think_open_id] = 5.0;
+        comp.mask_logits(&m, &mut logits);
+        assert!(logits[think_open_id].is_finite(), "<think> must stay unmasked before reasoning closes");
+        assert!(!comp.accept_token(&m, think_open_id));
+
+        // 2. While InReasoning (budget=1): emitting partial UTF-8 lead byte <0xC3> exhausts budget -> WaitingUtf8Boundary
+        logits.fill(0.0);
+        logits[utf8_lead_id] = 5.0;
+        comp.mask_logits(&m, &mut logits);
+        assert!(logits[utf8_lead_id].is_finite(), "reasoning token must stay unmasked");
+        assert!(!comp.accept_token(&m, utf8_lead_id));
+        assert_eq!(comp.reasoning.as_ref().unwrap().state(), ReasoningGuardState::WaitingUtf8Boundary);
+
+        // 3. On WaitingUtf8Boundary: continuation argmax <0xA9> stays unmasked (NOT prematurely forced or deadlocked by JSON grammar!)
+        logits.fill(0.0);
+        logits[utf8_cont_id] = 5.0;
+        comp.mask_logits(&m, &mut logits);
+        assert!(logits[utf8_cont_id].is_finite(), "UTF-8 continuation byte must stay unmasked during WaitingUtf8Boundary");
+        assert!(!comp.accept_token(&m, utf8_cont_id));
+        assert_eq!(comp.reasoning.as_ref().unwrap().state(), ReasoningGuardState::ForcingClose);
+
+        // 4. On ForcingClose: </think> forced close token stays unmasked (NOT masked out by JSON grammar!)
+        logits.fill(0.0);
+        logits[a_id] = 5.0;
+        comp.mask_logits(&m, &mut logits);
+        assert!(logits[think_close_id].is_finite(), "</think> forced close token must NOT be masked out by JSON grammar");
+        assert!(logits[a_id].is_infinite(), "non-close tokens must be masked during ForcingClose");
+        assert!(!comp.accept_token(&m, think_close_id), "</think> must close reasoning without corrupting JSON grammar");
+        assert_eq!(comp.reasoning.as_ref().unwrap().state(), ReasoningGuardState::Closed);
+
+        // 5. Once Closed: JSON grammar activates cleanly -> '{' allowed, 'a' masked out!
+        logits.fill(0.0);
+        comp.mask_logits(&m, &mut logits);
+        assert!(logits[lbrace_id].is_finite(), "'{{' must be allowed once reasoning is Closed");
+        assert!(logits[a_id].is_infinite(), "'a' must be masked out by JSON grammar once reasoning is Closed");
+
+        let _ = std::fs::remove_file(&tmp_path);
     }
 }

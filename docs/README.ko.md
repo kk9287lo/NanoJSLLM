@@ -12,14 +12,14 @@
 
 | 영역 | 세부 사항 |
 | --- | --- |
-| 아키텍처 | 미공개 및 미래 Transformer·하이브리드 모델을 위한 아키텍처 비종속 구조 자동 탐색(LayerNorm/RMSNorm, Parallel Attn+FFN, Dual MoE+Dense FFN, 레이어별 NoPE, 분할 2D/3D MLA, 공유 K=V, QK/V-Norm, 벡터 LayerScale, linear/FFN/router/head 바이어스) 및 검증된 지원 모델: NVIDIA Nemotron-3.5(`nemotron_h_moe`) 및 DFlash(`dflash`), Llama 2/3/4, Mistral/Ministral-3/Mixtral, Phi-3/4, Qwen 2/2.5/3/3.5/4(`qwen4exp`), LLM-jp 4.1 Thinking, MiniCPM5 MoE, PLaMo-3, Inkling-2/Loop, Gemma 2/3/4, DeepSeek V2/V3/R1, LFM2/2.5/3, Granite 3/4/5, PrismML `Ternary-Bonsai`(`PTQ1_0` + FWHT), BitNet b1.58(`I2_S`), GPT-2, BERT, RWKV (Pure-JS 및 Pure-Rust 모두 지원) |
-| 양자화 (실행 가능 포맷 34종) | `F32`, `F16`, `BF16`, `F8_E4M3`, `F8_E5M2`, `I8`, `Q8_0`, `Q8_1`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `Q8_K`, `IQ4_NL`, `IQ4_XS`, `IQ3_XXS`, `IQ3_S`, `IQ2_XXS`, `IQ2_XS`, `IQ2_S`, `IQ1_S`, `IQ1_M`, `TQ1_0`, `TQ2_0`, `I2_S`, `PTQ1_0`, `MXFP4`, `NVFP4`, `Q2_0_g64` (인코딩 가능 dtype 15종 + 혼합 정밀도 `QUANT_RECIPES` 9종, Pure-Rust는 `MXFP4`/`NVFP4`/`PTQ1_0` 포함 네이티브 GGUF dtype 17종 지원) |
+| 아키텍처 | 미공개 및 미래 Transformer·하이브리드 모델을 위한 아키텍처 비종속 구조 자동 탐색(LayerNorm/RMSNorm, Parallel Attn+FFN, Dual MoE+Dense FFN, 레이어별 NoPE, 분할 2D/3D MLA, 공유 K=V, QK/V-Norm, 벡터 LayerScale, linear/FFN/router/head 바이어스) 및 검증된 지원 모델: 네이티브 `qwen4exp`(Hyper-Connections, QSA `kpool=4`, GDN `sigmoid`, PLE N-Gram), Muse-Glimmer ATEM(`--reasoning off` + UTF-8 안전 `ReasoningBudgetGuard`), `INK2LAT2`/`CISA` Joint KV Latent Attention + `Ink2RoutingConveyor`, NVIDIA Nemotron-3.5(`nemotron_h_moe`) 및 DFlash(`dflash`), Llama 2/3/4, Mistral/Ministral-3/Mixtral, Phi-3/4, Qwen 2/2.5/3/3.5/4, LLM-jp 4.1 Thinking, MiniCPM5 MoE, PLaMo-3, Inkling-2/Loop, Gemma 2/3/4, DeepSeek V2/V3/R1, LFM2/2.5/3, Granite 3/4/5, PrismML `Ternary-Bonsai`(`PTQ1_0` + FWHT), BitNet b1.58(`I2_S`), GPT-2, BERT, RWKV (Pure-JS 및 Pure-Rust 모두 지원) |
+| 양자화 (GGUF 포맷 39종) | `F32`, `F16`, `BF16`, `F8_E4M3`, `F8_E5M2`, `I8`, `Q1_0`, `Q2_0`, `Q8_0`, `Q8_1`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `Q8_K`, `IQ4_NL`, `IQ4_XS`, `IQ3_XXS`, `IQ3_S`, `IQ2_XXS`, `IQ2_XS`, `IQ2_S`, `IQ1_S`, `IQ1_M`, `TQ1_0`, `TQ2_0`, `I2_S`, `PTQ1_0`, `MXFP4`, `NVFP4`(동반 `.scale`/`.input_scale` 지원), `FQ4_G256`, `Q2_0_g64` 등 총 39종 GGUF 양자화 포맷(인코딩 가능 dtype 15종 + 혼합 정밀도 `QUANT_RECIPES` 9종, `#![no_std]` UEFI에서 21종 dtype 지원) |
 | 포맷 및 스토리지 | `.gguf`(멀티 샤드 `-NNNNN-of-NNNNN` 스트리밍 및 OPFS 포함), `.safetensors`, `.photon` v1 계층 컨테이너, `llama2.c .bin`, Pure-JS 및 Pure-Rust GGUF `mmproj` 비전(`gemma4uv` / `qwen3vl_merger` / Pixtral / LFM3-VL, 외부 크레이트 없는 PNG/BMP/PPM 디코더), WAV/Log-Mel 오디오 |
-| 가속 및 KV 캐시 | Pure-JS: 지연 컴파일 WebGPU WGSL 파이프라인 85개, 인라인 WASM SIMD128 커널 42개, 락 프리 `WorkerPool`; Pure-Rust 제로 크레이트 멀티 GPU: NVIDIA CUDA PTX 7.0(`dp4a`, 하드웨어 Tensor Core MMA `m16n8k16`, CUDA Graph Capture), Vulkan 1.1+ SPIR-V 1.3 Compute(AMD/Intel/NVIDIA), Apple Metal MSL(macOS), AVX-512 VNNI / AVX2+FMA+F16C / NEON DotProd; `f16`/`q8`/`k8v4` KV 캐시 및 `NJKV2` SSD KV 스냅샷 |
-| 고수준 API, 학습 및 MCP | OpenAI 호환 `createEngine` 및 `--serve`(Continuous Batching `GET /v1/batch/stats`, 네이티브 `tools`/`tool_calls`, 단독 및 Gemma-4 `nextn` MTP/DFlash 추측적 디코딩), MCP 2025-03-26 서버 및 클라이언트(`--mcp-server`, `POST /mcp`, `nanojsllm mcp-server`, `createMcpClient`), Pure-Rust QLoRA/DoRA 트레이너(`--train-lora`, AdamW + RSLoRA + LoRA+ + PEFT/GGUF 내보내기), Transformers.js 호환 `pipeline()`, 스크래치 학습(`Value`, `createMicroGPT`) |
+| 가속 및 KV 캐시 | Pure-JS: 지연 컴파일 WebGPU WGSL 파이프라인 85개, 인라인 WASM SIMD128 커널 42개, 락 프리 `WorkerPool`; Pure-Rust 제로 크레이트 멀티 GPU: NVIDIA CUDA SM86+ INT8 Tensor Core(`mma.sync.aligned.m16n8k32`), PTX 7.0(`dp4a`, MMA `m16n8k16`, CUDA Graph Capture), 비동기 `copy_stream`, 분할 Permanent/Dynamic 8-Class `CRF-LRU` MoE VRAM 뱅크, 크로스 레이어 `Q4O3` Routing Oracle, Vulkan 1.1+ SPIR-V 1.3 Compute(AMD/Intel/NVIDIA), Apple Metal MSL(macOS), AVX-512 VNNI / AVX2+FMA+F16C / NEON DotProd; BasinKV 4.5-bit `NVFP4` 계층형 KV 캐시 + `SPHERE_INT4` 콜드 블록 인덱싱 + CUDA `NVFP4` 지연 슬랩, `f16`/`q8`/`k8v4` KV 캐시 및 `NJKV2` SSD KV 스냅샷 |
+| 고수준 API, 학습 및 MCP | OpenAI 호환 `createEngine` 및 `--serve`(Continuous Batching `GET /v1/batch/stats`, 네이티브 `tools`/`tool_calls`, 제로 스톨 2초 NVML 텔레메트리 `/v1/telemetry`, `/betelgeuse/telemetry`, 인증된 `POST /v1/telemetry/profile`), 추측적 디코딩 스위트(슬롯별 `NgramModPool`, `NgramMapK4V`, `CodePhaseGate`, `DFlash-2` 2단계 합성곱 + 이중선형 셀렉터 + 2304 링, `DSparkMarkovHead`, `SoloSpec` `3D+2`, `ChainedSpecDrafter` 및 정밀 확률 검증), MCP 2025-03-26 서버 및 클라이언트(`--mcp-server`, `POST /mcp`, `nanojsllm mcp-server`, `createMcpClient`), Pure-Rust QLoRA/DoRA 트레이너(`--train-lora`, AdamW + RSLoRA + LoRA+ + PEFT/GGUF 내보내기), Transformers.js 호환 `pipeline()`, 스크래치 학습(`Value`, `createMicroGPT`) |
 | 모델 에디터 | 단일 패스 및 2 GB 초과 스트리밍 `.gguf` / `.safetensors`(`F32`/`F16`/`BF16`/`FP8` + 샤드 분할) 내보내기, 메모리 및 IndexedDB 백업(CRC32/SHA-256), 실행 취소/다시 실행, 15종 dtype + 9종 레시피 재양자화 및 imatrix, 레이어 편집 및 `frankenmerge`, Linear/SLERP/TIES/DARE/Model Stock/DELLA 병합, SVD `extractLoRA`, `abliterate`, `inspectLoRA`, `diffModels`, 포터블 LoRA/DoRA(`finetuneLoRA`, `exportLoRA`, `applyLoRA`, `mergeLoRAs`, `resizeLoRA`) 및 비파괴 런타임 Multi-LoRA/DoRA 핫 스태킹 |
 | 멀티 모델 및 라이브 미디어 | 오프라인 하이브리드 RAG(BM25 + Dense + RRF + 폴더 로더), O(1) LRU 시맨틱 캐시, 추측적 디코딩, 멀티 모델 로더, 적응형 레플리카 풀, Model Council(`createModelCouncil`), 음성 입력/WAV 녹음/TTS/웹캠(`createLiveMedia`) |
-| 보안 | 파싱 전 `.pt` / `.pkl` 차단, AES-256-GCM 모델 암호화, 5계층 프롬프트/RAG/도구 인젝션 방어막(`createInjectionBarrier`), 렐름 격리 `runJsSandboxAsync`, PII 방화벽(`createPrivacyFirewall`), 강화된 `nanojsllm serve` / MCP / Pure-Rust 워크스페이스(심볼릭 링크·ADS·예약 장치명 차단, 제한 샌드박스, 루프백 SSRF/CRLF 가드, HTTPS 전용 원자적 업데이트) 및 PE32+/GPT/FAT32/SHA-256 UEFI 검증([`SECURITY.md`](../SECURITY.md)) |
+| 보안 | 파싱 전 `.pt` / `.pkl` 차단, AES-256-GCM 모델 암호화, 5계층 프롬프트/RAG/도구 인젝션 방어막(`createInjectionBarrier`), 렐름 격리 `runJsSandboxAsync`, PII 방화벽(`createPrivacyFirewall`), 심볼릭 링크 안전 사용자별 `EndpointRegistryGuard`, 56개 버그 적대적 레드팀 강화 패스, 강화된 `nanojsllm serve` / MCP / Pure-Rust 워크스페이스(심볼릭 링크·ADS·예약 장치명 차단, 제한 샌드박스, 루프백 SSRF/CRLF 가드, HTTPS 전용 원자적 업데이트) 및 PE32+/GPT/FAT32/SHA-256 UEFI 검증([`SECURITY.md`](../SECURITY.md)) |
 
 ## 빠른 시작
 
@@ -106,7 +106,7 @@ npm run build
 
 ## Zero-Node 순수 Rust 네이티브 및 베어메탈 UEFI (`nanojsllm-shell` / `BOOTX64.EFI`)
 
-7개 탭 데스크톱 브라우저 엔진, 추론 CLI, OpenAI 서버, MCP 2025-03-26 서버, QLoRA/DoRA 트레이너, 로컬 RAG/Workspace/Editor/Council 메시, 그리고 `#![no_std]` 베어메탈 UEFI OS 이미지 빌더(`BOOTX64.EFI`, 748.0 KB, 범용 멀티벤더 베어메탈 PCIe GPU 엔진, 통합 키보드 `SimpleTextInputEx`+COM1 VT100+PS/2 `i8042`, 마우스/터치 `SimplePointer`+`AbsolutePointer`+PS/2 IntelliMouse, 및 `EFI_USB_IO_PROTOCOL` 라이브 열거 + 부팅 후 USB 핫플러그 재스캔) 전체를 Node.js 0, Chrome 0, 외부 Cargo 크레이트 0으로 실행할 수 있습니다(Windows, `node`가 없는 Linux x86_64 Docker, 듀얼 GPU + xHCI USB/PS2 실제 QEMU/OVMF UEFI 펌웨어 부팅에서 검증 완료 — 전체 USB/QEMU/Docker 부팅 및 Ring-0 명령어 가이드는 [`shell/README.md`](../shell/README.md) 및 [`uefi/README.ko.md`](uefi/README.ko.md) 참조):
+7개 탭 데스크톱 브라우저 엔진, 추론 CLI, OpenAI 서버, MCP 2025-03-26 서버, QLoRA/DoRA 트레이너, 로컬 RAG/Workspace/Editor/Council 메시, 그리고 `#![no_std]` 베어메탈 UEFI OS 이미지 빌더(`BOOTX64.EFI`, Linux 700 KB / Windows PE32+ 901 KB, 21종 `#![no_std]` dtype, 범용 멀티벤더 베어메탈 PCIe GPU 엔진, 통합 키보드 `SimpleTextInputEx`+COM1 VT100+PS/2 `i8042`, 마우스/터치 `SimplePointer`+`AbsolutePointer`+PS/2 IntelliMouse, 및 `EFI_USB_IO_PROTOCOL` 라이브 열거 + 부팅 후 USB 핫플러그 재스캔) 전체를 Node.js 0, Chrome 0, 외부 Cargo 크레이트 0으로 실행할 수 있습니다(Windows, `node`가 없는 Linux x86_64 Docker, 듀얼 GPU + xHCI USB/PS2 실제 QEMU/OVMF UEFI 펌웨어 부팅에서 검증 완료 — 전체 USB/QEMU/Docker 부팅 및 Ring-0 명령어 가이드는 [`shell/README.md`](../shell/README.md) 및 [`uefi/README.ko.md`](uefi/README.ko.md) 참조):
 
 ```bash
 ./nanojsllm-shell                                         # 7탭 30개 언어 Win32 GUI / Unix TUI (Chrome 0, Node 0)
@@ -121,14 +121,15 @@ npm run build
 ## 테스트 및 벤치마크
 
 ```bash
-cargo test --manifest-path shell/Cargo.toml  # 순수 Rust 유닛 및 문서 테스트 65개 (lib 55 + bin 9 + doc 1, Windows/Linux 경고 0, Node 0)
-cargo test --manifest-path uefi/Cargo.toml   # #![no_std] 베어메탈 UEFI SIMD/GPU/Input/USB/PS2/engine/driver 테스트 10개 (경고 0)
-npm test                                     # JS 테스트 스위트 129개 + 126개 내보내기 정적 바인딩 검사 + MCP 테스트
+cargo test --manifest-path shell/Cargo.toml  # 순수 Rust 테스트 109개 (lib 97 + bin 11 + doc 1, RUSTFLAGS="-D warnings" 경고 0, Node 0)
+cargo test --manifest-path uefi/Cargo.toml   # #![no_std] 베어메탈 UEFI 테스트 12개 (21종 #![no_std] dtype, 경고 0)
+npm test                                     # JS 테스트 스위트 129개 + 126개 정적 내보내기 + 85개 지연 WGSL 파이프라인 + MCP 테스트
+npm run test:diff                            # 3계층 Golden Logits 크로스 런타임 차분 검증 (js_vs_rust=3.13e-6, js_vs_uefi=4.53e-6, rust_vs_uefi=2.90e-6)
 npm run verify:bindings                      # CJS/ESM/서브패스/d.ts/WGSL 정적 바인딩 검사
 npm run eval                                 # 일본어/영어 이중 언어 품질 평가
 npm run bench                                # 추론 속도 및 양자화 정확도 벤치마크
 npm run demo                                 # 선택적 Node.js 데모
-npm run verify:watermark                     # Ed25519 출처(프로비넌스) 검증
+npm run verify:watermark                     # 29개 파일(53개 레이어) Ed25519 워터마크 출처 검증
 ```
 
 내장 모델 기준 CPU 처리량 참고치(`goldenMaxErr = 0`):
@@ -143,10 +144,10 @@ npm run verify:watermark                     # Ed25519 출처(프로비넌스) �
 
 전체 29개 소스/HTML 파일(53개 레이어)과 내장 모델 3종(9개 레이어)에 패시브 ASCII Ed25519 워터마크(`PROVENANCE.json`)가 포함되어 있습니다:
 
-- 버전: `2.0.0` (`2026-12-17`, [`RELEASE_NOTES.md`](../RELEASE_NOTES.md), [`CHANGELOG.md`](../CHANGELOG.md), [`VERIFIED_MODELS.md`](../VERIFIED_MODELS.md) 참조)
+- 버전: `v2.0.0` (`2026-12-22`, [`RELEASE_NOTES.md`](../RELEASE_NOTES.md), [`CHANGELOG.md`](../CHANGELOG.md), [`VERIFIED_MODELS.md`](../VERIFIED_MODELS.md) 참조)
 - 작성자: `kk9287lo` (별칭 `Phoenix_APT`)
-- Build ID: `8ecbf50f3ca26b5ee89e5a3c766ee0c8`
-- Ed25519 공개 키: `024d01f208ea3360519264ba794a30956aec267212915c08118454664c5c528f`
+- Build ID: `a650428bdcc04aa44b93be76df2b7ccd`
+- Ed25519 공개 키: `1c658d7c9ecc62ed248903ce8c2c10cf2fd7444d4a50567a93ed46db3c0bf5a5`
 
 ## 후원
 
@@ -154,4 +155,4 @@ NanoJSLLM이 유용하셨다면 Ko-fi를 통해 지속적인 개발을 후원해
 
 ## 라이선스
 
-MPL-2.0 © 2026 kk9287lo (Phoenix_APT)
+MPL-2.0 Copyright 2026 kk9287lo (Phoenix_APT)

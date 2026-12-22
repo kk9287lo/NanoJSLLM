@@ -12,14 +12,14 @@ Berjalan di browser, WebWorker, Node.js (CJS/ESM), Bun, Deno, dan Cloudflare Wor
 
 | Bidang | Detail |
 | --- | --- |
-| Arsitektur | Penemuan otomatis struktural agnostik-arsitektur untuk Transformer & Hybrid yang belum pernah dilihat/masa depan (LayerNorm/RMSNorm, Parallel Attn+FFN, Dual MoE+Dense FFN, per-layer NoPE, split 2D/3D MLA, tied K=V, QK/V-Norm, vector LayerScale, bias linear/FFN/router/head), ditambah dukungan terverifikasi untuk NVIDIA Nemotron-3.5 (`nemotron_h_moe`) & DFlash (`dflash`), Llama 2/3/4, Mistral/Ministral-3/Mixtral, Phi-3/4, Qwen 2/2.5/3/3.5/4 (`qwen4exp`), LLM-jp 4.1 Thinking, MiniCPM5 MoE, PLaMo-3, Inkling-2/Loop, Gemma 2/3/4, DeepSeek V2/V3/R1, LFM2/2.5/3, Granite 3/4/5, PrismML `Ternary-Bonsai` (`PTQ1_0` + FWHT), BitNet b1.58 (`I2_S`), GPT-2, BERT, RWKV (baik Pure-JS maupun Pure-Rust) |
-| Kuantisasi (34 format eksekusi) | `F32`, `F16`, `BF16`, `F8_E4M3`, `F8_E5M2`, `I8`, `Q8_0`, `Q8_1`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `Q8_K`, `IQ4_NL`, `IQ4_XS`, `IQ3_XXS`, `IQ3_S`, `IQ2_XXS`, `IQ2_XS`, `IQ2_S`, `IQ1_S`, `IQ1_M`, `TQ1_0`, `TQ2_0`, `I2_S`, `PTQ1_0`, `MXFP4`, `NVFP4`, `Q2_0_g64` (15 dtype dapat dienkode + 9 `QUANT_RECIPES` presisi campuran; 17 dtype GGUF native di Pure-Rust termasuk `MXFP4`/`NVFP4`/`PTQ1_0`) |
+| Arsitektur | Penemuan otomatis struktural agnostik-arsitektur untuk Transformer & Hybrid yang belum pernah dilihat/masa depan (LayerNorm/RMSNorm, Parallel Attn+FFN, Dual MoE+Dense FFN, per-layer NoPE, split 2D/3D MLA, tied K=V, QK/V-Norm, vector LayerScale, bias linear/FFN/router/head), ditambah dukungan terverifikasi untuk `qwen4exp` native (Hyper-Connections, QSA `kpool=4`, GDN `sigmoid`, PLE N-Gram), Muse-Glimmer ATEM (`--reasoning off` + `ReasoningBudgetGuard` aman UTF-8), `INK2LAT2`/`CISA` Joint KV Latent Attention + `Ink2RoutingConveyor`, NVIDIA Nemotron-3.5 (`nemotron_h_moe`) & DFlash (`dflash`), Llama 2/3/4, Mistral/Ministral-3/Mixtral, Phi-3/4, Qwen 2/2.5/3/3.5/4, LLM-jp 4.1 Thinking, MiniCPM5 MoE, PLaMo-3, Inkling-2/Loop, Gemma 2/3/4, DeepSeek V2/V3/R1, LFM2/2.5/3, Granite 3/4/5, PrismML `Ternary-Bonsai` (`PTQ1_0` + FWHT), BitNet b1.58 (`I2_S`), GPT-2, BERT, RWKV (baik Pure-JS maupun Pure-Rust) |
+| Kuantisasi (39 format GGUF) | `F32`, `F16`, `BF16`, `F8_E4M3`, `F8_E5M2`, `I8`, `Q1_0`, `Q2_0`, `Q8_0`, `Q8_1`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `Q8_K`, `IQ4_NL`, `IQ4_XS`, `IQ3_XXS`, `IQ3_S`, `IQ2_XXS`, `IQ2_XS`, `IQ2_S`, `IQ1_S`, `IQ1_M`, `TQ1_0`, `TQ2_0`, `I2_S`, `PTQ1_0`, `MXFP4`, `NVFP4` (termasuk pendamping `.scale`/`.input_scale`), `FQ4_G256`, `Q2_0_g64`, total 39 format kuantisasi GGUF (15 dtype dapat dienkode + 9 `QUANT_RECIPES` presisi campuran; 21 dtype `#![no_std]` di UEFI) |
 | Format & Penyimpanan | `.gguf` (termasuk streaming multi-shard `-NNNNN-of-NNNNN` & OPFS), `.safetensors`, kontainer hierarkis `.photon` v1, `llama2.c .bin`, Vision GGUF `mmproj` Pure-JS & Pure-Rust (`gemma4uv` / `qwen3vl_merger` / Pixtral / LFM3-VL, dekoder PNG/BMP/PPM zero-crate), audio WAV/Log-Mel |
-| Akselerasi & KV | Pure-JS: 85 pipeline WebGPU WGSL lazy-compiled, 42 kernel WASM SIMD128 inline, `WorkerPool` bebas kunci; Multi-GPU Zero-Crate Pure-Rust: NVIDIA CUDA PTX 7.0 (`dp4a`, Hardware Tensor Core MMA `m16n8k16`, CUDA Graph Capture), Vulkan 1.1+ SPIR-V 1.3 Compute (AMD/Intel/NVIDIA), Apple Metal MSL (macOS), AVX-512 VNNI / AVX2+FMA+F16C / NEON DotProd; KV-cache `f16`/`q8`/`k8v4` & snapshot KV SSD `NJKV2` |
-| API Tingkat Tinggi, Pelatihan & MCP | `createEngine` & `--serve` kompatibel OpenAI (Continuous Batching `GET /v1/batch/stats`, `tools`/`tool_calls` native, dekoding spekulatif Standalone & Gemma-4 `nextn` MTP/DFlash), Server & Klien MCP 2025-03-26 (`--mcp-server`, `POST /mcp`, `nanojsllm mcp-server`, `createMcpClient`), pelatih QLoRA/DoRA Pure-Rust (`--train-lora`, AdamW + RSLoRA + LoRA+ + ekspor PEFT/GGUF), `pipeline()` Transformers.js, pelatihan dari nol (`Value`, `createMicroGPT`) |
+| Akselerasi & KV | Pure-JS: 85 pipeline WebGPU WGSL lazy-compiled, 42 kernel WASM SIMD128 inline, `WorkerPool` bebas kunci; Multi-GPU Zero-Crate Pure-Rust: NVIDIA CUDA SM86+ INT8 Tensor Core (`mma.sync.aligned.m16n8k32`), PTX 7.0 (`dp4a`, MMA `m16n8k16`, CUDA Graph Capture), `copy_stream` asinkron, bank VRAM MoE terpisah Permanent/Dynamic 8-Class `CRF-LRU`, Cross-Layer `Q4O3` Routing Oracle, Vulkan 1.1+ SPIR-V 1.3 Compute (AMD/Intel/NVIDIA), Apple Metal MSL (macOS), AVX-512 VNNI / AVX2+FMA+F16C / NEON DotProd; cache KV berjenjang BasinKV 4.5-bit `NVFP4` + pengindeksan blok dingin `SPHERE_INT4` + slab lazy CUDA `NVFP4`, KV-cache `f16`/`q8`/`k8v4` & snapshot KV SSD `NJKV2` |
+| API Tingkat Tinggi, Pelatihan & MCP | `createEngine` & `--serve` kompatibel OpenAI (Continuous Batching `GET /v1/batch/stats`, `tools`/`tool_calls` native, telemetri NVML 2 detik tanpa henti `/v1/telemetry`, `/betelgeuse/telemetry`, `POST /v1/telemetry/profile` terautentikasi), paket dekoding spekulatif (`NgramModPool` per-slot, `NgramMapK4V`, `CodePhaseGate`, `DFlash-2` conv 2 tahap + selektor bilinear + ring 2304, `DSparkMarkovHead`, `SoloSpec` `3D+2`, `ChainedSpecDrafter`, serta verifikasi probabilistik eksak), Server & Klien MCP 2025-03-26 (`--mcp-server`, `POST /mcp`, `nanojsllm mcp-server`, `createMcpClient`), pelatih QLoRA/DoRA Pure-Rust (`--train-lora`, AdamW + RSLoRA + LoRA+ + ekspor PEFT/GGUF), `pipeline()` Transformers.js, pelatihan dari nol (`Value`, `createMicroGPT`) |
 | Editor Model | Ekspor `.gguf` / `.safetensors` (`F32`/`F16`/`BF16`/`FP8` + sharded) single-pass & streaming >2 GB, cadangan memori & IndexedDB (CRC32/SHA-256), Undo/Redo, re-kuantisasi 15-dtype + 9-resep & imatrix, penyuntingan layer & `frankenmerge`, penggabungan Linear/SLERP/TIES/DARE/Model Stock/DELLA, SVD `extractLoRA`, `abliterate`, `inspectLoRA`, `diffModels`, LoRA/DoRA portabel (`finetuneLoRA`, `exportLoRA`, `applyLoRA`, `mergeLoRAs`, `resizeLoRA`) & hot-stacking Runtime Multi-LoRA/DoRA non-mutatif |
 | Multi-Model & Media Langsung | Hybrid RAG Offline (BM25 + Dense + RRF + pemuat folder), Semantic Cache LRU O(1), Speculative Decoding, Pemuat Multi-Model, Adaptive Replica Pool, Model Council (`createModelCouncil`), input suara/rekaman WAV/TTS/webcam (`createLiveMedia`) |
-| Keamanan | Menolak `.pt` / `.pkl` sebelum parsing, enkripsi model AES-256-GCM, penghalang injeksi prompt/RAG/tool 5 lapis (`createInjectionBarrier`), `runJsSandboxAsync` terisolasi realm, firewall PII (`createPrivacyFirewall`), ruang kerja `nanojsllm serve` / MCP / Pure-Rust yang diperkeras (pemblokiran symlink, ADS & perangkat cadangan, sandbox terbatas, perlindungan SSRF/CRLF loopback, pembaruan atomik khusus HTTPS), serta verifikasi UEFI PE32+/GPT/FAT32/SHA-256 ([`SECURITY.md`](../SECURITY.md)) |
+| Keamanan | Menolak `.pt` / `.pkl` sebelum parsing, enkripsi model AES-256-GCM, penghalang injeksi prompt/RAG/tool 5 lapis (`createInjectionBarrier`), `runJsSandboxAsync` terisolasi realm, firewall PII (`createPrivacyFirewall`), `EndpointRegistryGuard` per-pengguna aman symlink, pengerasan red-team adversarial 56-bug, ruang kerja `nanojsllm serve` / MCP / Pure-Rust yang diperkeras (pemblokiran symlink, ADS & perangkat cadangan, sandbox terbatas, perlindungan SSRF/CRLF loopback, pembaruan atomik khusus HTTPS), serta verifikasi UEFI PE32+/GPT/FAT32/SHA-256 ([`SECURITY.md`](../SECURITY.md)) |
 
 ## Mulai Cepat
 
@@ -106,7 +106,7 @@ npm run build
 
 ## Native Pure-Rust Zero-Node & UEFI Bare-Metal (`nanojsllm-shell` / `BOOTX64.EFI`)
 
-Jalankan seluruh mesin browser desktop 7 tab, CLI inferensi, server OpenAI, server MCP 2025-03-26, pelatih QLoRA/DoRA, mesh RAG/Workspace/Editor/Council lokal, serta pembuat citra OS UEFI bare-metal `#![no_std]` (`BOOTX64.EFI`, 748.0 KB, mesin GPU PCIe bare-metal multi-vendor universal, Keyboard terpadu `SimpleTextInputEx`+COM1 VT100+PS/2 `i8042`, Mouse/Touch `SimplePointer`+`AbsolutePointer`+PS/2 IntelliMouse, serta enumerasi langsung `EFI_USB_IO_PROTOCOL` + pemindaian ulang hot-plug USB pasca-boot) dengan 0 Node.js, 0 Chrome, dan 0 crate Cargo eksternal (terverifikasi di Windows, Docker Linux x86_64 tanpa `node`, dan boot langsung firmware UEFI QEMU/OVMF dengan dual-GPU + xHCI USB/PS2 — lihat [`shell/README.md`](../shell/README.md) dan [`uefi/README.id.md`](uefi/README.id.md) untuk panduan lengkap boot USB/QEMU/Docker serta perintah Ring-0):
+Jalankan seluruh mesin browser desktop 7 tab, CLI inferensi, server OpenAI, server MCP 2025-03-26, pelatih QLoRA/DoRA, mesh RAG/Workspace/Editor/Council lokal, serta pembuat citra OS UEFI bare-metal `#![no_std]` (`BOOTX64.EFI`, 700 KB Linux / 901 KB Windows PE32+, 21 dtype `#![no_std]`, mesin GPU PCIe bare-metal multi-vendor universal, Keyboard terpadu `SimpleTextInputEx`+COM1 VT100+PS/2 `i8042`, Mouse/Touch `SimplePointer`+`AbsolutePointer`+PS/2 IntelliMouse, serta enumerasi langsung `EFI_USB_IO_PROTOCOL` + pemindaian ulang hot-plug USB pasca-boot) dengan 0 Node.js, 0 Chrome, dan 0 crate Cargo eksternal (terverifikasi di Windows, Docker Linux x86_64 tanpa `node`, dan boot langsung firmware UEFI QEMU/OVMF dengan dual-GPU + xHCI USB/PS2 — lihat [`shell/README.md`](../shell/README.md) dan [`uefi/README.id.md`](uefi/README.id.md) untuk panduan lengkap boot USB/QEMU/Docker serta perintah Ring-0):
 
 ```bash
 ./nanojsllm-shell                                         # GUI Win32 / TUI Unix 7-tab 30-bahasa (0 Chrome, 0 Node)
@@ -121,14 +121,15 @@ Jalankan seluruh mesin browser desktop 7 tab, CLI inferensi, server OpenAI, serv
 ## Pengujian & Tolok Ukur
 
 ```bash
-cargo test --manifest-path shell/Cargo.toml  # 65 tes unit & doc Pure-Rust (55 lib + 9 bin + 1 doc, 0 peringatan di Windows & Linux, 0 Node)
-cargo test --manifest-path uefi/Cargo.toml   # 10 tes SIMD/GPU/Input/USB/PS2/engine/driver UEFI bare-metal #![no_std] (0 peringatan)
-npm test                                     # 129 rangkaian tes JS + pemeriksaan binding statis 126-ekspor + tes MCP
+cargo test --manifest-path shell/Cargo.toml  # 109 tes Pure-Rust (97 lib + 11 bin + 1 doc, 0 peringatan dengan RUSTFLAGS="-D warnings", 0 Node)
+cargo test --manifest-path uefi/Cargo.toml   # 12 tes UEFI bare-metal #![no_std] (21 dtype #![no_std], 0 peringatan)
+npm test                                     # 129 rangkaian tes JS + 126 ekspor statis + 85 pipeline WGSL lazy + tes MCP
+npm run test:diff                            # Diferensial Lintas-Runtime Golden Logits 3 Lapis (js_vs_rust=3.13e-6, js_vs_uefi=4.53e-6, rust_vs_uefi=2.90e-6)
 npm run verify:bindings                      # Pemeriksaan binding statis CJS/ESM/subpath/d.ts/WGSL
 npm run eval                                 # Evaluasi kualitas dwibahasa JP/EN
 npm run bench                                # Kecepatan inferensi & akurasi kuantisasi
 npm run demo                                 # Demo Node.js opsional
-npm run verify:watermark                     # Verifikasi provenans Ed25519
+npm run verify:watermark                     # Verifikasi watermark Ed25519 pada 29 file (53 lapis)
 ```
 
 Referensi throughput CPU pada model bawaan (`goldenMaxErr = 0`):
@@ -143,10 +144,10 @@ Referensi throughput CPU pada model bawaan (`goldenMaxErr = 0`):
 
 Seluruh 29 file sumber/HTML (53 lapis) dan 3 model bawaan (9 lapis) memuat watermark ASCII Ed25519 pasif (`PROVENANCE.json`):
 
-- Versi: `2.0.0` (`2026-12-17`, lihat [`RELEASE_NOTES.md`](../RELEASE_NOTES.md), [`CHANGELOG.md`](../CHANGELOG.md), dan [`VERIFIED_MODELS.md`](../VERIFIED_MODELS.md))
+- Versi: `v2.0.0` (`2026-12-22`, lihat [`RELEASE_NOTES.md`](../RELEASE_NOTES.md), [`CHANGELOG.md`](../CHANGELOG.md), dan [`VERIFIED_MODELS.md`](../VERIFIED_MODELS.md))
 - Penulis: `kk9287lo` (a.k.a. `Phoenix_APT`)
-- Build ID: `8ecbf50f3ca26b5ee89e5a3c766ee0c8`
-- Kunci Publik Ed25519: `024d01f208ea3360519264ba794a30956aec267212915c08118454664c5c528f`
+- Build ID: `a650428bdcc04aa44b93be76df2b7ccd`
+- Kunci Publik Ed25519: `1c658d7c9ecc62ed248903ce8c2c10cf2fd7444d4a50567a93ed46db3c0bf5a5`
 
 ## Dukungan
 
@@ -154,4 +155,4 @@ Jika NanoJSLLM bermanfaat bagi Anda, pertimbangkan untuk mendukung pengembangan 
 
 ## Lisensi
 
-MPL-2.0 © 2026 kk9287lo (Phoenix_APT)
+MPL-2.0 Copyright 2026 kk9287lo (Phoenix_APT)

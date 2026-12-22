@@ -12,14 +12,14 @@ Toimii selaimissa, WebWorkereissa, Node.js:ssä (CJS/ESM), Bunissa, Denossa ja C
 
 | Alue | Tiedot |
 | --- | --- |
-| Arkkitehtuurit | Arkkitehtuuririippumaton rakenteellinen automaattitunnistus uusille/tuleville Transformer- ja hybridimalleille (LayerNorm/RMSNorm, Parallel Attn+FFN, Dual MoE+Dense FFN, kerroskohtainen NoPE, jaettu 2D/3D MLA, sidottu K=V, QK/V-Norm, vektori-LayerScale, linear/FFN/router/head-harhat), sekä varmennettu tuki malleille NVIDIA Nemotron-3.5 (`nemotron_h_moe`) ja DFlash (`dflash`), Llama 2/3/4, Mistral/Ministral-3/Mixtral, Phi-3/4, Qwen 2/2.5/3/3.5/4 (`qwen4exp`), LLM-jp 4.1 Thinking, MiniCPM5 MoE, PLaMo-3, Inkling-2/Loop, Gemma 2/3/4, DeepSeek V2/V3/R1, LFM2/2.5/3, Granite 3/4/5, PrismML `Ternary-Bonsai` (`PTQ1_0` + FWHT), BitNet b1.58 (`I2_S`), GPT-2, BERT, RWKV (sekä Pure-JS:ssä että Pure-Rustissa) |
-| Kvantisointi (34 suoritettavaa muotoa) | `F32`, `F16`, `BF16`, `F8_E4M3`, `F8_E5M2`, `I8`, `Q8_0`, `Q8_1`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `Q8_K`, `IQ4_NL`, `IQ4_XS`, `IQ3_XXS`, `IQ3_S`, `IQ2_XXS`, `IQ2_XS`, `IQ2_S`, `IQ1_S`, `IQ1_M`, `TQ1_0`, `TQ2_0`, `I2_S`, `PTQ1_0`, `MXFP4`, `NVFP4`, `Q2_0_g64` (15 koodattavaa tietotyyppiä + 9 sekatarkkuuden `QUANT_RECIPES`-reseptiä; 17 natiivia GGUF-tietotyyppiä Pure-Rustissa sis. `MXFP4`/`NVFP4`/`PTQ1_0`) |
+| Arkkitehtuurit | Arkkitehtuuririippumaton rakenteellinen automaattitunnistus uusille/tuleville Transformer- ja hybridimalleille (LayerNorm/RMSNorm, Parallel Attn+FFN, Dual MoE+Dense FFN, kerroskohtainen NoPE, jaettu 2D/3D MLA, sidottu K=V, QK/V-Norm, vektori-LayerScale, linear/FFN/router/head-harhat), sekä natiivi tuki malleille `qwen4exp` (Hyper-Connections, QSA `kpool=4`, GDN `sigmoid`, PLE N-Gram), Muse-Glimmer ATEM (`--reasoning off` + UTF-8-turvallinen `ReasoningBudgetGuard`), `INK2LAT2`/`CISA` Joint KV Latent Attention + `Ink2RoutingConveyor` ja varmennettu tuki malleille NVIDIA Nemotron-3.5 (`nemotron_h_moe`) ja DFlash (`dflash`), Llama 2/3/4, Mistral/Ministral-3/Mixtral, Phi-3/4, Qwen 2/2.5/3/3.5/4, LLM-jp 4.1 Thinking, MiniCPM5 MoE, PLaMo-3, Inkling-2/Loop, Gemma 2/3/4, DeepSeek V2/V3/R1, LFM2/2.5/3, Granite 3/4/5, PrismML `Ternary-Bonsai` (`PTQ1_0` + FWHT), BitNet b1.58 (`I2_S`), GPT-2, BERT, RWKV (sekä Pure-JS:ssä että Pure-Rustissa) |
+| Kvantisointi (39 GGUF-muotoa) | 39 GGUF-kvantisointimuotoa mukaan lukien `F32`, `F16`, `BF16`, `F8_E4M3`, `F8_E5M2`, `I8`, `Q8_0`, `Q8_1`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q1_0`, `Q2_0`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `Q8_K`, `IQ4_NL`, `IQ4_XS`, `IQ3_XXS`, `IQ3_S`, `IQ2_XXS`, `IQ2_XS`, `IQ2_S`, `IQ1_S`, `IQ1_M`, `TQ1_0`, `TQ2_0`, `I2_S`, `PTQ1_0`, `FQ4_G256`, `MXFP4`, `NVFP4` (liitännäisillä `.scale`/`.input_scale`) ja `Q2_0_g64` (15 koodattavaa tietotyyppiä + 9 sekatarkkuuden `QUANT_RECIPES`-reseptiä; 21 `#![no_std]`-tietotyyppiä UEFI:ssa) |
 | Tiedostomuodot ja tallennus | `.gguf` (mukaan lukien moniosainen `-NNNNN-of-NNNNN` suoratoisto ja OPFS), `.safetensors`, hierarkkiset `.photon` v1 -säiliöt, `llama2.c .bin`, Pure-JS ja Pure-Rust GGUF `mmproj` Vision (`gemma4uv` / `qwen3vl_merger` / Pixtral / LFM3-VL, riippuvuudeton PNG/BMP/PPM-dekooderi), WAV/Log-Mel-ääni |
-| Kiihdytys ja KV | Pure-JS: 85 laiskasti käännettyä WebGPU WGSL -putkea, 42 sisäistä WASM SIMD128 -ydintä, lukoton `WorkerPool`; Pure-Rust Zero-Crate Multi-GPU: NVIDIA CUDA PTX 7.0 (`dp4a`, laitteistopohjainen Tensor Core MMA `m16n8k16`, CUDA Graph Capture), Vulkan 1.1+ SPIR-V 1.3 Compute (AMD/Intel/NVIDIA), Apple Metal MSL (macOS), AVX-512 VNNI / AVX2+FMA+F16C / NEON DotProd; `f16`/`q8`/`k8v4` KV-välimuisti ja `NJKV2` SSD KV -tilannevedokset |
-| Korkean tason API:t, koulutus ja MCP | OpenAI-yhteensopivat `createEngine` ja `--serve` (Continuous Batching `GET /v1/batch/stats`, natiivit `tools`/`tool_calls`, itsenäinen ja Gemma-4 `nextn` MTP/DFlash spekulatiivinen dekoodaus), MCP 2025-03-26 -palvelin ja -asiakas (`--mcp-server`, `POST /mcp`, `nanojsllm mcp-server`, `createMcpClient`), Pure-Rust QLoRA/DoRA-kouluttaja (`--train-lora`, AdamW + RSLoRA + LoRA+ + PEFT/GGUF-vienti), Transformers.js `pipeline()`, koulutus alusta alkaen (`Value`, `createMicroGPT`) |
+| Kiihdytys ja KV | Pure-JS: 85 laiskasti käännettyä WebGPU WGSL -putkea, 42 sisäistä WASM SIMD128 -ydintä, lukoton `WorkerPool`; Pure-Rust Zero-Crate Multi-GPU: NVIDIA CUDA PTX 7.0 (`dp4a`, CUDA SM86+ INT8 Tensor Core `mma.sync.aligned.m16n8k32`, laitteistopohjainen Tensor Core MMA `m16n8k16`, asynkroninen `copy_stream`, jaettu Permanent/Dynamic 8-luokkainen `CRF-LRU` MoE VRAM -pankki, kerrosten välinen Cross-Layer `Q4O3` Routing Oracle, CUDA Graph Capture), Vulkan 1.1+ SPIR-V 1.3 Compute (AMD/Intel/NVIDIA), Apple Metal MSL (macOS), AVX-512 VNNI / AVX2+FMA+F16C / NEON DotProd; BasinKV 4.5-bittinen `NVFP4`-tasotettu KV-välimuisti + `SPHERE_INT4` kylmien lohkojen indeksointi + laiskat CUDA `NVFP4` -lohkot sekä `f16`/`q8`/`k8v4` KV-välimuisti ja `NJKV2` SSD KV -tilannevedokset |
+| Korkean tason API:t, koulutus ja MCP | OpenAI-yhteensopivat `createEngine` ja `--serve` (Continuous Batching `GET /v1/batch/stats`, natiivit `tools`/`tool_calls`, spekulatiivisen dekoodauksen kokonaisuus: paikkakohtainen `NgramModPool`, `NgramMapK4V`, `CodePhaseGate`, `DFlash-2` 2-vaiheisella konvoluutiolla + bilineaarisella valitsimella + 2304-renkaalla, `DSparkMarkovHead`, `SoloSpec` (`3D+2`), `ChainedSpecDrafter`, tarkka todennäköisyyspohjainen varmennus sekä Gemma-4 `nextn` MTP), pysähtymätön 2s NVML-telemetria (`/v1/telemetry`, `/betelgeuse/telemetry`, todennettu `POST /v1/telemetry/profile`), MCP 2025-03-26 -palvelin ja -asiakas (`--mcp-server`, `POST /mcp`, `nanojsllm mcp-server`, `createMcpClient`), Pure-Rust QLoRA/DoRA-kouluttaja (`--train-lora`, AdamW + RSLoRA + LoRA+ + PEFT/GGUF-vienti), Transformers.js `pipeline()`, koulutus alusta alkaen (`Value`, `createMicroGPT`) |
 | Mallieditori | Yhden läpikäynnin ja >2 Gt suoratoistava `.gguf` / `.safetensors` (`F32`/`F16`/`BF16`/`FP8` + ositettu) vienti, muisti- ja IndexedDB-varmuuskopiointi (CRC32/SHA-256), Kumoa/Tee uudelleen, 15 tietotyypin + 9 reseptin uudelleenkvantisointi ja imatrix, kerrosten muokkaus ja `frankenmerge`, Linear/SLERP/TIES/DARE/Model Stock/DELLA-yhdistäminen, SVD `extractLoRA`, `abliterate`, `inspectLoRA`, `diffModels`, siirrettävä LoRA/DoRA (`finetuneLoRA`, `exportLoRA`, `applyLoRA`, `mergeLoRAs`, `resizeLoRA`) ja muuttamaton ajonaikainen Multi-LoRA/DoRA-pikapinoaminen |
 | Monimalli ja live-media | Offline Hybrid RAG (BM25 + Dense + RRF + kansionlataaja), O(1) LRU semanttinen välimuisti, spekulatiivinen dekoodaus, monimallilataaja, mukautuva replikapooli, Model Council (`createModelCouncil`), äänisyöte/WAV-tallennus/TTS/verkkokamera (`createLiveMedia`) |
-| Tietoturva | Hylkää `.pt` / `.pkl` -tiedostot ennen jäsentämistä, AES-256-GCM-mallisalaus, 5-kerroksinen kehote-/RAG-/työkaluinjektioeste (`createInjectionBarrier`), ympäristöeristetty `runJsSandboxAsync`, PII-palomuuri (`createPrivacyFirewall`), kovennettu `nanojsllm serve` / MCP / Pure-Rust-työtila (symbolisten linkkien, ADS:n ja varattujen laitteiden esto, rajattu hiekkalaatikko, loopback SSRF/CRLF-suoja, atomiset vain HTTPS -päivitykset) ja PE32+/GPT/FAT32/SHA-256 UEFI -varmennus ([`SECURITY.md`](../SECURITY.md)) |
+| Tietoturva | Hylkää `.pt` / `.pkl` -tiedostot ennen jäsentämistä, AES-256-GCM-mallisalaus, 5-kerroksinen kehote-/RAG-/työkaluinjektioeste (`createInjectionBarrier`), ympäristöeristetty `runJsSandboxAsync`, PII-palomuuri (`createPrivacyFirewall`), symbolisilta linkeiltä suojattu käyttäjäkohtainen `EndpointRegistryGuard`, 56 virheen punaisen tiimin hyökkäyskestävyyskierros, kovennettu `nanojsllm serve` / MCP / Pure-Rust-työtila (symbolisten linkkien, ADS:n ja varattujen laitteiden esto, rajattu hiekkalaatikko, loopback SSRF/CRLF-suoja, atomiset vain HTTPS -päivitykset) ja PE32+/GPT/FAT32/SHA-256 UEFI -varmennus ([`SECURITY.md`](../SECURITY.md)) |
 
 ## Pika-aloitus
 
@@ -106,7 +106,7 @@ npm run build
 
 ## Zero-Node Pure-Rust Native ja Bare-Metal UEFI (`nanojsllm-shell` / `BOOTX64.EFI`)
 
-Suorita koko 7 välilehden työpöytäselainmoottori, päättely-CLI, OpenAI-palvelin, MCP 2025-03-26 -palvelin, QLoRA/DoRA-kouluttaja, paikallinen RAG/Workspace/Editor/Council-mesh ja `#![no_std]` bare-metal UEFI -käyttöjärjestelmäkuvan rakentaja (`BOOTX64.EFI`, 748.0 KB, yleiskäyttöinen usean valmistajan bare-metal PCIe GPU -moottori, yhtenäinen näppäimistö `SimpleTextInputEx`+COM1 VT100+PS/2 `i8042`, hiiri/kosketus `SimplePointer`+`AbsolutePointer`+PS/2 IntelliMouse sekä `EFI_USB_IO_PROTOCOL` reaaliaikainen luettelointi + käynnistyksen jälkeinen USB hot-plug -uudelleenskannaus) ilman Node.js:ää (0), Chromea (0) ja ulkoisia Cargo-paketteja (0) (varmennettu Windowsissa, Linux x86_64 Dockerissa ilman `node`-komentoa sekä live-käynnistyksessä dual-GPU + xHCI USB/PS2 QEMU/OVMF UEFI -laiteohjelmistossa — katso [`shell/README.md`](../shell/README.md) ja [`uefi/README.fi.md`](uefi/README.fi.md) saadaksesi täydelliset USB/QEMU/Docker-käynnistys- ja Ring-0-komento-oppaat):
+Suorita koko 7 välilehden työpöytäselainmoottori, päättely-CLI, OpenAI-palvelin, MCP 2025-03-26 -palvelin, QLoRA/DoRA-kouluttaja, paikallinen RAG/Workspace/Editor/Council-mesh ja `#![no_std]` bare-metal UEFI -käyttöjärjestelmäkuvan rakentaja (`BOOTX64.EFI`, `700 KB` Linux / `901 KB` Windows PE32+, 21 `#![no_std]`-tietotyyppiä, yleiskäyttöinen usean valmistajan bare-metal PCIe GPU -moottori, yhtenäinen näppäimistö `SimpleTextInputEx`+COM1 VT100+PS/2 `i8042`, hiiri/kosketus `SimplePointer`+`AbsolutePointer`+PS/2 IntelliMouse sekä `EFI_USB_IO_PROTOCOL` reaaliaikainen luettelointi + käynnistyksen jälkeinen USB hot-plug -uudelleenskannaus) ilman Node.js:ää (0), Chromea (0) ja ulkoisia Cargo-paketteja (0) (varmennettu Windowsissa, Linux x86_64 Dockerissa ilman `node`-komentoa sekä live-käynnistyksessä dual-GPU + xHCI USB/PS2 QEMU/OVMF UEFI -laiteohjelmistossa — katso [`shell/README.md`](../shell/README.md) ja [`uefi/README.fi.md`](uefi/README.fi.md) saadaksesi täydelliset USB/QEMU/Docker-käynnistys- ja Ring-0-komento-oppaat):
 
 ```bash
 ./nanojsllm-shell                                         # 7 välilehden 30 kielen Win32 GUI / Unix TUI (0 Chrome, 0 Node)
@@ -121,14 +121,15 @@ Suorita koko 7 välilehden työpöytäselainmoottori, päättely-CLI, OpenAI-pal
 ## Testit ja suorituskykymittaukset
 
 ```bash
-cargo test --manifest-path shell/Cargo.toml  # 65 Pure-Rust yksikkö- ja dokumentaatiotestiä (55 lib + 9 bin + 1 doc, 0 varoitusta Windowsissa ja Linuxissa, 0 Node)
-cargo test --manifest-path uefi/Cargo.toml   # 10 #![no_std] bare-metal UEFI SIMD/GPU/Input/USB/PS2/moottori/ajuritestiä (0 varoitusta)
-npm test                                     # 129 JS-testisarjaa + 126 viennin staattinen sidontatarkistus + MCP-testit
+cargo test --manifest-path shell/Cargo.toml  # 109 Pure-Rust-testiä (97 lib + 11 bin + 1 doc, 0 varoitusta RUSTFLAGS="-D warnings" -lipulla, 0 Node)
+cargo test --manifest-path uefi/Cargo.toml   # 12 #![no_std] bare-metal UEFI -testiä (21 #![no_std]-tietotyyppiä, 0 varoitusta)
+npm test                                     # 129 JS-testisarjaa + 126 staattista vientiä + 85 laiskaa WGSL-putkea + MCP-testit
+npm run test:diff                            # 3-kerroksinen Golden Logits -erotustesti ajoympäristöjen välillä (js_vs_rust=3.13e-6, js_vs_uefi=4.53e-6, rust_vs_uefi=2.90e-6)
 npm run verify:bindings                      # Staattinen CJS/ESM/subpath/d.ts/WGSL-sidontatarkistus
 npm run eval                                 # Kaksikielinen JP/EN-laatuarviointi
 npm run bench                                # Päättelynopeus ja kvantisoinnin tarkkuus
 npm run demo                                 # Valinnainen Node.js-demo
-npm run verify:watermark                     # Ed25519-alkuperätarkistus
+npm run verify:watermark                     # 29 tiedoston (53 kerroksen) Ed25519-vesileimatarkistus
 ```
 
 CPU-vertailusuorituskyky mukana toimitetuilla malleilla (`goldenMaxErr = 0`):
@@ -143,10 +144,10 @@ CPU-vertailusuorituskyky mukana toimitetuilla malleilla (`goldenMaxErr = 0`):
 
 Kaikki 29 lähde-/HTML-tiedostoa (53 kerrosta) ja 3 mukana toimitettua mallia (9 kerrosta) sisältävät passiiviset ASCII Ed25519 -vesileimat (`PROVENANCE.json`):
 
-- Versio: `2.0.0` (`2026-12-17`, katso [`RELEASE_NOTES.md`](../RELEASE_NOTES.md), [`CHANGELOG.md`](../CHANGELOG.md) ja [`VERIFIED_MODELS.md`](../VERIFIED_MODELS.md))
+- Versio: `v2.0.0` (`2026-12-22`, katso [`RELEASE_NOTES.md`](../RELEASE_NOTES.md), [`CHANGELOG.md`](../CHANGELOG.md) ja [`VERIFIED_MODELS.md`](../VERIFIED_MODELS.md))
 - Tekijä: `kk9287lo` (tunnetaan myös nimellä `Phoenix_APT`)
-- Build ID: `8ecbf50f3ca26b5ee89e5a3c766ee0c8`
-- Ed25519 julkinen avain: `024d01f208ea3360519264ba794a30956aec267212915c08118454664c5c528f`
+- Build ID: `a650428bdcc04aa44b93be76df2b7ccd`
+- Ed25519 julkinen avain: `1c658d7c9ecc62ed248903ce8c2c10cf2fd7444d4a50567a93ed46db3c0bf5a5`
 
 ## Tuki
 
@@ -154,4 +155,4 @@ Jos NanoJSLLM on sinulle hyödyllinen, harkitse jatkokehityksen tukemista Ko-fi:
 
 ## Lisenssi
 
-MPL-2.0 © 2026 kk9287lo (Phoenix_APT)
+MPL-2.0 Copyright 2026 kk9287lo (Phoenix_APT)

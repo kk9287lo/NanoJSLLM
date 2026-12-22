@@ -2,6 +2,7 @@
 //! (unlocking SharedArrayBuffer + 12-thread WASM SIMD128), parallel NVMe streaming, native Strata SSD cache,
 //! AVX2+FMA compute endpoints, and atomic NanoJSLLM hot-updater APIs.
 
+use crate::gpu_probe::{global_telemetry, EndpointRegistryGuard};
 use crate::nvme::{self, NvmeHub};
 use crate::simd;
 use crate::ssd_cache::SsdCacheStore;
@@ -10,11 +11,13 @@ use std::collections::HashMap;
 use std::fs;
 use std::io::{self, BufRead, BufReader, BufWriter, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
+
+static PROFILE_TMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
 const MAX_STD_BODY_BYTES: usize = 32 * 1024 * 1024;
 const MAX_UPLOAD_BODY_BYTES: usize = 512 * 1024 * 1024;
@@ -127,9 +130,13 @@ pub fn spawn_server(
     listener: TcpListener,
     state: Arc<AppState>,
 ) -> thread::JoinHandle<()> {
+    let actual_port = listener.local_addr().map(|a| a.port()).unwrap_or(state.port);
+    global_telemetry().set_server_port(actual_port);
+    let endpoint_guard = EndpointRegistryGuard::register(actual_port).ok();
     let _ = listener.set_nonblocking(true);
     let active_conns = Arc::new(AtomicUsize::new(0));
     thread::spawn(move || {
+        let _endpoint_guard = endpoint_guard;
         while !state.shutdown.load(Ordering::Relaxed) {
             match listener.accept() {
                 Ok((stream, _addr)) => {
@@ -303,6 +310,8 @@ fn handle_connection(stream: TcpStream, state: Arc<AppState>) -> io::Result<()> 
                 | ("POST", "/__nano/simd/bench")
                 | ("GET", "/__nano/simd/bench")
                 | ("POST", "/__nano/simd/q8_0")
+                | ("POST", "/v1/telemetry/profile")
+                | ("POST", "/betelgeuse/telemetry/profile")
         );
         if needs_token_early && !check_token(&state, &headers, &query) {
             write_resp(&mut writer, 403, "application/json", b"{\"ok\":false,\"why\":\"forbidden\"}", false)?;
@@ -857,8 +866,166 @@ fn dispatch(
             let out = state.updater.rollback(snap.as_deref());
             write_update_outcome(w, &out, keep_alive)
         }
+        ("GET", "/v1/telemetry")
+        | ("GET", "/betelgeuse/telemetry")
+        | ("GET", "/v1/betelgeuse/telemetry") => {
+            let json = global_telemetry().to_betelgeuse_json();
+            write_resp(
+                w,
+                200,
+                "application/json; charset=utf-8",
+                json.as_bytes(),
+                keep_alive,
+            )
+        }
+        ("POST", "/v1/telemetry/profile") | ("POST", "/betelgeuse/telemetry/profile") => {
+            if !check_token(state, headers, query) {
+                return write_resp(w, 403, "application/json", b"{\"ok\":false,\"why\":\"forbidden\"}", keep_alive);
+            }
+            handle_telemetry_profile(w, body, keep_alive)
+        }
         ("GET", p) => serve_static(w, state, p, keep_alive),
         _ => write_resp(w, 404, "text/plain", b"Not Found", keep_alive),
+    }
+}
+
+pub(crate) fn normalize_speculative_method(raw: &str) -> Option<&'static str> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "none" => Some("none"),
+        "ngram-mod" => Some("ngram-mod"),
+        "ngram-k4v" => Some("ngram-k4v"),
+        "dflash2" => Some("dflash2"),
+        "dspark" => Some("dspark"),
+        "solospec" => Some("solospec"),
+        "mtp" => Some("mtp"),
+        _ => None,
+    }
+}
+
+pub(crate) fn resolve_app_data_dir() -> PathBuf {
+    if let Ok(custom) = std::env::var("NANOJSLLM_APP_DATA") {
+        let t = custom.trim();
+        if !t.is_empty() {
+            return PathBuf::from(t);
+        }
+    }
+    #[cfg(windows)]
+    {
+        if let Ok(appdata) = std::env::var("APPDATA") {
+            if !appdata.trim().is_empty() {
+                return PathBuf::from(appdata).join("NanoJSLLM");
+            }
+        }
+        if let Ok(local) = std::env::var("LOCALAPPDATA") {
+            if !local.trim().is_empty() {
+                return PathBuf::from(local).join("NanoJSLLM");
+            }
+        }
+        if let Ok(home) = std::env::var("USERPROFILE") {
+            if !home.trim().is_empty() {
+                return PathBuf::from(home).join(".nanojsllm");
+            }
+        }
+        std::env::temp_dir().join("nanojsllm")
+    }
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(home) = std::env::var("HOME") {
+            if !home.trim().is_empty() {
+                return PathBuf::from(home)
+                    .join("Library")
+                    .join("Application Support")
+                    .join("NanoJSLLM");
+            }
+        }
+        std::env::temp_dir().join("nanojsllm")
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        if let Ok(xdg) = std::env::var("XDG_CONFIG_HOME") {
+            if !xdg.trim().is_empty() {
+                return PathBuf::from(xdg).join("nanojsllm");
+            }
+        }
+        if let Ok(home) = std::env::var("HOME") {
+            if !home.trim().is_empty() {
+                return PathBuf::from(home).join(".config").join("nanojsllm");
+            }
+        }
+        std::env::temp_dir().join("nanojsllm")
+    }
+}
+
+pub(crate) fn persist_telemetry_profile_in(dir: &Path, method: &str) -> Result<PathBuf, String> {
+    let norm = normalize_speculative_method(method).ok_or_else(|| {
+        "invalid speculative_method; expected one of none, ngram-mod, ngram-k4v, dflash2, dspark, solospec, mtp".to_string()
+    })?;
+    fs::create_dir_all(dir).map_err(|e| format!("create app_data dir failed: {}", e))?;
+    let target = dir.join("nanojsllm-profile.json");
+    let seq = PROFILE_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp = dir.join(format!(
+        ".nanojsllm-profile.{}.{}.tmp",
+        std::process::id(),
+        seq
+    ));
+    let payload = format!(
+        "{{\"speculative_method\":{},\"updated_at\":{}}}\n",
+        json_str(norm),
+        json_str(&crate::supervisor::utc_timestamp_iso())
+    );
+    fs::write(&tmp, payload.as_bytes()).map_err(|e| format!("write profile tmp failed: {}", e))?;
+    if let Err(e) = crate::supervisor::atomic_replace(&tmp, &target) {
+        let _ = fs::remove_file(&tmp);
+        return Err(e);
+    }
+    global_telemetry().set_spec_method(norm);
+    Ok(target)
+}
+
+fn handle_telemetry_profile(
+    w: &mut BufWriter<TcpStream>,
+    body: &[u8],
+    keep_alive: bool,
+) -> io::Result<()> {
+    let txt = String::from_utf8_lossy(body);
+    let raw_method = extract_json_str(&txt, "speculative_method")
+        .or_else(|| extract_json_str(&txt, "method"))
+        .unwrap_or_default();
+    let Some(norm) = normalize_speculative_method(&raw_method) else {
+        let err_json = "{\"saved\":false,\"error\":\"invalid speculative_method; expected one of none, ngram-mod, ngram-k4v, dflash2, dspark, solospec, mtp\"}";
+        return write_resp(
+            w,
+            400,
+            "application/json; charset=utf-8",
+            err_json.as_bytes(),
+            keep_alive,
+        );
+    };
+    let dir = resolve_app_data_dir();
+    match persist_telemetry_profile_in(&dir, norm) {
+        Ok(_) => {
+            let ok_json = format!(
+                "{{\"saved\":true,\"speculative_method\":{},\"restart_required\":false}}",
+                json_str(norm)
+            );
+            write_resp(
+                w,
+                200,
+                "application/json; charset=utf-8",
+                ok_json.as_bytes(),
+                keep_alive,
+            )
+        }
+        Err(e) => {
+            let err_json = format!("{{\"saved\":false,\"error\":{}}}", json_str(&e));
+            write_resp(
+                w,
+                500,
+                "application/json; charset=utf-8",
+                err_json.as_bytes(),
+                keep_alive,
+            )
+        }
     }
 }
 
@@ -1103,47 +1270,156 @@ pub fn json_str(s: &str) -> String {
 }
 
 fn extract_json_str(json: &str, key: &str) -> Option<String> {
-    let pat = format!("\"{}\"", key);
-    let idx = json.find(&pat)?;
-    let rest = &json[idx + pat.len()..];
-    let colon = rest.find(':')?;
-    let after = rest[colon + 1..].trim_start();
-    if !after.starts_with('"') {
-        return None;
-    }
-    let mut out = String::new();
-    let mut chars = after[1..].chars();
-    while let Some(ch) = chars.next() {
-        if ch == '\\' {
-            match chars.next()? {
-                '"' => out.push('"'),
-                '\\' => out.push('\\'),
-                '/' => out.push('/'),
-                'n' => out.push('\n'),
-                'r' => out.push('\r'),
-                't' => out.push('\t'),
-                'b' => out.push('\x08'),
-                'f' => out.push('\x0c'),
-                'u' => {
-                    let mut hex = String::with_capacity(4);
-                    for _ in 0..4 {
-                        hex.push(chars.next()?);
-                    }
-                    if let Ok(cp) = u32::from_str_radix(&hex, 16) {
-                        if let Some(c) = char::from_u32(cp) {
-                            out.push(c);
+    let bytes = json.as_bytes();
+    let n = bytes.len();
+    let skip_ws = |i: &mut usize| {
+        while *i < n && matches!(bytes[*i], b' ' | b'\t' | b'\r' | b'\n') {
+            *i += 1;
+        }
+    };
+    let parse_string = |i: &mut usize| -> Option<String> {
+        if *i >= n || bytes[*i] != b'"' {
+            return None;
+        }
+        *i += 1;
+        let mut out = String::new();
+        let mut chars = json[*i..].char_indices();
+        while let Some((off, ch)) = chars.next() {
+            if ch == '\\' {
+                let (_, esc) = chars.next()?;
+                match esc {
+                    '"' => out.push('"'),
+                    '\\' => out.push('\\'),
+                    '/' => out.push('/'),
+                    'n' => out.push('\n'),
+                    'r' => out.push('\r'),
+                    't' => out.push('\t'),
+                    'b' => out.push('\x08'),
+                    'f' => out.push('\x0c'),
+                    'u' => {
+                        let mut hex = String::with_capacity(4);
+                        for _ in 0..4 {
+                            hex.push(chars.next()?.1);
+                        }
+                        if let Ok(cp) = u32::from_str_radix(&hex, 16) {
+                            if let Some(c) = char::from_u32(cp) {
+                                out.push(c);
+                            }
                         }
                     }
+                    other => out.push(other),
                 }
-                other => out.push(other),
+            } else if ch == '"' {
+                *i += off + 1;
+                return Some(out);
+            } else {
+                out.push(ch);
             }
-        } else if ch == '"' {
-            return Some(out);
+        }
+        None
+    };
+    let skip_string = |i: &mut usize| -> bool {
+        if *i >= n || bytes[*i] != b'"' {
+            return false;
+        }
+        *i += 1;
+        while *i < n {
+            let b = bytes[*i];
+            if b == b'\\' {
+                *i += 2;
+                if *i > n {
+                    return false;
+                }
+            } else if b == b'"' {
+                *i += 1;
+                return true;
+            } else {
+                *i += 1;
+            }
+        }
+        false
+    };
+    let skip_value = |i: &mut usize| -> bool {
+        skip_ws(i);
+        if *i >= n {
+            return false;
+        }
+        match bytes[*i] {
+            b'"' => skip_string(i),
+            b'{' | b'[' => {
+                let mut depth = 0usize;
+                while *i < n {
+                    match bytes[*i] {
+                        b'"' => {
+                            if !skip_string(i) {
+                                return false;
+                            }
+                        }
+                        b'{' | b'[' => {
+                            depth += 1;
+                            *i += 1;
+                        }
+                        b'}' | b']' => {
+                            depth = depth.saturating_sub(1);
+                            *i += 1;
+                            if depth == 0 {
+                                return true;
+                            }
+                        }
+                        _ => *i += 1,
+                    }
+                }
+                false
+            }
+            _ => {
+                let start = *i;
+                while *i < n && !matches!(bytes[*i], b',' | b'}' | b']' | b' ' | b'\t' | b'\r' | b'\n') {
+                    *i += 1;
+                }
+                *i > start
+            }
+        }
+    };
+
+    let mut i = 0usize;
+    skip_ws(&mut i);
+    if i >= n || bytes[i] != b'{' {
+        return None;
+    }
+    i += 1;
+    loop {
+        skip_ws(&mut i);
+        if i >= n || bytes[i] == b'}' {
+            return None;
+        }
+        let parsed_key = parse_string(&mut i)?;
+        skip_ws(&mut i);
+        if i >= n || bytes[i] != b':' {
+            return None;
+        }
+        i += 1;
+        skip_ws(&mut i);
+        if parsed_key == key {
+            if i < n && bytes[i] == b'"' {
+                return parse_string(&mut i);
+            }
+            return None;
+        }
+        if !skip_value(&mut i) {
+            return None;
+        }
+        skip_ws(&mut i);
+        if i >= n {
+            return None;
+        }
+        if bytes[i] == b',' {
+            i += 1;
+        } else if bytes[i] == b'}' {
+            return None;
         } else {
-            out.push(ch);
+            return None;
         }
     }
-    None
 }
 
 fn build_bridge_js(token: &str, port: u16) -> String {
@@ -1276,5 +1552,194 @@ mod tests {
         assert!(resolve_safe_static_path(&base, "/assets\\hello.txt").is_none());
         assert!(resolve_safe_static_path(&base, "/assets/hello.txt\0.png").is_none());
         let _ = fs::remove_dir_all(&base);
+    }
+
+    fn send_http_req(port: u16, req: &str) -> String {
+        let mut s = TcpStream::connect(("127.0.0.1", port)).expect("connect test server");
+        s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        s.write_all(req.as_bytes()).unwrap();
+        let mut buf = String::new();
+        s.read_to_string(&mut buf).unwrap();
+        buf
+    }
+
+    #[test]
+    fn telemetry_routes_profile_and_endpoint_guard_lifecycle() {
+        for m in [
+            "none",
+            "ngram-mod",
+            "ngram-k4v",
+            "dflash2",
+            "dspark",
+            "solospec",
+            "mtp",
+        ] {
+            assert_eq!(normalize_speculative_method(m), Some(m));
+            assert_eq!(normalize_speculative_method(&m.to_uppercase()), Some(m));
+        }
+        assert_eq!(normalize_speculative_method("unknown"), None);
+
+        let base = std::env::temp_dir().join(format!(
+            "nano_http_tel_test_{}_{}",
+            std::process::id(),
+            PROFILE_TMP_SEQ.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = fs::remove_dir_all(&base);
+        let rt_dir = base.join("runtime");
+        let ssd_dir = base.join("ssd");
+        let bak_dir = base.join("backups");
+        let prof_dir = base.join("app_data");
+        fs::create_dir_all(&rt_dir).unwrap();
+
+        // Isolated profile persistence check
+        let saved_path = persist_telemetry_profile_in(&prof_dir, "dflash2").unwrap();
+        assert!(saved_path.ends_with("nanojsllm-profile.json"));
+        let saved_txt = fs::read_to_string(&saved_path).unwrap();
+        assert!(saved_txt.contains("\"speculative_method\":\"dflash2\""));
+        assert_eq!(global_telemetry().spec_method(), "dflash2");
+
+        // Preserve any pre-existing user profile file before testing the live HTTP POST route
+        let real_profile = resolve_app_data_dir().join("nanojsllm-profile.json");
+        let prev_profile = fs::read(&real_profile).ok();
+        struct ProfileRestoreGuard {
+            path: PathBuf,
+            prev: Option<Vec<u8>>,
+        }
+        impl Drop for ProfileRestoreGuard {
+            fn drop(&mut self) {
+                if let Some(ref bytes) = self.prev {
+                    let _ = fs::write(&self.path, bytes);
+                } else {
+                    let _ = fs::remove_file(&self.path);
+                }
+            }
+        }
+        let _restore_guard = ProfileRestoreGuard {
+            path: real_profile,
+            prev: prev_profile,
+        };
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let state = Arc::new(AppState {
+            token: "test-tok".to_string(),
+            port,
+            initial_model_id: None,
+            initial_page: "studio".to_string(),
+            nvme: NvmeHub::new(4),
+            ssd: SsdCacheStore::new(ssd_dir).unwrap(),
+            updater: RuntimeUpdater::new(rt_dir, bak_dir).unwrap(),
+            shutdown: AtomicBool::new(false),
+        });
+
+        let handle = spawn_server(listener, Arc::clone(&state));
+        let expected_url = format!("http://127.0.0.1:{}", port);
+        assert!(
+            crate::gpu_probe::discover_local_endpoints().contains(&expected_url),
+            "spawn_server should register endpoint file via EndpointRegistryGuard"
+        );
+
+        for route in [
+            "/v1/telemetry",
+            "/betelgeuse/telemetry",
+            "/v1/betelgeuse/telemetry",
+        ] {
+            let req = format!(
+                "GET {} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nConnection: close\r\n\r\n",
+                route, port
+            );
+            let resp = send_http_req(port, &req);
+            assert!(
+                resp.starts_with("HTTP/1.1 200 OK\r\n"),
+                "unexpected status for {}: {}",
+                route,
+                resp
+            );
+            assert!(resp.contains("Content-Type: application/json"));
+            assert!(resp.contains("\"schema_version\":1"));
+            assert!(resp.contains("\"pcie_tx_kib_s\":"));
+            assert!(resp.contains("\"acceptance_rate\":"));
+            assert!(resp.contains("\"speedup_over_ordinary\":"));
+            assert!(resp.contains("\"kv_cache\":"));
+            assert!(resp.contains("\"experts\":"));
+        }
+
+        // Unauthenticated POST /v1/telemetry/profile & /betelgeuse/telemetry/profile MUST return 403 Forbidden
+        let body_ok = "{\"speculative_method\":\"ngram-k4v\"}";
+        for route in ["/v1/telemetry/profile", "/betelgeuse/telemetry/profile"] {
+            let req_unauth = format!(
+                "POST {} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                route,
+                port,
+                body_ok.len(),
+                body_ok
+            );
+            let resp_unauth = send_http_req(port, &req_unauth);
+            assert!(
+                resp_unauth.starts_with("HTTP/1.1 403 Forbidden\r\n"),
+                "expected 403 on unauthenticated POST {}, got {}",
+                route,
+                resp_unauth
+            );
+        }
+
+        // Valid authenticated POST /v1/telemetry/profile
+        let req_ok = format!(
+            "POST /v1/telemetry/profile HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nX-Nano-Token: test-tok\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+            port,
+            body_ok.len(),
+            body_ok
+        );
+        let resp_ok = send_http_req(port, &req_ok);
+        assert!(resp_ok.starts_with("HTTP/1.1 200 OK\r\n"), "{}", resp_ok);
+        assert!(resp_ok.contains(
+            "{\"saved\":true,\"speculative_method\":\"ngram-k4v\",\"restart_required\":false}"
+        ));
+        assert_eq!(global_telemetry().spec_method(), "ngram-k4v");
+
+        // Invalid authenticated POST /betelgeuse/telemetry/profile
+        let body_bad = "{\"speculative_method\":\"bogus\"}";
+        let req_bad = format!(
+            "POST /betelgeuse/telemetry/profile HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nX-Nano-Token: test-tok\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+            port,
+            body_bad.len(),
+            body_bad
+        );
+        let resp_bad = send_http_req(port, &req_bad);
+        assert!(
+            resp_bad.starts_with("HTTP/1.1 400 Bad Request\r\n"),
+            "{}",
+            resp_bad
+        );
+        assert!(resp_bad.contains("\"saved\":false"));
+
+        // Shutdown server and verify EndpointRegistryGuard unlinks on Drop
+        state.shutdown.store(true, Ordering::Relaxed);
+        handle.join().unwrap();
+        assert!(
+            !crate::gpu_probe::discover_local_endpoints().contains(&expected_url),
+            "EndpointRegistryGuard should unlink endpoint file when server stops"
+        );
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn extract_json_str_immune_to_key_in_value_and_nested_traps() {
+        // Key name appearing inside an earlier string value must NOT be matched
+        let trap1 = r#"{"note":"\"speculative_method\":\"dflash2\"","speculative_method":"ngram-mod"}"#;
+        assert_eq!(
+            extract_json_str(trap1, "speculative_method").as_deref(),
+            Some("ngram-mod")
+        );
+        // Key inside nested object must NOT leak to top level
+        let trap2 = r#"{"nested":{"speculative_method":"dflash2"},"other":"x"}"#;
+        assert_eq!(extract_json_str(trap2, "speculative_method"), None);
+        // Non-string value for target key must NOT skip colons into a later field
+        let trap3 = r#"{"speculative_method":123,"other":"dflash2"}"#;
+        assert_eq!(extract_json_str(trap3, "speculative_method"), None);
+        // Key word as value followed by another key-value pair
+        let trap4 = r#"{"msg":"method","other":"dflash2"}"#;
+        assert_eq!(extract_json_str(trap4, "method"), None);
     }
 }

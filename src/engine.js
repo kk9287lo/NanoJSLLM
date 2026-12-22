@@ -3952,6 +3952,7 @@
         const len = pos - t0 + 1, H = M.H;
         if (len < 16 || (hd & 15) !== 0 || H * hd * 4 + 4096 > IO_USABLE) return false;
         const kvq = S.kvQuant;
+        if (kvq === 'nvfp4') return false;
         const kMode = kvq === 'f16' ? 1 : ((kvq === 'q8' || kvq === 'k8v4') ? 2 : 0);
         const vMode = kvq === 'k8v4' ? 3 : kMode;
         const vGrp = vMode === 3 ? _v4Grp(M, l, kvD) : 0;
@@ -5255,6 +5256,7 @@
       const isBert = /^(bert|nomic-bert|jina-bert|modernbert|roberta|xlm-roberta)/i.test(arch);
       const isRwkv = /^rwkv/i.test(arch);
       const isInkling2 = /^inkling2/i.test(arch);
+      const isQwen4Exp = /^qwen4exp/i.test(arch);
       const actMeta = String(g('activation') || g('feed_forward.activation') || g('hidden_act') || g('ffn_act') || '').toLowerCase();
       const actResolved = (actMeta.includes('relu2') || actMeta.includes('relu_squared') || actMeta.includes('sqr_relu')) ? 'relu2'
         : (actMeta.includes('gelu') || actMeta.includes('geglu')) ? 'gelu'
@@ -5358,11 +5360,15 @@
         relClip: numMeta(g('attention.relative_clip'), 0),
         logScaleFloor: numMeta(g('attention.log_scale_floor'), 0),
         logScaleAlpha: numMeta(g('attention.log_scale_alpha'), 0),
-        hcCount: numMeta(g('hyper_connection.count'), 0),
-        hcLowRank: numMeta(g('hyper_connection.low_rank'), 0),
+        hcCount: numMeta(g('hyper_connection.count'), numMeta(md['qwen4exp.hyper_connection.count'], 0)),
+        hcLowRank: numMeta(g('hyper_connection.low_rank'), numMeta(md['qwen4exp.hyper_connection.low_rank'], 0)),
         pleLayers: (Array.isArray(g('ple.layers')) || ArrayBuffer.isView(g('ple.layers'))) ? Array.from(g('ple.layers')).map((v) => v | 0) : null,
-        pleNgramSize: numMeta(g('ple.ngram_size'), 0),
-        pleHeadsPerNgram: numMeta(g('ple.heads_per_ngram'), 0),
+        pleNgramSize: numMeta(g('ple.ngram_size'), numMeta(md['qwen4exp.ple.ngram_size'], 0)),
+        pleHeadsPerNgram: numMeta(g('ple.heads_per_ngram'), numMeta(md['qwen4exp.ple.heads_per_ngram'], 0)),
+        isQwen4Exp: isQwen4Exp,
+        attnIndexerTopK: numMeta(g('attention.indexer.top_k'), numMeta(md['qwen4exp.attention.indexer.top_k'], 0)),
+        attnIndexerHeads: numMeta(g('attention.indexer.head_count'), numMeta(md['qwen4exp.attention.indexer.head_count'], 0)),
+        attnIndexerKeyLen: numMeta(g('attention.indexer.key_length'), numMeta(md['qwen4exp.attention.indexer.key_length'], 0)),
         pleConvKernel: numMeta(g('ple.conv_kernel'), 4),
         pleEosTok: numMeta(g('ple.eos_token_id'), 0),
         pleImgTok: numMeta(g('ple.image_token_id'), 0),
@@ -5538,6 +5544,8 @@
       embScale: embScale, residualScale: residualScale, logitScale: logitScale, logitSoftCap: logitSoftCap,
       act: cfg.act || 'silu', attnScale: cfg.attnScale || 0, attnTempScale: cfg.attnTempScale || 0, attnTempLen: cfg.attnTempLen || cfg.ropeOrigCtx || 0, vNorm: !!cfg.vNorm, kvSrcMap: kvSrcMap,
       hcCount: hcCount, hcLowRank: hcLowRank, hcHead: extras.hcHead || null, q4Ple: q4Ple, inkling2: inkling2,
+      isQwen4Exp: !!cfg.isQwen4Exp, attnIndexerTopK: cfg.attnIndexerTopK || 0, attnIndexerHeads: cfg.attnIndexerHeads || 0, attnIndexerKeyLen: cfg.attnIndexerKeyLen || 0,
+      qwen4exp: (cfg.isQwen4Exp || cfg.attnIndexerTopK > 0) ? { hcCount: hcCount, hcLowRank: hcLowRank, pleNgramSize: cfg.pleNgramSize || 0, indexerTopK: cfg.attnIndexerTopK || 0, indexerHeads: cfg.attnIndexerHeads || 0, indexerKeyLen: cfg.attnIndexerKeyLen || 0 } : null,
       pleDim: cfg.pleDim || 0, pleE: extras.pleE || null, pleReadRow: extras.pleReadRow || null, pleProj: extras.pleProj || null, pleNorm: extras.pleNorm || null,
       E: E, O: O, outB: extras.outB || null, nf: nf, nfB: extras.nfB || null, posEmb: extras.posEmb || null, embNormW: extras.embNormW || (cfg.isMuseGlimmer ? new Float32Array(D).fill(1) : null), embNormB: extras.embNormB || null,
       blk: blk, tok: tok, cos: rMain.cos, sin: rMain.sin,
@@ -6771,7 +6779,179 @@
     } catch (e) { return bad('error'); }
   };
 
-  /* ---- 1 回の 会話の 控え(KV: f32 / f16 / q8 / k8v4 量子化 + Attention Sink + 層別 KV 次元対応)と 一歩 ---- */
+  /* ---- 1 回の 会話の 控え(KV: f32 / f16 / q8 / k8v4 / nvfp4 量子化 + Attention Sink + 層別 KV 次元対応)と 一歩 ---- */
+  /* vLLM / Betelgeuse 4.5-bit NVFP4 ([hd/2 packed E2M1 | hd/16 OCP FP8 E4M3fn scale], zero hot-path GC) */
+  const _NVFP4_GRP = 16;
+  const _E2M1_F32 = new Float32Array([0, 0.5, 1, 1.5, 2, 3, 4, 6, -0, -0.5, -1, -1.5, -2, -3, -4, -6]);
+  const _E4M3_DEC_LUT = (() => {
+    const lut = new Float32Array(256);
+    for (let i = 0; i < 256; i++) {
+      const sign = (i & 0x80) ? -1 : 1;
+      const exp = (i >>> 3) & 0x0F;
+      const mant = i & 0x07;
+      if (exp === 15 && mant === 7) lut[i] = NaN;
+      else if (exp === 0) lut[i] = mant === 0 ? (sign < 0 ? -0 : 0) : sign * (mant / 512);
+      else lut[i] = sign * Math.pow(2, exp - 7) * (1 + mant / 8);
+    }
+    return lut;
+  })();
+  const _nvfF32 = new Float32Array(1), _nvfU32 = new Uint32Array(_nvfF32.buffer);
+  const _nvfp4E4m3Encode = (x) => {
+    if (!Number.isFinite(x)) return 0x7F;
+    if (x <= 0) return 0x00;
+    if (x >= 448) return 0x7E;
+    _nvfF32[0] = x;
+    const bits = _nvfU32[0];
+    const fExp = (bits >>> 23) & 0xFF;
+    const fMant = bits & 0x7FFFFF;
+    if (fExp >= 121) {
+      let eExp = fExp - 120;
+      let mant = fMant >>> 20;
+      const rem = fMant & 0xFFFFF;
+      if (rem > 0x80000 || (rem === 0x80000 && (mant & 1) !== 0)) {
+        mant++;
+        if (mant === 8) { mant = 0; eExp++; }
+      }
+      if (eExp > 15 || (eExp === 15 && mant >= 7)) return 0x7E;
+      return ((eExp << 3) | mant) & 0xFF;
+    } else if (fExp >= 117) {
+      const sig = 0x800000 | fMant;
+      const shift = 141 - fExp;
+      let q = sig >>> shift;
+      const half = 1 << (shift - 1);
+      const rem = sig & ((1 << shift) - 1);
+      if (rem > half || (rem === half && (q & 1) !== 0)) q++;
+      return q >= 8 ? 0x08 : (q & 0xFF);
+    }
+    return 0x00;
+  };
+  const _nvfp4RowBytes = (hd) => ((hd + 1) >> 1) + ((hd + _NVFP4_GRP - 1) >> 4);
+  const _nvfp4Hd = (M, l, kvD) => {
+    const bl = _blkForKv(M, l);
+    if (bl && bl.hd > 0 && (kvD % bl.hd) === 0) return bl.hd;
+    if (M && M.hd > 0 && (kvD % M.hd) === 0) return M.hd;
+    return kvD;
+  };
+  const _nvfp4TokBytes = (M, l, kvD) => {
+    const hd = _nvfp4Hd(M, l, kvD);
+    return (hd > 0 ? ((kvD / hd) | 0) : 1) * _nvfp4RowBytes(hd);
+  };
+  const _quantNvfp4Row = (src, srcOff, hd, dst, dstOff) => {
+    const nibB = (hd + 1) >> 1;
+    const nGrp = (hd + _NVFP4_GRP - 1) >> 4;
+    const scOff = dstOff + nibB;
+    for (let g = 0; g < nGrp; g++) {
+      const base = g << 4;
+      const end = base + 16 < hd ? base + 16 : hd;
+      let amax = 0, finite = true;
+      for (let k = base; k < end; k++) {
+        const v = src[srcOff + k];
+        if (!Number.isFinite(v)) { finite = false; break; }
+        const a = v < 0 ? -v : v;
+        if (a > amax) amax = a;
+      }
+      if (!finite || !Number.isFinite(amax)) {
+        dst[scOff + g] = 0x7F;
+        const nb0 = base >> 1, nb1 = (end + 1) >> 1;
+        for (let b = nb0; b < nb1; b++) dst[dstOff + b] = 0;
+        continue;
+      }
+      let sRaw = amax / 6;
+      if (sRaw < 0.001953125) sRaw = 0.001953125;
+      else if (sRaw > 448) sRaw = 448;
+      const sByte = _nvfp4E4m3Encode(sRaw);
+      dst[scOff + g] = sByte;
+      const s = _E4M3_DEC_LUT[sByte];
+      const t0 = 0.25 * s, t1 = 0.75 * s, t2 = 1.25 * s, t3 = 1.75 * s, t4 = 2.50 * s, t5 = 3.50 * s, t6 = 5.00 * s;
+      const nbBase = dstOff + (base >> 1);
+      const pairs = (end - base + 1) >> 1;
+      for (let i = 0; i < pairs; i++) {
+        const idx0 = base + (i << 1);
+        const v0 = src[srcOff + idx0], a0 = v0 < 0 ? -v0 : v0;
+        const m0 = (a0 > t0 ? 1 : 0) + (a0 >= t1 ? 1 : 0) + (a0 > t2 ? 1 : 0) + (a0 >= t3 ? 1 : 0) + (a0 > t4 ? 1 : 0) + (a0 >= t5 ? 1 : 0) + (a0 > t6 ? 1 : 0);
+        const lo = v0 < 0 ? (m0 | 8) : m0;
+        let hi = 0;
+        if (idx0 + 1 < end) {
+          const v1 = src[srcOff + idx0 + 1], a1 = v1 < 0 ? -v1 : v1;
+          const m1 = (a1 > t0 ? 1 : 0) + (a1 >= t1 ? 1 : 0) + (a1 > t2 ? 1 : 0) + (a1 >= t3 ? 1 : 0) + (a1 > t4 ? 1 : 0) + (a1 >= t5 ? 1 : 0) + (a1 > t6 ? 1 : 0);
+          hi = v1 < 0 ? (m1 | 8) : m1;
+        }
+        dst[nbBase + i] = lo | (hi << 4);
+      }
+    }
+  };
+  const _dequantNvfp4Row = (src, srcOff, hd, dst, dstOff) => {
+    const nibB = (hd + 1) >> 1;
+    const nGrp = (hd + _NVFP4_GRP - 1) >> 4;
+    const scOff = srcOff + nibB;
+    for (let g = 0; g < nGrp; g++) {
+      const s = _E4M3_DEC_LUT[src[scOff + g]];
+      const base = g << 4;
+      const end = base + 16 < hd ? base + 16 : hd;
+      const nbBase = srcOff + (base >> 1);
+      const pairs = (end - base + 1) >> 1;
+      for (let i = 0; i < pairs; i++) {
+        const b = src[nbBase + i];
+        const idx0 = base + (i << 1);
+        dst[dstOff + idx0] = _E2M1_F32[b & 15] * s;
+        if (idx0 + 1 < end) dst[dstOff + idx0 + 1] = _E2M1_F32[b >>> 4] * s;
+      }
+    }
+  };
+  const _dotNvfp4Row = (q, qOff, row, rowOff, hd) => {
+    const nibB = (hd + 1) >> 1;
+    const nGrp = (hd + _NVFP4_GRP - 1) >> 4;
+    const scOff = rowOff + nibB;
+    const fullG = hd >> 4;
+    let total = 0;
+    for (let g = 0; g < fullG; g++) {
+      const s = _E4M3_DEC_LUT[row[scOff + g]];
+      const qb = qOff + (g << 4), nb = rowOff + (g << 3);
+      let acc = 0;
+      for (let j = 0; j < 8; j++) {
+        const b = row[nb + j];
+        acc += q[qb + (j << 1)] * _E2M1_F32[b & 15] + q[qb + (j << 1) + 1] * _E2M1_F32[b >>> 4];
+      }
+      total += acc * s;
+    }
+    if (fullG < nGrp) {
+      const s = _E4M3_DEC_LUT[row[scOff + fullG]];
+      const base = fullG << 4, nb = rowOff + (base >> 1), pairs = (hd - base + 1) >> 1;
+      let acc = 0;
+      for (let j = 0; j < pairs; j++) {
+        const b = row[nb + j], idx0 = base + (j << 1);
+        acc += q[qOff + idx0] * _E2M1_F32[b & 15];
+        if (idx0 + 1 < hd) acc += q[qOff + idx0 + 1] * _E2M1_F32[b >>> 4];
+      }
+      total += acc * s;
+    }
+    return total;
+  };
+  const _axpyNvfp4Row = (out, outOff, w, row, rowOff, hd) => {
+    if (w === 0 || hd <= 0) return;
+    const nibB = (hd + 1) >> 1;
+    const nGrp = (hd + _NVFP4_GRP - 1) >> 4;
+    const scOff = rowOff + nibB;
+    const fullG = hd >> 4;
+    for (let g = 0; g < fullG; g++) {
+      const ws = w * _E4M3_DEC_LUT[row[scOff + g]];
+      const ob = outOff + (g << 4), nb = rowOff + (g << 3);
+      for (let j = 0; j < 8; j++) {
+        const b = row[nb + j];
+        out[ob + (j << 1)] += ws * _E2M1_F32[b & 15];
+        out[ob + (j << 1) + 1] += ws * _E2M1_F32[b >>> 4];
+      }
+    }
+    if (fullG < nGrp) {
+      const ws = w * _E4M3_DEC_LUT[row[scOff + fullG]];
+      const base = fullG << 4, nb = rowOff + (base >> 1), pairs = (hd - base + 1) >> 1;
+      for (let j = 0; j < pairs; j++) {
+        const b = row[nb + j], idx0 = base + (j << 1);
+        out[outOff + idx0] += ws * _E2M1_F32[b & 15];
+        if (idx0 + 1 < hd) out[outOff + idx0 + 1] += ws * _E2M1_F32[b >>> 4];
+      }
+    }
+  };
   const _blkForKv = (M, l) => {
     if (!M || !Array.isArray(M.blk)) return null;
     if (l < M.L) return M.blk[l] || null;
@@ -6795,6 +6975,7 @@
     if (kvQuant === 'f16') { S.K[l] = new Uint16Array(ctx * lkv); S.Vc[l] = new Uint16Array(ctx * lkv); }
     else if (kvQuant === 'q8') { S.K[l] = new Int8Array(ctx * lkv); S.Vc[l] = new Int8Array(ctx * lkv); if (S.Ks) S.Ks[l] = new Float32Array(ctx); if (S.Vs) S.Vs[l] = new Float32Array(ctx); }
     else if (kvQuant === 'k8v4') { const nVg = (lkv / _v4Grp(M, l, lkv)) | 0; S.K[l] = new Int8Array(ctx * lkv); S.Vc[l] = new Uint8Array(ctx * (lkv >> 1)); if (S.Ks) S.Ks[l] = new Float32Array(ctx); if (S.Vs) S.Vs[l] = new Float32Array(ctx * nVg); }
+    else if (kvQuant === 'nvfp4') { const tb = _nvfp4TokBytes(M, l, lkv); S.K[l] = new Uint8Array(ctx * tb); S.Vc[l] = new Uint8Array(ctx * tb); }
     else { S.K[l] = new Float32Array(ctx * lkv); S.Vc[l] = new Float32Array(ctx * lkv); }
     return true;
   };
@@ -6802,7 +6983,7 @@
     opt = opt || {};
     const D = M.D, qD = M.maxQDim || D, kvD = M.maxKvDim || M.kvDim || D, F = M.FF, ctx = M.ctx;
     const reqKvQ = opt.kvQuant;
-    const kvQuant = (reqKvQ === 'f16' || reqKvQ === 'q8' || (reqKvQ === 'k8v4' && (kvD & 1) === 0)) ? reqKvQ : 'f32';
+    const kvQuant = (reqKvQ === 'f16' || reqKvQ === 'q8' || reqKvQ === 'nvfp4' || (reqKvQ === 'k8v4' && (kvD & 1) === 0)) ? reqKvQ : 'f32';
     const hasScales = kvQuant === 'q8' || kvQuant === 'k8v4';
     const sink = opt.attentionSink ? Math.max(0, Math.min(opt.attentionSink | 0, ctx - 2)) : 0;
     const hasGate = M.blk.some((bl) => bl && bl.attnGate);
@@ -6817,6 +6998,7 @@
         if (kvQuant === 'f16') { S.K.push(new Uint16Array(ctx * lkv)); S.Vc.push(new Uint16Array(ctx * lkv)); }
         else if (kvQuant === 'q8') { S.K.push(new Int8Array(ctx * lkv)); S.Vc.push(new Int8Array(ctx * lkv)); S.Ks.push(new Float32Array(ctx)); S.Vs.push(new Float32Array(ctx)); }
         else if (kvQuant === 'k8v4') { const nVg = (lkv / _v4Grp(M, l, lkv)) | 0; S.K.push(new Int8Array(ctx * lkv)); S.Vc.push(new Uint8Array(ctx * (lkv >> 1))); S.Ks.push(new Float32Array(ctx)); S.Vs.push(new Float32Array(ctx * nVg)); }
+        else if (kvQuant === 'nvfp4') { const tb = _nvfp4TokBytes(M, l, lkv); S.K.push(new Uint8Array(ctx * tb)); S.Vc.push(new Uint8Array(ctx * tb)); }
         else { S.K.push(new Float32Array(ctx * lkv)); S.Vc.push(new Float32Array(ctx * lkv)); }
       } else {
         S.K.push(null); S.Vc.push(null);
@@ -6953,6 +7135,13 @@
           vOut[vBase + i + 1] = ((b >> 4) - 8) * sv;
         }
       }
+    } else if (kvq === 'nvfp4') {
+      const hd = _nvfp4Hd(S.M, l, kvD), hkv = (kvD / hd) | 0, rb = _nvfp4RowBytes(hd), tokB = hkv * rb;
+      const baseB = idx * tokB;
+      for (let kh = 0; kh < hkv; kh++) {
+        _dequantNvfp4Row(K, baseB + kh * rb, hd, kOut, kBase + kh * hd);
+        _dequantNvfp4Row(Vc, baseB + kh * rb, hd, vOut, vBase + kh * hd);
+      }
     } else {
       for (let i = 0; i < kvD; i++) { kOut[kBase + i] = K[o + i]; vOut[vBase + i] = Vc[o + i]; }
     }
@@ -6995,6 +7184,13 @@
           if (qv1 > 7) qv1 = 7; else if (qv1 < -8) qv1 = -8;
           Vc[vo + ((g0 + j) >> 1)] = ((qv0 + 8) & 15) | (((qv1 + 8) & 15) << 4);
         }
+      }
+    } else if (kvq === 'nvfp4') {
+      const hd = _nvfp4Hd(S.M, l, kvD), hkv = (kvD / hd) | 0, rb = _nvfp4RowBytes(hd), tokB = hkv * rb;
+      const baseB = dstIdx * tokB;
+      for (let kh = 0; kh < hkv; kh++) {
+        _quantNvfp4Row(kIn, kh * hd, hd, K, baseB + kh * rb);
+        _quantNvfp4Row(vIn, kh * hd, hd, Vc, baseB + kh * rb);
       }
     } else {
       for (let i = 0; i < kvD; i++) { K[dstO + i] = kIn[i]; Vc[dstO + i] = vIn[i]; }
@@ -7046,12 +7242,14 @@
   };
   const _kvMoveSlot = (S, dstIdx, srcIdx) => {
     if (dstIdx === srcIdx) return;
-    const M = S.M, isV4 = S.kvQuant === 'k8v4';
+    const M = S.M, isV4 = S.kvQuant === 'k8v4', isNvf = S.kvQuant === 'nvfp4';
     for (let l = 0; l < S.K.length; l++) {
       if (!S.K[l]) continue;
       const bl = _blkForKv(M, l);
-      const kvD = (bl && bl.kvDim) || M.kvDim || M.D, vSt = isV4 ? (kvD >> 1) : kvD;
-      S.K[l].copyWithin(dstIdx * kvD, srcIdx * kvD, (srcIdx + 1) * kvD);
+      const kvD = (bl && bl.kvDim) || M.kvDim || M.D;
+      const kSt = isNvf ? _nvfp4TokBytes(M, l, kvD) : kvD;
+      const vSt = isNvf ? kSt : (isV4 ? (kvD >> 1) : kvD);
+      S.K[l].copyWithin(dstIdx * kSt, srcIdx * kSt, (srcIdx + 1) * kSt);
       S.Vc[l].copyWithin(dstIdx * vSt, srcIdx * vSt, (srcIdx + 1) * vSt);
       if (S.Ks && S.Ks[l]) {
         S.Ks[l][dstIdx] = S.Ks[l][srcIdx];
@@ -7196,11 +7394,13 @@
       if (w < cEnd) {
         const tailLen = S.pos - cEnd;
         if (tailLen > 0) {
-          const isV4 = S.kvQuant === 'k8v4';
+          const isV4 = S.kvQuant === 'k8v4', isNvf = S.kvQuant === 'nvfp4';
           for (let l = 0; l < S.K.length; l++) {
             if (!S.K[l]) continue;
-            const bl = _blkForKv(M, l), kvD = (bl && bl.kvDim) || M.kvDim || M.D, vSt = isV4 ? (kvD >> 1) : kvD;
-            S.K[l].copyWithin(w * kvD, cEnd * kvD, (cEnd + tailLen) * kvD);
+            const bl = _blkForKv(M, l), kvD = (bl && bl.kvDim) || M.kvDim || M.D;
+            const kSt = isNvf ? _nvfp4TokBytes(M, l, kvD) : kvD;
+            const vSt = isNvf ? kSt : (isV4 ? (kvD >> 1) : kvD);
+            S.K[l].copyWithin(w * kSt, cEnd * kSt, (cEnd + tailLen) * kSt);
             S.Vc[l].copyWithin(w * vSt, cEnd * vSt, (cEnd + tailLen) * vSt);
             if (S.Ks && S.Ks[l]) {
               const nVg = isV4 ? ((kvD / _v4Grp(M, l, kvD)) | 0) : 1;
@@ -7226,11 +7426,13 @@
     const M = S.M, ctx = M.ctx, sink = S.sink;
     if (!(sink > 0) || S.pos < ctx) return false;
     const drop = Math.max(1, (ctx - sink) >> 2);
-    const keepFrom = sink + drop, keepLen = ctx - keepFrom, isV4 = S.kvQuant === 'k8v4';
+    const keepFrom = sink + drop, keepLen = ctx - keepFrom, isV4 = S.kvQuant === 'k8v4', isNvf = S.kvQuant === 'nvfp4';
     for (let l = 0; l < S.K.length; l++) {
       if (!S.K[l]) continue;
-      const bl = _blkForKv(M, l), kvD = (bl && bl.kvDim) || M.kvDim || M.D, vSt = isV4 ? (kvD >> 1) : kvD;
-      S.K[l].copyWithin(sink * kvD, keepFrom * kvD, ctx * kvD);
+      const bl = _blkForKv(M, l), kvD = (bl && bl.kvDim) || M.kvDim || M.D;
+      const kSt = isNvf ? _nvfp4TokBytes(M, l, kvD) : kvD;
+      const vSt = isNvf ? kSt : (isV4 ? (kvD >> 1) : kvD);
+      S.K[l].copyWithin(sink * kSt, keepFrom * kSt, ctx * kSt);
       S.Vc[l].copyWithin(sink * vSt, keepFrom * vSt, ctx * vSt);
       if (S.Ks && S.Ks[l]) {
         const nVg = isV4 ? ((kvD / _v4Grp(M, l, kvD)) | 0) : 1;
@@ -7252,6 +7454,7 @@
       if (S.kvQuant === 'f16') { S.K[l] = new Uint16Array(ctx * kvD); S.Vc[l] = new Uint16Array(ctx * kvD); }
       else if (S.kvQuant === 'q8') { S.K[l] = new Int8Array(ctx * kvD); S.Vc[l] = new Int8Array(ctx * kvD); S.Ks[l] = new Float32Array(ctx); S.Vs[l] = new Float32Array(ctx); }
       else if (S.kvQuant === 'k8v4') { const nVg = (kvD / _v4Grp(S.M, l, kvD)) | 0; S.K[l] = new Int8Array(ctx * kvD); S.Vc[l] = new Uint8Array(ctx * (kvD >> 1)); S.Ks[l] = new Float32Array(ctx); S.Vs[l] = new Float32Array(ctx * nVg); }
+      else if (S.kvQuant === 'nvfp4') { const tb = _nvfp4TokBytes(S.M, l, kvD); S.K[l] = new Uint8Array(ctx * tb); S.Vc[l] = new Uint8Array(ctx * tb); }
       else { S.K[l] = new Float32Array(ctx * kvD); S.Vc[l] = new Float32Array(ctx * kvD); }
     }
     const K = S.K[l], Vc = S.Vc[l], ko = pos * kvD;
@@ -7291,6 +7494,13 @@
           if (qv1 > 7) qv1 = 7; else if (qv1 < -8) qv1 = -8;
           Vc[vo + ((g0 + j) >> 1)] = ((qv0 + 8) & 15) | (((qv1 + 8) & 15) << 4);
         }
+      }
+    } else if (S.kvQuant === 'nvfp4') {
+      const hd = _nvfp4Hd(S.M, l, kvD), hkv = (kvD / hd) | 0, rb = _nvfp4RowBytes(hd), tokB = hkv * rb;
+      const baseB = pos * tokB;
+      for (let kh = 0; kh < hkv; kh++) {
+        _quantNvfp4Row(S.k, kh * hd, hd, K, baseB + kh * rb);
+        _quantNvfp4Row(S.v, kh * hd, hd, Vc, baseB + kh * rb);
       }
     } else {
       K.set(S.k.length === kvD ? S.k : S.k.subarray(0, kvD), ko);
@@ -7370,6 +7580,12 @@
           for (; i < hd; i++) d += sq[b + i] * K[o + i];
           d = d * Ks[t] * sc1 + (pLogM ? pLogM[t] : 0); sc[t] = d; if (d > mx) mx = d;
         }
+      } else if (kvq === 'nvfp4') {
+        const kh = (hh / gqa) | 0, hkv = (kvD / hd) | 0, rb = _nvfp4RowBytes(hd), tokB = hkv * rb, khB = kh * rb;
+        for (let t = t0; t <= pos; t++) {
+          let d = _dotNvfp4Row(sq, b, K, t * tokB + khB, hd) * sc1 + (pLogM ? pLogM[t] : 0);
+          sc[t] = d; if (d > mx) mx = d;
+        }
       } else {
         for (let t = t0; t <= pos; t++) {
           let d = 0, i = 0; const o = t * kvD + bkv;
@@ -7407,6 +7623,11 @@
               a[d2 + 1] += w * ((pk >> 4) - 8);
             }
           }
+        }
+      } else if (kvq === 'nvfp4') {
+        const kh = (hh / gqa) | 0, hkv = (kvD / hd) | 0, rb = _nvfp4RowBytes(hd), tokB = hkv * rb, khB = kh * rb;
+        for (let t = t0; t <= pos; t++) {
+          _axpyNvfp4Row(a, b, sc[t] * invZ, Vc, t * tokB + khB, hd);
         }
       } else {
         for (let t = t0; t <= pos; t++) {
@@ -8549,7 +8770,7 @@
         const vu = M.V_unpad || M.V;
         if (M.outB) for (let i = 0; i < vu; i++) S.logits[i] += M.outB[i];
         if (M.logitScale > 0 && M.logitScale !== 1) { const invS = 1 / M.logitScale; for (let i = 0; i < vu; i++) S.logits[i] *= invS; }
-        if (M.logitSoftCap > 0) { const cap = M.logitSoftCap, inv = 1 / cap; for (let i = 0; i < vu; i++) S.logits[i] = Math.tanh(S.logits[i] * inv) * cap; }
+        if (M.logitSoftCap > 0) { const cap = M.logitSoftCap, inv = 1 / cap; for (let i = 0; i < vu; i++) { const v = S.logits[i]; if (Number.isFinite(v)) S.logits[i] = Math.tanh(v * inv) * cap; } }
         for (let i = vu; i < M.V; i++) S.logits[i] = -1e30;
       }
     }
@@ -9937,7 +10158,7 @@
     const totalBytes = embeddingBytes + headBytes + pleTableBytes + expertBytes + denseBytes;
     const sharedKv = cfg.sharedKvLayers > 0 ? Math.min(L, cfg.sharedKvLayers | 0) : 0;
     const activeKvLimit = L - sharedKv;
-    let kvF32 = 0, kvF16 = 0, kvQ8 = 0, kvK8V4 = 0, attnLayers = 0, ssmLayers = 0;
+    let kvF32 = 0, kvF16 = 0, kvQ8 = 0, kvK8V4 = 0, kvNvfp4 = 0, attnLayers = 0, ssmLayers = 0;
     let allHd4 = true, allHd16 = true;
     for (let l = 0; l < L; l++) {
       const pfx = 'blk.' + l + '.';
@@ -9957,6 +10178,7 @@
       kvF16 += ctx * lkvD * 4;
       kvQ8 += ctx * effHkv * (((lhd >> 2) + 1) * 4) * 2;
       kvK8V4 += ctx * effHkv * ((((lhd >> 2) + 1) * 4) + Math.max(1, lhd >> 4) * 12);
+      kvNvfp4 += ctx * effHkv * _nvfp4RowBytes(lhd) * 2;
       void qkvT;
     }
     const pr = probeSync();
@@ -9975,7 +10197,7 @@
     }
     if (selectedQuant === 'k8v4' && !allHd16) selectedQuant = allHd4 ? 'q8' : 'f16';
     if (selectedQuant === 'q8' && !allHd4) selectedQuant = 'f16';
-    const selectedKvBytes = selectedQuant === 'f32' ? kvF32 : (selectedQuant === 'k8v4' ? kvK8V4 : (selectedQuant === 'q8' ? kvQ8 : kvF16));
+    const selectedKvBytes = selectedQuant === 'f32' ? kvF32 : (selectedQuant === 'nvfp4' ? kvNvfp4 : (selectedQuant === 'k8v4' ? kvK8V4 : (selectedQuant === 'q8' ? kvQ8 : kvF16)));
     const reasons = [];
     let mode = 'cpu-worker-simd', residentLayers = 0;
     const headGpuBytes = headBytes > 0 ? headBytes : embeddingBytes;
@@ -10051,6 +10273,7 @@
         f16Bytes: kvF16,
         q8Bytes: kvQ8,
         k8v4Bytes: kvK8V4,
+        nvfp4Bytes: kvNvfp4,
         selectedQuant: selectedQuant,
         selectedBytes: selectedKvBytes
       },
@@ -17858,6 +18081,18 @@
                         }
                       }
                     }
+                  } else if (S.kvQuant === 'nvfp4') {
+                    const hd = _nvfp4Hd(M, fl, kvD), hkv = (kvD / hd) | 0, rb = _nvfp4RowBytes(hd), tokB = hkv * rb;
+                    const tmpK = new Float32Array(hd), tmpV = new Float32Array(hd);
+                    for (let p = 0; p < cntP; p++) {
+                      const pp = fromP + p, baseB = pp * tokB, doff = p * kvD;
+                      for (let kh = 0; kh < hkv; kh++) {
+                        _dequantNvfp4Row(K, baseB + kh * rb, hd, tmpK, 0);
+                        _dequantNvfp4Row(Vc, baseB + kh * rb, hd, tmpV, 0);
+                        const hOff = doff + kh * hd;
+                        for (let i = 0; i < hd; i++) { uK[hOff + i] = f2h(tmpK[i]); uV[hOff + i] = f2h(tmpV[i]); }
+                      }
+                    }
                   } else {
                     const so = fromP * kvD;
                     for (let i = 0; i < nEl; i++) { uK[i] = f2h(K[so + i]); uV[i] = f2h(Vc[so + i]); }
@@ -18310,7 +18545,7 @@
                   for (let i = 0; i < M.V; i++) S.logits[i] = lv[i];
                   uRead.unmap();
                   if (M.logitScale && M.logitScale !== 1) for (let i = 0; i < M.V; i++) S.logits[i] /= M.logitScale;
-                  if (M.logitSoftCap > 0) { const c = M.logitSoftCap, ic = 1 / c; for (let i = 0; i < M.V; i++) S.logits[i] = Math.tanh(S.logits[i] * ic) * c; }
+                  if (M.logitSoftCap > 0) { const c = M.logitSoftCap, ic = 1 / c; for (let i = 0; i < M.V; i++) { const v = S.logits[i]; if (Number.isFinite(v)) S.logits[i] = Math.tanh(v * ic) * c; } }
                   if (vu < M.V) for (let i = vu; i < M.V; i++) S.logits[i] = -1e30;
                 }
               } else {
@@ -18615,10 +18850,19 @@
   };
 
   /* ---- OpenAI 互換チャットエンジン(ストリーミング + KV プレフィックス再利用 + WebGPU/CPU 自動切替)---- */
-  const formatChat = (M, messages, customFmt) => {
+  const formatChat = (M, messages, customFmt, fmtOpt) => {
     if (typeof customFmt === 'function') return customFmt(messages, M.tok);
+    const fmtOpts = (customFmt && typeof customFmt === 'object') ? customFmt : ((fmtOpt && typeof fmtOpt === 'object') ? fmtOpt : null);
+    const rawEffort = fmtOpts && fmtOpts.reasoning_effort !== undefined ? String(fmtOpts.reasoning_effort).trim().toLowerCase()
+      : (fmtOpts && fmtOpts.reasoningEffort !== undefined ? String(fmtOpts.reasoningEffort).trim().toLowerCase() : '');
+    const enableThinkOpt = fmtOpts && fmtOpts.enable_thinking !== undefined ? fmtOpts.enable_thinking
+      : (fmtOpts && fmtOpts.chat_template_kwargs && fmtOpts.chat_template_kwargs.enable_thinking !== undefined ? fmtOpts.chat_template_kwargs.enable_thinking : undefined);
+    const effEffort = rawEffort || (enableThinkOpt === false ? 'none' : '');
+    const disableThink = effEffort === 'none' || effEffort === 'off' || enableThinkOpt === false;
+    const hasToolsOpt = !!(fmtOpts && (fmtOpts.hasTools || (Array.isArray(fmtOpts.tools) && fmtOpts.tools.length > 0)));
+    const fmtKey = effEffort + '|' + (disableThink ? '1' : '0') + '|' + (hasToolsOpt ? '1' : '0');
     const msgsIn = Array.isArray(messages) ? messages : [];
-    if (M._lastFmtMsgs && M._lastFmtIds && M._lastFmtMsgs.length === msgsIn.length) {
+    if (M._lastFmtMsgs && M._lastFmtIds && M._lastFmtKey === fmtKey && M._lastFmtMsgs.length === msgsIn.length) {
       let same = true;
       for (let i = 0; i < msgsIn.length; i++) {
         const a = M._lastFmtMsgs[i], b = msgsIn[i] || {};
@@ -18652,6 +18896,68 @@
       }
       return raw;
     };
+    const appendEmptyThinkIfDisabled = (resIds) => {
+      if (!disableThink) return resIds;
+      const tokArr = Array.isArray(M.tok.tokens) ? M.tok.tokens : null;
+      const tsIdx = tokArr ? tokArr.indexOf('<think>') : -1;
+      const teIdx = tokArr ? tokArr.indexOf('</think>') : -1;
+      const hasThinkModel = tsIdx >= 0 || teIdx >= 0 || !!(M.chatTemplate && (M.chatTemplate.includes('<think>') || M.chatTemplate.includes('</think>')));
+      if (!hasThinkModel) return resIds;
+      const nl = encM('\n', true);
+      const isNlTok = (id) => {
+        if (nl.length === 1 && id === nl[0]) return true;
+        if (tokArr && id >= 0 && id < tokArr.length) {
+          const t = tokArr[id];
+          if (t === '\n' || t === '\n\n' || t === '\r\n' || t === '<0x0A>' || t === '\u010A' || t === '\u010A\u010A') return true;
+        }
+        return false;
+      };
+      let lastIdx = resIds.length - 1;
+      while (lastIdx >= 0) {
+        if (isNlTok(resIds[lastIdx])) { lastIdx--; continue; }
+        if (nl.length > 1 && lastIdx + 1 >= nl.length) {
+          let m = true;
+          for (let k = 0; k < nl.length; k++) if (resIds[lastIdx - nl.length + 1 + k] !== nl[k]) { m = false; break; }
+          if (m) { lastIdx -= nl.length; continue; }
+        }
+        break;
+      }
+      const emitCloseOnly = () => {
+        if (teIdx >= 0) {
+          resIds.push(teIdx);
+          for (let k = 0; k < nl.length; k++) resIds.push(nl[k]);
+        } else if (typeof M.tok.encodeWithSpecials === 'function') {
+          const seq = M.tok.encodeWithSpecials('</think>\n');
+          for (let k = 0; k < seq.length; k++) resIds.push(seq[k]);
+        } else {
+          const seq = encM('</think>\n', true);
+          for (let k = 0; k < seq.length; k++) resIds.push(seq[k]);
+        }
+        return resIds;
+      };
+      if (lastIdx >= 0) {
+        if (teIdx >= 0 && resIds[lastIdx] === teIdx) return resIds;
+        if (tsIdx >= 0 && resIds[lastIdx] === tsIdx) return emitCloseOnly();
+        if ((teIdx < 0 || tsIdx < 0) && typeof M.tok.decode === 'function') {
+          const tailStr = String(M.tok.decode(resIds.slice(Math.max(0, resIds.length - 16))) || '').replace(/[\r\n]+$/, '');
+          if (tailStr.endsWith('</think>')) return resIds;
+          if (tailStr.endsWith('<think>')) return emitCloseOnly();
+        }
+      }
+      if (tsIdx >= 0 && teIdx >= 0) {
+        resIds.push(tsIdx);
+        for (let k = 0; k < nl.length; k++) resIds.push(nl[k]);
+        resIds.push(teIdx);
+        for (let k = 0; k < nl.length; k++) resIds.push(nl[k]);
+      } else if (typeof M.tok.encodeWithSpecials === 'function') {
+        const seq = M.tok.encodeWithSpecials('<think>\n</think>\n');
+        for (let k = 0; k < seq.length; k++) resIds.push(seq[k]);
+      } else {
+        const seq = encM('<think>\n</think>\n', true);
+        for (let k = 0; k < seq.length; k++) resIds.push(seq[k]);
+      }
+      return resIds;
+    };
     const saveAndRet = (resIds) => {
       if (msgsIn.length <= 512) {
         const snap = new Array(msgsIn.length);
@@ -18660,6 +18966,7 @@
           snap[i] = { r: m.role || 'user', c: String(m.content || '') };
         }
         M._lastFmtMsgs = snap;
+        M._lastFmtKey = fmtKey;
         M._lastFmtIds = resIds.slice();
       }
       return resIds;
@@ -18819,7 +19126,7 @@
         ids.push(sp.HDR_START); pushIds(encM(role, false)); ids.push(sp.HDR_END); pushIds(encM('\n\n' + text, false)); ids.push(sp.EOT_ID);
       }
       ids.push(sp.HDR_START); pushIds(encM('assistant', false)); ids.push(sp.HDR_END); pushIds(encM('\n\n', false));
-      return saveAndRet(ids);
+      return saveAndRet(appendEmptyThinkIfDisabled(ids));
     }
     if (sp.G_TURN_START !== undefined && sp.G_TURN_END !== undefined) {
       /* Gemma 2 / 3 テンプレート */
@@ -18830,7 +19137,7 @@
         ids.push(sp.G_TURN_START); pushIds(encM(role + '\n' + text, false)); ids.push(sp.G_TURN_END); pushIds(nlIds);
       }
       ids.push(sp.G_TURN_START); pushIds(encM('model\n', false));
-      return saveAndRet(ids);
+      return saveAndRet(appendEmptyThinkIfDisabled(ids));
     }
     if (sp.IM_START !== undefined && sp.IM_END !== undefined) {
       const nlIds = encM('\n', false);
@@ -18839,7 +19146,7 @@
         ids.push(sp.IM_START); pushIds(encM(role + '\n' + text, false)); ids.push(sp.IM_END); pushIds(nlIds);
       }
       ids.push(sp.IM_START); pushIds(encM('assistant\n', false));
-      return saveAndRet(ids);
+      return saveAndRet(appendEmptyThinkIfDisabled(ids));
     }
     if (sp.TURN_START !== undefined && sp.TURN_END !== undefined) {
       if (sp.BOS !== undefined) ids.push(sp.BOS);
@@ -18887,7 +19194,7 @@
         } else { ids.push(sp.DS_USER); pushIds(encM(text, false)); }
       }
       ids.push(sp.DS_ASST);
-      return saveAndRet(ids);
+      return saveAndRet(appendEmptyThinkIfDisabled(ids));
     }
     if (sp.CR_START !== undefined && sp.CR_END !== undefined) {
       /* Cohere Command-R テンプレート */
@@ -18915,21 +19222,24 @@
       return saveAndRet(ids);
     }
     if (M.chatTemplate && typeof M.tok.encodeWithSpecials === 'function' && M.chatTemplate.includes('<|eot|>') && M.chatTemplate.includes('<|message|>')) {
-      /* Muse-Glimmer (<|start|>role<|message|>body<|eot|>) */
+      /* Muse-Glimmer ATEM (<|start|>role<|message|>body<|eot|>, reasoning_effort: none/off/low/medium/high/xhigh) */
       if (sp.BOS !== undefined) ids.push(sp.BOS);
       let s = '', sysBuf = '';
       for (let i = 0; i < msgsIn.length; i++) {
         const msg = msgsIn[i] || {}, r = msg.role || 'user', t = cleanHist(r, msg.content, i, msgsIn.length);
         if (r === 'system') sysBuf += (sysBuf ? '\n\n' : '') + t;
       }
-      const sysBody = (sysBuf ? (sysBuf + '\n\n') : '') + 'Reasoning strength: 8.\n\n# Valid recipients: "self", "commentary", "user".';
+      const rStrength = (disableThink || (!effEffort && !hasToolsOpt)) ? 0
+        : (effEffort === 'low' ? 8 : (effEffort === 'medium' ? 32 : (effEffort === 'high' ? 256 : (effEffort === 'xhigh' ? 512 : 8))));
+      const sysBody = (sysBuf ? (sysBuf + '\n\n') : '') + 'Reasoning strength: ' + rStrength + '.\n\n# Valid recipients: "self", "commentary", "user".';
       s += '<|start|>system<|message|>' + sysBody + '<|eot|>';
       for (let i = 0; i < msgsIn.length; i++) {
         const msg = msgsIn[i] || {}, r = msg.role || 'user', t = cleanHist(r, msg.content, i, msgsIn.length);
         if (r === 'system') continue;
         s += '<|start|>' + (r === 'assistant' ? 'assistant to=user' : 'user') + '<|message|>' + t + '<|eot|>';
       }
-      s += '<|start|>assistant to=user<|message|>';
+      if (hasToolsOpt || (!disableThink && (effEffort === 'low' || effEffort === 'medium' || effEffort === 'high' || effEffort === 'xhigh'))) s += '<|start|>assistant';
+      else s += '<|start|>assistant to=user<|message|>';
       pushIds(M.tok.encodeWithSpecials(s));
       return saveAndRet(ids);
     }
@@ -18942,7 +19252,8 @@
         if (r === 'system') sysBuf += (sysBuf ? '\n' : '') + t;
       }
       if (sysBuf) s += '[SYSTEM_PROMPT]' + sysBuf + '[/SYSTEM_PROMPT]';
-      s += '[MODEL_SETTINGS]{"reasoning_effort": "low"}[/MODEL_SETTINGS]';
+      const msEff = disableThink ? 'none' : ((effEffort === 'low' || effEffort === 'medium' || effEffort === 'high' || effEffort === 'xhigh') ? effEffort : 'low');
+      s += '[MODEL_SETTINGS]{"reasoning_effort": "' + msEff + '"}[/MODEL_SETTINGS]';
       for (let i = 0; i < msgsIn.length; i++) {
         const msg = msgsIn[i] || {}, r = msg.role || 'user', t = cleanHist(r, msg.content, i, msgsIn.length);
         if (r === 'system') continue;
@@ -19036,7 +19347,7 @@
           s += '<|im_start|>' + r + '\n' + cleanHist(r, msg.content, i, msgsIn.length) + '<|im_end|>\n';
         }
         s += '<|im_start|>assistant\n';
-        return saveAndRet(M.tok.encodeWithSpecials(s));
+        return saveAndRet(appendEmptyThinkIfDisabled(M.tok.encodeWithSpecials(s)));
       }
       if (ct.includes('<|user|>') && ct.includes('<|assistant|>')) {
         const endTag = ct.includes('<|end|>') ? '<|end|>\n' : (ct.includes('</s>') ? '</s>\n' : '\n');
@@ -22399,6 +22710,9 @@
           for (; i < hd4; i += 4) d += q[b + i] * K[o + i] + q[b + i + 1] * K[o + i + 1] + q[b + i + 2] * K[o + i + 2] + q[b + i + 3] * K[o + i + 3];
           for (; i < hd; i++) d += q[b + i] * K[o + i];
           d *= Ks[t] * sc1;
+        } else if (kvq === 'nvfp4') {
+          const rb = _nvfp4RowBytes(hd), tokB = H_kv * rb;
+          d = _dotNvfp4Row(q, b, K, t * tokB + kh * rb, hd) * sc1;
         } else {
           for (; i < hd4; i += 4) d += q[b + i] * K[o + i] + q[b + i + 1] * K[o + i + 1] + q[b + i + 2] * K[o + i + 2] + q[b + i + 3] * K[o + i + 3];
           for (; i < hd; i++) d += q[b + i] * K[o + i];
@@ -22443,6 +22757,11 @@
               a[d2 + 1] += w * ((pk >> 4) - 8);
             }
           }
+        }
+      } else if (kvq === 'nvfp4') {
+        const rb = _nvfp4RowBytes(hd), tokB = H_kv * rb, khB = kh * rb;
+        for (let t = t0; t <= pos; t++) {
+          _axpyNvfp4Row(a, b, sc[t] * invZ, Vc, t * tokB + khB, hd);
         }
       } else {
         for (let t = t0; t <= pos; t++) {
@@ -23383,7 +23702,7 @@
     const ok = await _prefillLazyCore(S, ids, 0, gpu, isAborted, null, true, hAll);
     if (!ok) return null;
     const O = M.O || M.E, vu = M.V_unpad || M.V, pool = M._pool || null;
-    const outIds = new Int32Array(nTok);
+    const outIds = (!S._lzSpecOutIds || S._lzSpecOutIds.length < nTok) ? (S._lzSpecOutIds = new Int32Array(4)).subarray(0, nTok) : S._lzSpecOutIds.subarray(0, nTok);
     const hNorm = (!S._lzSpecH || S._lzSpecH.length < nTok * D) ? (S._lzSpecH = new Float64Array(nTok * D)) : S._lzSpecH.subarray(0, nTok * D);
     for (let k = 0; k < nTok; k++) {
       const xk = hAll.subarray(k * D, (k + 1) * D), hk = hNorm.subarray(k * D, (k + 1) * D);
@@ -23398,7 +23717,8 @@
       }
       if (allGpu) return outIds;
     }
-    const lgAll = new Float64Array(nTok * M.V);
+    const needLg = nTok * M.V;
+    const lgAll = (!S._lzSpecLg || S._lzSpecLg.length < needLg) ? (S._lzSpecLg = new Float64Array(needLg)) : S._lzSpecLg.subarray(0, needLg);
     if (!(await _mvTokensExec(O, hNorm, nTok, lgAll, gpu, pool, isAborted))) return null;
     for (let k = 0; k < nTok; k++) {
       const base = k * M.V;
@@ -25294,6 +25614,143 @@
     }
     return n;
   };
+  /* Pure-JS NgramMod Self-Chaining Drafter: flat Int32Array (-1 empty, power-of-2 mask),
+   * exact 32-bit xorshift/LCG rolling hash, autoregressive window-shift rollout (n_match=24, n_max=64),
+   * 25% occupancy & 5-low-accept streak auto-reset (zero hot-path GC allocations). */
+  const createNgramModPool = (opt) => {
+    opt = opt || {};
+    const reqSize = Math.min(1 << 24, Math.max(64, Math.floor(Number(opt.size) || (1 << 18))));
+    let cap = 64;
+    while (cap < reqSize && cap < (1 << 24)) cap <<= 1;
+    const mask = cap - 1;
+    const nKey = Math.max(1, Math.min(24, (opt.nKey !== undefined ? opt.nKey : (opt.n_key !== undefined ? opt.n_key : 4)) | 0));
+    const nMax = Math.max(1, (opt.nMax !== undefined ? opt.nMax : (opt.n_max !== undefined ? opt.n_max : 64)) | 0);
+    const nMatch = Math.max(1, Math.min(nMax, (opt.nMatch !== undefined ? opt.nMatch : (opt.n_match !== undefined ? opt.n_match : 24)) | 0));
+    const nMin = Math.max(1, Math.min(nMatch, (opt.nMin !== undefined ? opt.nMin : (opt.n_min !== undefined ? opt.n_min : 2)) | 0));
+    const table = new Int32Array(cap);
+    table.fill(-1);
+    const win = new Int32Array(nKey);
+    let used = 0, lastIndexed = 0, lowAcceptStreak = 0, resetCount = 0, totalDrafted = 0, totalAccepted = 0;
+    const hashWin = (arr, start) => {
+      let h = 2166136261 | 0;
+      for (let i = 0; i < nKey; i++) {
+        h = Math.imul(h ^ (arr[start + i] | 0), 2654435761) | 0;
+        h ^= h >>> 13;
+      }
+      return (h >>> 0) & mask;
+    };
+    const reset = () => {
+      table.fill(-1);
+      used = 0;
+      lastIndexed = 0;
+      lowAcceptStreak = 0;
+      resetCount++;
+    };
+    const ingestSpan = (tokens, len) => {
+      if (!tokens || !(tokens.length >= 0)) return 0;
+      const n = Math.max(0, Math.min(tokens.length, len !== undefined ? (len | 0) : tokens.length));
+      if (n <= nKey) return 0;
+      let added = 0;
+      for (let i = nKey; i < n; i++) {
+        const tok = tokens[i];
+        if (typeof tok !== 'number' || !(tok >= 0 && tok <= 0x7fffffff)) continue;
+        const idx = hashWin(tokens, i - nKey);
+        if (table[idx] === -1) used++;
+        table[idx] = tok | 0;
+        added++;
+      }
+      if ((used * 4) > cap) reset();
+      return added;
+    };
+    const ingestChunked = (tokens, len) => {
+      if (!tokens || !(tokens.length >= 0)) return 0;
+      const n = Math.max(0, Math.min(tokens.length, len !== undefined ? (len | 0) : tokens.length));
+      if (n < lastIndexed) lastIndexed = 0;
+      const avail = n - lastIndexed;
+      if (avail <= 32) return 0;
+      const adv = (((avail - 1) >> 5) << 5);
+      const end = lastIndexed + adv;
+      const start = lastIndexed > nKey ? lastIndexed : nKey;
+      let added = 0;
+      for (let i = start; i < end; i++) {
+        const tok = tokens[i];
+        if (typeof tok !== 'number' || !(tok >= 0 && tok <= 0x7fffffff)) continue;
+        const idx = hashWin(tokens, i - nKey);
+        if (table[idx] === -1) used++;
+        table[idx] = tok | 0;
+        added++;
+      }
+      if ((used * 4) > cap) reset();
+      lastIndexed = end;
+      return added;
+    };
+    const rollout = (outBuf, maxOut) => {
+      const lim = Math.min(nMax, maxOut > 0 ? maxOut : nMatch, outBuf ? outBuf.length : 0);
+      let k = 0;
+      for (; k < lim; k++) {
+        const idx = hashWin(win, 0);
+        const next = table[idx];
+        if (next === -1) break;
+        outBuf[k] = next;
+        for (let j = 0; j < nKey - 1; j++) win[j] = win[j + 1];
+        win[nKey - 1] = next;
+      }
+      return k < nMin ? 0 : k;
+    };
+    const propose = (context, ctxLen, outBuf, maxOut) => {
+      if (!context || !(context.length >= 0) || !outBuf) return 0;
+      const n = Math.max(0, Math.min(context.length, ctxLen !== undefined ? (ctxLen | 0) : context.length));
+      if (n < nKey) return 0;
+      const base = n - nKey;
+      for (let i = 0; i < nKey; i++) win[i] = context[base + i] | 0;
+      return rollout(outBuf, maxOut);
+    };
+    const proposeWithPrev = (histIds, histLen, prevTok, outBuf, maxOut) => {
+      if (!outBuf || !histIds || !(histLen >= 0 && histLen <= histIds.length) || histLen + 1 < nKey) return 0;
+      const tailTake = nKey - 1;
+      const base = histLen - tailTake;
+      for (let i = 0; i < tailTake; i++) win[i] = histIds[base + i] | 0;
+      win[tailTake] = prevTok | 0;
+      return rollout(outBuf, maxOut);
+    };
+    const recordRound = (drafted, accepted) => {
+      if (drafted > 0) {
+        totalDrafted += drafted;
+        totalAccepted += accepted;
+        if (accepted * 4 < drafted) lowAcceptStreak++;
+        else lowAcceptStreak = 0;
+      }
+      if ((used * 4) > cap || lowAcceptStreak >= 5) {
+        const prevIdx = lastIndexed;
+        reset();
+        lastIndexed = prevIdx;
+      }
+    };
+    return {
+      table: table,
+      reset: reset,
+      ingestSpan: ingestSpan,
+      ingestChunked: ingestChunked,
+      propose: propose,
+      proposeWithPrev: proposeWithPrev,
+      recordRound: recordRound,
+      stats: () => ({
+        capacity: cap,
+        bytes: cap * 4,
+        used: used,
+        occupancy: cap > 0 ? used / cap : 0,
+        lastIndexed: lastIndexed,
+        nKey: nKey,
+        nMin: nMin,
+        nMatch: nMatch,
+        nMax: nMax,
+        lowAcceptStreak: lowAcceptStreak,
+        resetCount: resetCount,
+        totalDrafted: totalDrafted,
+        totalAccepted: totalAccepted
+      })
+    };
+  };
   /* DFlash Block-Diffusion Speculative Drafter ローダ & 並列ドラフト提案カーネル (Nemotron-3.5 / Gemma4 等のターゲット隠れ状態条件付け) */
   const loadDFlash = async (srcOrParsed, opts) => {
     opts = opts || {};
@@ -25414,9 +25871,15 @@
     const ctxPos0 = Math.max(0, pos0 - nCtx);
     const maxPos = Math.max(pos0 + B, ctxPos0 + nCtx);
     if (maxPos > draft.ctx) return bad('dflash:ctx_overflow');
-    /* 1. ターゲット中間層隠れ状態 [nCtx, nTgt*D] -> fc -> encNorm => H_ctx [nCtx, D] */
-    const Hctx = new Float64Array(nCtx * D);
-    const catBuf = new Float64Array(fcIn);
+    /* 1. ターゲット中間層隠れ状態 [nCtx, nTgt*D] -> fc -> encNorm => H_ctx [nCtx, D] (ゼロアロケ再利用スクラッチ) */
+    const dsc = draft._sc || (draft._sc = { stamp: 0 });
+    const ensureF64 = (key, len) => {
+      let b = dsc[key];
+      if (!b || b.length < len) b = dsc[key] = new Float64Array(len);
+      return b.length === len ? b : b.subarray(0, len);
+    };
+    const Hctx = ensureF64('Hctx', nCtx * D);
+    const catBuf = ensureF64('catBuf', fcIn);
     for (let c = 0; c < nCtx; c++) {
       const item = ctxList[c];
       if (ArrayBuffer.isView(item) && item.length >= fcIn) {
@@ -25434,7 +25897,7 @@
       rms(dst, draft.encNorm, eps, dst);
     }
     /* 2. ドラフトブロック埋め込み [seedTok, maskTok, ..., maskTok] */
-    const X = new Float64Array(B * D);
+    const X = ensureF64('X', B * D);
     const esc = draft.embScale || targetM.embScale || 1;
     for (let t = 0; t < B; t++) {
       const tid = t === 0 ? (seedTok | 0) : draft.maskTok;
@@ -25444,11 +25907,11 @@
     }
     /* 3. 5 層 非因果ブロック拡散 + ターゲット文脈 Cross-Attention */
     const nTot = nCtx + B, scale = 1 / Math.sqrt(hd);
-    const Hd = new Float64Array(B * D);
-    const Q = new Float64Array(B * qDim);
-    const Kall = new Float64Array(nTot * kvDim), Vall = new Float64Array(nTot * kvDim);
-    const scores = new Float64Array(nTot), aVec = new Float64Array(qDim), tVec = new Float64Array(D);
-    const gVec = new Float64Array(draft.FF), uVec = new Float64Array(draft.FF);
+    const Hd = ensureF64('Hd', B * D);
+    const Q = ensureF64('Q', B * qDim);
+    const Kall = ensureF64('Kall', nTot * kvDim), Vall = ensureF64('Vall', nTot * kvDim);
+    const scores = ensureF64('scores', nTot), aVec = ensureF64('aVec', qDim), tVec = ensureF64('tVec', D);
+    const gVec = ensureF64('gVec', draft.FF), uVec = ensureF64('uVec', draft.FF);
     for (let l = 0; l < draft.L; l++) {
       const b = draft.blk[l];
       for (let t = 0; t < B; t++) rms(X.subarray(t * D, (t + 1) * D), b.n1, eps, Hd.subarray(t * D, (t + 1) * D));
@@ -25509,27 +25972,40 @@
     const proposed = new Int32Array(B - 1);
     let candIds = null;
     if (opts && typeof opts === 'object') {
+      const nextSeen = () => {
+        if (!dsc.seenStamp || dsc.seenStamp.length < vu) { dsc.seenStamp = new Uint32Array(vu); dsc.stamp = 0; }
+        let st = (dsc.stamp + 1) >>> 0;
+        if (st === 0) { dsc.seenStamp.fill(0); st = 1; }
+        dsc.stamp = st;
+        return { seen: dsc.seenStamp, st };
+      };
       if (Array.isArray(opts.vocabIds) || ArrayBuffer.isView(opts.vocabIds)) {
-        const seenV = new Uint8Array(vu), tmp = [];
+        const { seen, st } = nextSeen();
+        let candBuf = dsc.candBuf;
+        if (!candBuf || candBuf.length < vu) candBuf = dsc.candBuf = new Int32Array(vu);
+        let nC = 0;
         for (let i = 0; i < opts.vocabIds.length; i++) {
           const id = opts.vocabIds[i] | 0;
-          if (id >= 0 && id < vu && !seenV[id]) { seenV[id] = 1; tmp.push(id); }
+          if (id >= 0 && id < vu && seen[id] !== st) { seen[id] = st; candBuf[nC++] = id; }
         }
-        if (tmp.length > 0 && tmp.length < vu) candIds = Int32Array.from(tmp);
+        if (nC > 0 && nC < vu) candIds = candBuf.subarray(0, nC);
       } else if (opts.maxDraftVocab > 0 && (opts.maxDraftVocab | 0) < vu) {
         const capV = Math.max(16, Math.min(vu, opts.maxDraftVocab | 0));
-        const seenV = new Uint8Array(vu), tmp = [];
-        const addId = (id) => { id |= 0; if (id >= 0 && id < vu && !seenV[id] && tmp.length < capV) { seenV[id] = 1; tmp.push(id); } };
+        const { seen, st } = nextSeen();
+        let candBuf = dsc.candBuf;
+        if (!candBuf || candBuf.length < capV) candBuf = dsc.candBuf = new Int32Array(Math.max(capV, 4096));
+        let nC = 0;
+        const addId = (id) => { id |= 0; if (id >= 0 && id < vu && seen[id] !== st && nC < capV) { seen[id] = st; candBuf[nC++] = id; } };
         addId(seedTok);
         if (opts.contextIds && opts.contextIds.length) {
-          for (let i = opts.contextIds.length - 1; i >= 0 && tmp.length < capV; i--) addId(opts.contextIds[i]);
+          for (let i = opts.contextIds.length - 1; i >= 0 && nC < capV; i--) addId(opts.contextIds[i]);
         }
-        for (let id = 0; id < vu && tmp.length < capV; id++) addId(id);
-        if (tmp.length > 0 && tmp.length < vu) candIds = Int32Array.from(tmp);
+        for (let id = 0; id < vu && nC < capV; id++) addId(id);
+        if (nC > 0 && nC < vu) candIds = candBuf.subarray(0, nC);
       }
     }
     if (candIds) {
-      const rowBuf = new Float64Array(D);
+      const rowBuf = ensureF64('rowBuf', D);
       for (let t = 1; t < B; t++) {
         rms(X.subarray(t * D, (t + 1) * D), draft.nf, eps, tVec);
         let bestId = candIds[0], bestV = -Infinity;
@@ -25564,11 +26040,12 @@
     const _nowMs = () => (typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now();
     const prof = { prefillTokens: 0, prefillMs: 0, prefillBatched: false, decodeTokens: 0, decodeMs: 0, resident: false, hasBatch4: false, specSteps: 0, specDrafted: 0, specAccepted: 0 };
     const kvQuant = opt.kvQuant || 'f32';
+    const _ngramPool = createNgramModPool(opt.ngramMod);
     const attentionSink = opt.attentionSink !== undefined ? opt.attentionSink : 4;
     const _devMemGB = (typeof navigator !== 'undefined' && typeof navigator.deviceMemory === 'number') ? navigator.deviceMemory : 0;
     const lowMem = opt.lowMem === true || (opt.lowMem === 'auto' && _devMemGB > 0 && _devMemGB <= 4);
     const vramBudgetMB = opt.vramBudgetMB > 0 ? opt.vramBudgetMB : (lowMem ? 1536 : 0);
-    const _resOpts = { lowMem: lowMem, vramBudgetMB: vramBudgetMB, kvQuant: opt.kvQuant === 'k8v4' ? 'k8v4' : ((opt.kvQuant === 'q8' || lowMem) ? 'q8' : (opt.kvQuant === 'f16' ? 'f16' : 'auto')) };
+    const _resOpts = { lowMem: lowMem, vramBudgetMB: vramBudgetMB, kvQuant: (opt.kvQuant === 'k8v4' || opt.kvQuant === 'nvfp4') ? 'k8v4' : ((opt.kvQuant === 'q8' || lowMem) ? 'q8' : (opt.kvQuant === 'f16' ? 'f16' : 'auto')) };
     const _deterministic = !!opt.deterministic;
     const _resolveTailCfg = (v) => {
       if (!v || _deterministic) return null;
@@ -25755,7 +26232,7 @@
       let memGiB = 0;
       if (gSt && gSt.vramBytes > 0) memGiB += gSt.vramBytes / 1073741824;
       if (kvS && kvS.K && M) {
-        const bytesPerPair = kvS.kvQuant === 'k8v4' ? 1.5 : (kvS.kvQuant === 'q8' ? 2 : (kvS.kvQuant === 'f16' ? 4 : 8));
+        const bytesPerPair = kvS.kvQuant === 'nvfp4' ? 1.125 : (kvS.kvQuant === 'k8v4' ? 1.5 : (kvS.kvQuant === 'q8' ? 2 : (kvS.kvQuant === 'f16' ? 4 : 8)));
         let kvB = 0;
         for (let l = 0; l < kvS.K.length; l++) if (kvS.K[l]) { const bl = _blkForKv(M, l); kvB += kvS.pos * ((bl && bl.kvDim) || M.kvDim || M.D) * bytesPerPair; }
         memGiB += kvB / 1073741824;
@@ -25779,7 +26256,8 @@
         lowMem: lowMem,
         deviceMemoryGB: _devMemGB || null,
         vramBudgetMB: vramBudgetMB || (kvS && kvS._gpuRes ? kvS._gpuRes.vramBudgetMB : 0),
-        kvQuant: (kvS && kvS._gpuRes) ? kvS._gpuRes.kvQuant : _resOpts.kvQuant,
+        kvQuant: (kvS && kvS._gpuRes) ? kvS._gpuRes.kvQuant : (kvQuant === 'nvfp4' ? 'nvfp4' : _resOpts.kvQuant),
+        ngramMod: _ngramPool.stats(),
         residentLayers: (kvS && kvS._gpuRes) ? kvS._gpuRes.hotL : 0,
         totalLayers: M ? M.L : 0,
         streamingLayers: !!(kvS && kvS._gpuRes && kvS._gpuRes.streamingLayers),
@@ -25971,8 +26449,9 @@
             for (let l = 0; l < kvS.K.length; l++) {
               if (!kvS.K[l]) continue;
               const bl = _blkForKv(M, l), kvD = (bl && bl.kvDim) || M.kvDim || M.D;
-              const vSt = kvS.kvQuant === 'k8v4' ? (kvD >> 1) : kvD;
-              kvS.K[l].copyWithin(kvS.sink * kvD, keepFrom * kvD, curPos * kvD);
+              const kSt = kvS.kvQuant === 'nvfp4' ? _nvfp4TokBytes(M, l, kvD) : kvD;
+              const vSt = kvS.kvQuant === 'nvfp4' ? kSt : (kvS.kvQuant === 'k8v4' ? (kvD >> 1) : kvD);
+              kvS.K[l].copyWithin(kvS.sink * kSt, keepFrom * kSt, curPos * kSt);
               kvS.Vc[l].copyWithin(kvS.sink * vSt, keepFrom * vSt, curPos * vSt);
               if (kvS.Ks && kvS.Ks[l]) {
                 const nVg = kvS.kvQuant === 'k8v4' ? ((kvD / _v4Grp(M, l, kvD)) | 0) : 1;
@@ -26493,10 +26972,11 @@
               }
               layerMeta[l] = { k: addTa(k8), v: addTa(v4), ks: addTa(ks), vs: addTa(vs) };
             } else {
-              const vSt = kvqTag === 'k8v4' ? (kvD >> 1) : kvD;
+              const kSt = kvqTag === 'nvfp4' ? _nvfp4TokBytes(M, l, kvD) : kvD;
+              const vSt = kvqTag === 'nvfp4' ? kSt : (kvqTag === 'k8v4' ? (kvD >> 1) : kvD);
               const nVg = kvqTag === 'k8v4' ? ((kvD / _v4Grp(M, l, kvD)) | 0) : 1;
               layerMeta[l] = {
-                k: addTa(kvS.K[l].subarray(0, reqLen * kvD)),
+                k: addTa(kvS.K[l].subarray(0, reqLen * kSt)),
                 v: addTa(kvS.Vc[l].subarray(0, reqLen * vSt)),
                 ks: (kvS.Ks && kvS.Ks[l]) ? addTa(kvS.Ks[l].subarray(0, reqLen)) : { off: -1, len: 0 },
                 vs: (kvS.Vs && kvS.Vs[l]) ? addTa(kvS.Vs[l].subarray(0, reqLen * nVg)) : { off: -1, len: 0 }
@@ -26639,8 +27119,9 @@
           if (!lm) { parsedLayers[l] = null; continue; }
           const bl = _blkForKv(M, l), kvD = (bl && bl.kvDim) || M.kvDim || M.D;
           const kU = sliceU8(lm.k), vU = sliceU8(lm.v);
-          const expK = srcQ === 'f32' ? (pos * kvD * 4) : (srcQ === 'f16' ? (pos * kvD * 2) : (pos * kvD));
-          const expV = srcQ === 'f32' ? (pos * kvD * 4) : (srcQ === 'f16' ? (pos * kvD * 2) : (srcQ === 'k8v4' ? (pos * (kvD >> 1)) : (pos * kvD)));
+          const nvfB = srcQ === 'nvfp4' ? _nvfp4TokBytes(M, l, kvD) : 0;
+          const expK = srcQ === 'nvfp4' ? (pos * nvfB) : (srcQ === 'f32' ? (pos * kvD * 4) : (srcQ === 'f16' ? (pos * kvD * 2) : (pos * kvD)));
+          const expV = srcQ === 'nvfp4' ? (pos * nvfB) : (srcQ === 'f32' ? (pos * kvD * 4) : (srcQ === 'f16' ? (pos * kvD * 2) : (srcQ === 'k8v4' ? (pos * (kvD >> 1)) : (pos * kvD))));
           if (!kU || !vU || kU.byteLength !== expK || vU.byteLength !== expV) return { ok: false, why: 'corrupt_layer' };
           let ksU = null, vsU = null;
           if (srcQ === 'q8' || srcQ === 'k8v4') {
@@ -26707,6 +27188,16 @@
             for (let p = 0; p < pos; p++) {
               const ko = p * kvD;
               for (let i = 0; i < kvD; i++) { kTmp[i] = h2fT[k16[ko + i]]; vTmp[i] = h2fT[v16[ko + i]]; }
+              _kvWriteSlotF32(kvS, l, kvD, p, kTmp, vTmp);
+            }
+          } else if (srcQ === 'nvfp4') {
+            const hd = _nvfp4Hd(M, l, kvD), hkv = hd > 0 ? ((kvD / hd) | 0) : 1, rb = _nvfp4RowBytes(hd), tokB = hkv * rb;
+            for (let p = 0; p < pos; p++) {
+              const baseB = p * tokB;
+              for (let kh = 0; kh < hkv; kh++) {
+                _dequantNvfp4Row(pl.kU, baseB + kh * rb, hd, kTmp, kh * hd);
+                _dequantNvfp4Row(pl.vU, baseB + kh * rb, hd, vTmp, kh * hd);
+              }
               _kvWriteSlotF32(kvS, l, kvD, p, kTmp, vTmp);
             }
           } else {
@@ -27315,6 +27806,7 @@
       prof.resident = !!S._gpuRes;
       prof.hasBatch4 = !!(S._gpuRes && S._gpuRes.hasBatch4);
       kvS = S; kvIds = hasImages ? [] : promptIds.slice();
+      if (kvIds.length > 4) _ngramPool.ingestSpan(kvIds, kvIds.length);
       return { S: S, promptLen: S.pos, reused: lcp, prefillCount: _pfCount, prefillMs: _pfElapsed, aborted: false };
     };
     const mkStop = (req) => {
@@ -27360,7 +27852,14 @@
             msgsIn = [{ role: 'system', content: toolSys }].concat(msgsIn);
           }
           const fmtFn = opt.formatPrompt || req.formatPrompt;
-          const promptIds = formatChat(M, msgsIn, fmtFn);
+          const enableThinkReq = req.enable_thinking !== undefined ? req.enable_thinking
+            : (req.chat_template_kwargs && req.chat_template_kwargs.enable_thinking !== undefined ? req.chat_template_kwargs.enable_thinking : undefined);
+          const reasoningEffortReq = req.reasoning_effort !== undefined ? req.reasoning_effort
+            : (enableThinkReq === false ? 'none' : undefined);
+          const fmtOpts = (reasoningEffortReq !== undefined || enableThinkReq !== undefined || tools)
+            ? { reasoning_effort: reasoningEffortReq, enable_thinking: enableThinkReq, hasTools: !!tools }
+            : null;
+          const promptIds = formatChat(M, msgsIn, fmtFn, fmtOpts);
           let boundaryHints = null;
           const autoBoundaryReq = opt.autoBoundaryCache !== false && req.autoBoundaryCache !== false;
           if (!autoBoundaryReq) {
@@ -27370,12 +27869,12 @@
             let sysLen = 0, turnLen = 0;
             try {
               if (msgsIn[0] && msgsIn[0].role === 'system') {
-                const spIds = formatChat(M, [msgsIn[0], { role: 'user', content: '\uE000' }], fmtFn);
+                const spIds = formatChat(M, [msgsIn[0], { role: 'user', content: '\uE000' }], fmtFn, fmtOpts);
                 const cplS = Math.min(_cpl(spIds, promptIds), promptIds.length - 1);
                 if (cplS >= 4 && cplS < promptIds.length) sysLen = cplS;
               }
               const lastRole = (msgsIn[msgsIn.length - 1] && msgsIn[msgsIn.length - 1].role) || 'user';
-              const tpIds = formatChat(M, msgsIn.slice(0, -1).concat([{ role: lastRole, content: '\uE000' }]), fmtFn);
+              const tpIds = formatChat(M, msgsIn.slice(0, -1).concat([{ role: lastRole, content: '\uE000' }]), fmtFn, fmtOpts);
               const cplT = Math.min(_cpl(tpIds, promptIds), promptIds.length - 1);
               if (cplT >= 4 && cplT < promptIds.length && cplT !== sysLen) turnLen = cplT;
             } catch (_) {}
@@ -27388,8 +27887,12 @@
           const minP = req.min_p !== undefined ? req.min_p : (req.minP !== undefined ? req.minP : (opt.minP !== undefined ? opt.minP : 0));
           const repPenalty = req.repetition_penalty !== undefined ? req.repetition_penalty : (req.repPenalty !== undefined ? req.repPenalty : 1);
           const repWindow = req.repeat_last_n || 64;
-          const thinkBudgetRaw = req.thinking_budget !== undefined ? req.thinking_budget : (req.max_thinking_tokens !== undefined ? req.max_thinking_tokens : (opt.thinkingBudget !== undefined ? opt.thinkingBudget : -1));
-          const thinkBudget = (typeof thinkBudgetRaw === 'number' && Number.isFinite(thinkBudgetRaw) && thinkBudgetRaw >= 0) ? (thinkBudgetRaw | 0) : -1;
+          const thinkBudgetRaw = req.reasoning_budget !== undefined ? req.reasoning_budget
+            : (req.thinking_budget !== undefined ? req.thinking_budget : (req.max_thinking_tokens !== undefined ? req.max_thinking_tokens : (opt.thinkingBudget !== undefined ? opt.thinkingBudget : -1)));
+          const _effortOff = typeof reasoningEffortReq === 'string' && /^(none|off)$/i.test(reasoningEffortReq.trim());
+          const thinkBudget = (typeof thinkBudgetRaw === 'number' && Number.isFinite(thinkBudgetRaw) && thinkBudgetRaw >= 0)
+            ? (thinkBudgetRaw | 0)
+            : ((_effortOff || enableThinkReq === false) ? 0 : -1);
           const rng = rng32(req.seed !== undefined ? req.seed : 1);
           const { stopSet, stopStrs } = mkStop(req);
           const jsonMode = !!(req.response_format && (req.response_format.type === 'json_object' || req.response_format.type === 'json_schema'));
@@ -27549,7 +28052,13 @@
                 if (allowSpec && _forcedCursor >= _forcedToks.length && gpu && S._gpuRes && S._gpuRes.hasSpecB4 && !S.steering && !M._loraMap && !M._lazyLayers && !(M.pleDim > 0) && S.pos === S._gpuResPos && S.pos + 4 <= M.ctx && (maxTok - outIds.length) >= 2 && typeof gpu.verifyResidentDraft4Async === 'function') {
                   const minG = (_specCooldown > 0 || _specAccEwma < 0.18) ? 4 : (_specAccEwma < 0.35 ? 3 : 2);
                   if (_specCooldown > 0) _specCooldown--;
-                  const nDraft = specLookupDraft(kvIds, kvIds.length, prevTok, _specDraftBuf, minG);
+                  _ngramPool.ingestChunked(kvIds, kvIds.length);
+                  let nDraft = specLookupDraft(kvIds, kvIds.length, prevTok, _specDraftBuf, minG);
+                  let usedNgramMod = false;
+                  if (nDraft === 0) {
+                    nDraft = _ngramPool.proposeWithPrev(kvIds, kvIds.length, prevTok, _specDraftBuf, 3);
+                    usedNgramMod = nDraft >= 1;
+                  }
                   if (nDraft >= 1) {
                     const D = M.D, x4 = (!S._specX4 || S._specX4.length < 4 * D) ? (S._specX4 = new Float32Array(4 * D)) : S._specX4;
                     const embSc = (M.embScale && M.embScale !== 1) ? M.embScale : 1;
@@ -27581,6 +28090,7 @@
                         acc++;
                       }
                       prof.specAccepted += acc;
+                      if (usedNgramMod) _ngramPool.recordRound(nDraft, acc);
                       _specAccEwma = 0.35 * (acc / nDraft) + 0.65 * _specAccEwma;
                       if (acc > 0) { _specMissStreak = 0; _specCooldown = 0; }
                       else { _specMissStreak++; if (_specMissStreak >= 2) _specCooldown = Math.min(16, _specMissStreak * 3); }
@@ -27591,9 +28101,16 @@
                 if (!specHandled && allowSpec && _forcedCursor >= _forcedToks.length && M._lazyLayers && !M.inkling2 && !S.steering && !M._loraMap && !S.photon && !(M.pleDim > 0) && !(M.hcCount > 1) && !M.q4Ple && S.pos + 4 <= M.ctx && (maxTok - outIds.length) >= 2 && !(Array.isArray(M.blk) && M.blk.some((bl) => bl && (bl.shortconv || bl.mamba2 || bl.deltanet || bl.rwkv)))) {
                   const minG = (_specCooldown > 0 || _specAccEwma < 0.18) ? 4 : (_specAccEwma < 0.35 ? 3 : 2);
                   if (_specCooldown > 0) _specCooldown--;
-                  const nDraft = specLookupDraft(kvIds, kvIds.length, prevTok, _specDraftBuf, minG);
+                  _ngramPool.ingestChunked(kvIds, kvIds.length);
+                  let nDraft = specLookupDraft(kvIds, kvIds.length, prevTok, _specDraftBuf, minG);
+                  let usedNgramMod = false;
+                  if (nDraft === 0) {
+                    nDraft = _ngramPool.proposeWithPrev(kvIds, kvIds.length, prevTok, _specDraftBuf, 3);
+                    usedNgramMod = nDraft >= 1;
+                  }
                   if (nDraft >= 1) {
-                    const specIds = new Array(1 + nDraft);
+                    const specBuf = (!S._specIdsBuf || S._specIdsBuf.length < 1 + nDraft) ? (S._specIdsBuf = new Int32Array(Math.max(8, 1 + nDraft))) : S._specIdsBuf;
+                    const specIds = specBuf.subarray(0, 1 + nDraft);
                     specIds[0] = prevTok;
                     for (let k = 0; k < nDraft; k++) specIds[1 + k] = _specDraftBuf[k];
                     const vOut = await verifyLazyDraft4Async(S, specIds, gpu, isAborted);
@@ -27617,6 +28134,7 @@
                       }
                       prof.specAccepted += acc;
                       _strataStats.lazySpecAccepted += acc;
+                      if (usedNgramMod) _ngramPool.recordRound(nDraft, acc);
                       _specAccEwma = 0.35 * (acc / nDraft) + 0.65 * _specAccEwma;
                       if (acc > 0) { _specMissStreak = 0; _specCooldown = 0; }
                       else { _specMissStreak++; if (_specMissStreak >= 2) _specCooldown = Math.min(12, _specMissStreak * 2); }
@@ -27652,6 +28170,7 @@
             if (stopSet.has(tokId)) { finishReason = 'stop'; return null; }
             outIds.push(tokId);
             pendingStepTok = tokId;
+            const _oneTok = S._oneTok || (S._oneTok = [0]);
             if (_isHarm) {
               if (tokId === _spGen.HARM_START || tokId === _spGen.HARM_END) {
                 if (_harmInThink) { _decBaseText += '\n</think>\n\n'; _harmInThink = false; }
@@ -27677,15 +28196,19 @@
                 _decBaseIdx = outIds.length;
                 return '';
               } else {
-                const tailStr = M.tok.decode(outIds.slice(_decBaseIdx), !_harmBodyFirst);
+                _oneTok[0] = tokId;
+                const tailIds = (outIds.length - _decBaseIdx === 1) ? _oneTok : outIds.slice(_decBaseIdx);
+                const tailStr = M.tok.decode(tailIds, !_harmBodyFirst);
                 const fullText = _decBaseText + tailStr;
                 if (!M.tok._incompleteTail && !tailStr.includes('\ufffd')) { _decBaseText = fullText; _decBaseIdx = outIds.length; _harmBodyFirst = false; }
                 prevText = fullText;
                 fullClean = fullText;
               }
             } else {
-              /* O(1) インクリメンタルデコード (毎トークン全 outIds 再デコードによる O(N^2) 遅延を排除・複数トークン分割マルチバイト UTF-8 終端を保持) */
-              const tailStr = M.tok.decode(outIds.slice(_decBaseIdx), _decBaseIdx > 0);
+              /* O(1) インクリメンタルデコード (1トークン時は _oneTok 再利用で slice アロケ 0・複数トークン分割 UTF-8 終端を保持) */
+              _oneTok[0] = tokId;
+              const tailIds = (outIds.length - _decBaseIdx === 1) ? _oneTok : outIds.slice(_decBaseIdx);
+              const tailStr = M.tok.decode(tailIds, _decBaseIdx > 0);
               const fullText = _decBaseText + tailStr;
               if (!M.tok._incompleteTail && !tailStr.includes('\ufffd')) { _decBaseText = fullText; _decBaseIdx = outIds.length; }
               prevText = fullText;
@@ -27721,7 +28244,8 @@
             }
             let hitStop = false;
             for (const ss of stopStrs) {
-              const idx = fullClean.indexOf(ss);
+              const scanFrom = Math.max(0, emittedLen - ss.length);
+              const idx = fullClean.indexOf(ss, scanFrom);
               if (idx >= 0) { fullClean = fullClean.slice(0, idx); finishReason = 'stop'; hitStop = true; }
             }
             if (!hitStop && jsonMode && isJsonPrefix(prevText).complete) finishReason = 'stop';
@@ -27934,6 +28458,7 @@
     eng.listLoRAs = () => (!M || !Array.isArray(M._loras)) ? [] : M._loras.map((a) => ({ name: a.name, rank: a.rank, alpha: a.alpha, strength: a.strength, rslora: a.rslora, dora: a.dora, modules: a.modules.length }));
     return eng;
   };
+  createEngine.createNgramModPool = createNgramModPool;
 
 
-/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJkYWE3Y2Q5YTcwNTlhYTYyZWJmM2Y0M2EwN2U4NzZjZSIsImNvbnRlbnRfc2hhMjU2IjoiNDYwYmNkNDgyMGFiYzZkOGYwN2YxYWYxZjBhMTJiMDA4YWQ5ZGQ1YzkwMjZjM2Y2Zjk0YzEzM2ZiZTY5ZTAxMSIsImZpbGUiOiJzcmMvZW5naW5lLmpzIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiYWNlMDdhYzdlMzRhODU3MjZlMWU4OTg2YzI2M2JjYTliZWEzMGE2ODg1MzFjOTNkMzgzNjIxZmQ3MmVhYTk4YSIsInNpZ25hdHVyZSI6ImU4NzM5NDIyYmNhNDc5NDE2YTRkMmNjYmNmNzE5ZGJmNTM0OTZiMTYyZjI0OTg4NDg1ZWZlY2VmOGZmMzk2Mjg0YzcyZjc4OWE5OWY5ZmM0M2YxZTk5Y2MzNzVhZmUyOWM5YjNlMzU2ODcwOWU4ZjQzNmVhY2IxNjE0OTY3YjBhIn0 */
+/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJhNjUwNDI4YmRjYzA0YWE0NGI5M2JlNzZkZjJiN2NjZCIsImNvbnRlbnRfc2hhMjU2IjoiMzQ1YmE3NGNmYjRhZjI4ZWNkZjc1NzU1OTJjYjBhYzY0Zjk2YmIzYTZkZjI0ZDY4M2M5NmU1NjA2OTA5ODU5OCIsImZpbGUiOiJzcmMvZW5naW5lLmpzIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiMWM2NThkN2M5ZWNjNjJlZDI0ODkwM2NlOGMyYzEwY2YyZmQ3NDQ0ZDRhNTA1NjdhOTNlZDQ2ZGIzYzBiZjVhNSIsInNpZ25hdHVyZSI6ImM2ZTZlMGVjN2Q0MmNlYzJlYzg4ZjdhNTY2NmQyMWZmMDA0NDAyNDlkZjIxMTRkYTU1NmRiZGM5MWUzNDMzMWRmM2RkNWQxZDA2ODk1MzBmYmZjNTlmYmU3ZjBiMDI5NThkYTgwZjM5OGZlYjFjODcwMmUxNzk3N2QwZGYzYjA0In0 */

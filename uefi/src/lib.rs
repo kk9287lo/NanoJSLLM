@@ -1597,5 +1597,20 @@ mod tests {
         assert_eq!(words[1 + 14], 0xFFFF_FFFF); // DW14 = Bottom Execution Mask
         assert!(words.contains(&IntelGenXeBatchEncoder::MI_BATCH_BUFFER_END));
         assert_eq!(words.len() % 2, 0);
+
+        // 6. Zero-alloc Top-K/Top-P BareSession::sample & -Inf grammar-mask preservation
+        let mut s_samp = BareSession::new(&model, KvQuant::F32);
+        s_samp.logits.fill(f32::NEG_INFINITY);
+        s_samp.logits[3] = 5.0;
+        let samp_cfg = GenConfig {
+            max_tokens: 4,
+            temp: 0.8,
+            top_k: 40,
+            top_p: 0.9,
+            repeat_penalty: 1.15,
+        };
+        for _ in 0..16 {
+            assert_eq!(s_samp.sample(&samp_cfg, &[1, 2, 3, 2, 1]), 3);
+        }
     }
 }

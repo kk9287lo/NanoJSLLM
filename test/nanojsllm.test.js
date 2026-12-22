@@ -8231,6 +8231,203 @@ assert.strictEqual(NanoJSLLM.parse(ggufU8, { maxBytes: 16 }).why, 'file');
     engAlien.unload();
   }
 
+  // 129. Pure-JS Red-Team Regression Suite (Bugs #13-#16: FQ4_G256 constant/narrow-range, nvfp4 NJKV2 SSD roundtrip, createNgramModPool fixes, formatChat ATEM & <think> double-prefill)
+  {
+    // 129a (Bug #13): FQ4_G256 constant non-zero block & narrow-range high-offset F16 overflow guard
+    {
+      const n = 256;
+      const runFq4 = (src) => {
+        const enc = new Uint8Array(132);
+        const written = NanoJSLLM.encodeTensorTo('FQ4_G256', src, enc, 0);
+        assert.strictEqual(written, 132, 'FQ4_G256 must write 132 bytes per 256-elem block');
+        return NanoJSLLM.toF32({
+          ok: true, u8: enc,
+          by: { w: { name: 'w', dtype: 'FQ4_G256', shape: [1, n], n, off: 0, nbytes: 132, run: true } }
+        }, 'w');
+      };
+      // Constant positive non-zero block (all 3.0)
+      const cPos = new Float32Array(n).fill(3.0);
+      const dPos = runFq4(cPos);
+      for (let i = 0; i < n; i++) {
+        assert.ok(Number.isFinite(dPos[i]) && Math.abs(dPos[i] - 3.0) < 0.01, `FQ4_G256 constant 3.0 reconstructed as ${dPos[i]} at ${i}`);
+      }
+      // Constant negative non-zero block (all -3.0)
+      const cNeg = new Float32Array(n).fill(-3.0);
+      const dNeg = runFq4(cNeg);
+      for (let i = 0; i < n; i++) {
+        assert.ok(Number.isFinite(dNeg[i]) && Math.abs(dNeg[i] + 3.0) < 0.01, `FQ4_G256 constant -3.0 reconstructed as ${dNeg[i]} at ${i}`);
+      }
+      // Narrow-range high-offset block [10.0, 10.0001]
+      const narrow = new Float32Array(n);
+      for (let i = 0; i < n; i++) narrow[i] = 10.0 + (i / (n - 1)) * 0.0001;
+      const dNarrow = runFq4(narrow);
+      for (let i = 0; i < n; i++) {
+        assert.ok(Number.isFinite(dNarrow[i]) && Math.abs(dNarrow[i] - narrow[i]) < 0.05, `FQ4_G256 narrow-range [10.0, 10.0001] reconstructed as ${dNarrow[i]} at ${i}`);
+      }
+      // All-zero block stays exact zero
+      const dZero = runFq4(new Float32Array(n));
+      for (let i = 0; i < n; i++) assert.strictEqual(dZero[i], 0);
+    }
+
+    // 129b (Bug #15): createNgramModPool occupancy reset non-thrashing, negative/-1 token rejection, opt.size >= 2^31 clamping, bounds/null guards
+    {
+      const mkPool = NanoJSLLM.createEngine.createNgramModPool;
+      assert.strictEqual(typeof mkPool, 'function', 'createEngine.createNgramModPool must be exposed');
+
+      // Non-thrashing 25% occupancy reset preserves lastIndexed = end
+      const pSmall = mkPool({ size: 64, nKey: 4, nMin: 2 });
+      assert.strictEqual(pSmall.stats().capacity, 64);
+      const toks105 = new Int32Array(105);
+      for (let i = 0; i < toks105.length; i++) toks105[i] = 100 + i;
+      const a1 = pSmall.ingestChunked(toks105, 65);
+      assert.strictEqual(a1, 60, 'First 64-aligned chunk must ingest 60 n-grams (indices 4..63)');
+      assert.strictEqual(pSmall.stats().resetCount, 1, 'First chunk exceeding 25% occupancy must trigger reset');
+      assert.strictEqual(pSmall.stats().lastIndexed, 64, 'lastIndexed must be preserved at 64 across occupancy reset');
+      const a2 = pSmall.ingestChunked(toks105, 97);
+      assert.strictEqual(a2, 32, 'Second chunk must ingest ONLY 32 new tokens (no O(N) re-ingest thrash from 0)');
+      assert.strictEqual(pSmall.stats().lastIndexed, 96);
+      const rcBefore = pSmall.stats().resetCount;
+      const a3 = pSmall.ingestChunked(toks105, 105);
+      assert.strictEqual(a3, 0, 'Sub-32-token tail must return 0 without thrashing');
+      assert.strictEqual(pSmall.stats().resetCount, rcBefore);
+
+      // Negative / -1 sentinel / >0x7fffffff / NaN token rejection
+      const pClean = mkPool({ size: 256, nKey: 4, nMin: 2 });
+      const badToks = [1, 2, 3, 4, -1, -42, 0x80000000, NaN, null, undefined];
+      assert.strictEqual(pClean.ingestSpan(badToks, badToks.length), 0, 'Invalid/negative tokens must be skipped');
+      assert.strictEqual(pClean.stats().used, 0, 'Table occupancy must remain 0 when all target tokens are invalid');
+      for (let i = 0; i < pClean.table.length; i++) assert.strictEqual(pClean.table[i], -1);
+
+      // opt.size >= 2^31 must clamp to 1<<24 instead of wrapping negative via | 0 to 64
+      const pHuge = mkPool({ size: 2147483648 });
+      assert.strictEqual(pHuge.stats().capacity, 1 << 24, 'opt.size >= 2^31 must clamp cleanly to 1<<24');
+
+      // Bounds & null checks on ingestSpan, ingestChunked, propose, proposeWithPrev
+      const outBuf = new Int32Array(8);
+      const validArr = [10, 20, 30, 40, 50, 60];
+      assert.strictEqual(pClean.ingestSpan(validArr, validArr.length + 500), 2, 'ingestSpan must clamp len to tokens.length');
+      assert.strictEqual(pClean.ingestSpan(validArr, -5), 0);
+      assert.strictEqual(pClean.ingestChunked(null, 100), 0);
+      assert.strictEqual(pClean.proposeWithPrev(null, 5, 40, outBuf, 4), 0);
+      assert.strictEqual(pClean.proposeWithPrev(validArr, -1, 40, outBuf, 4), 0);
+      assert.strictEqual(pClean.proposeWithPrev(validArr, validArr.length + 5, 40, outBuf, 4), 0);
+      assert.strictEqual(pClean.proposeWithPrev(validArr, NaN, 40, outBuf, 4), 0);
+      assert.strictEqual(pClean.proposeWithPrev(validArr, 3, 40, outBuf, 4), 2, 'Valid proposeWithPrev must still draft [50, 60]');
+      assert.strictEqual(outBuf[0], 50);
+      assert.strictEqual(outBuf[1], 60);
+    }
+
+    // 129c (Bug #16): formatChat ATEM tools + omitted reasoning_effort, canonical strength scale, & appendEmptyThinkIfDisabled no double-prefill
+    {
+      let lastAtemStr = '';
+      const mkAtemModel = () => ({
+        chatTemplate: '<|start|>system<|message|>sys<|eot|><|start|>user<|message|>u<|eot|><|start|>assistant<|message|>',
+        tok: {
+          sp: {},
+          encode: (s) => Array.from(String(s || ''), (c) => c.charCodeAt(0)),
+          encodeWithSpecials: (s) => { lastAtemStr = String(s || ''); return Array.from(lastAtemStr, (c) => c.charCodeAt(0)); }
+        }
+      });
+      const msgs = [{ role: 'user', content: 'Check weather in Tokyo' }];
+      const fakeTools = [{ type: 'function', function: { name: 'get_weather', parameters: {} } }];
+
+      // ATEM with tools + omitted reasoning_effort -> <|start|>assistant (NOT to=user!)
+      NanoJSLLM.formatChat(mkAtemModel(), msgs, { hasTools: true });
+      assert.ok(lastAtemStr.endsWith('<|start|>assistant'), `ATEM with hasTools + omitted effort must end with <|start|>assistant (got: ${lastAtemStr.slice(-40)})`);
+      assert.ok(!lastAtemStr.endsWith('<|start|>assistant to=user<|message|>'), 'ATEM with tools must NOT lock to to=user');
+      assert.ok(lastAtemStr.includes('Reasoning strength: 8.'), `ATEM with tools + omitted effort must use canonical default strength 8 (got: ${lastAtemStr})`);
+
+      NanoJSLLM.formatChat(mkAtemModel(), msgs, { tools: fakeTools });
+      assert.ok(lastAtemStr.endsWith('<|start|>assistant'), 'ATEM with tools array + omitted effort must end with <|start|>assistant');
+
+      // ATEM with reasoning_effort: 'none' without tools -> Reasoning strength: 0. + <|start|>assistant to=user<|message|>
+      NanoJSLLM.formatChat(mkAtemModel(), msgs, { reasoning_effort: 'none' });
+      assert.ok(lastAtemStr.includes('Reasoning strength: 0.'), 'ATEM reasoning_effort=none must emit Reasoning strength: 0.');
+      assert.ok(lastAtemStr.endsWith('<|start|>assistant to=user<|message|>'), 'ATEM reasoning_effort=none without tools must end with <|start|>assistant to=user<|message|>');
+
+      // ATEM with omitted reasoning_effort without tools -> Reasoning strength: 0. + <|start|>assistant to=user<|message|>
+      NanoJSLLM.formatChat(mkAtemModel(), msgs);
+      assert.ok(lastAtemStr.includes('Reasoning strength: 0.'), 'ATEM omitted effort without tools must emit Reasoning strength: 0.');
+      assert.ok(lastAtemStr.endsWith('<|start|>assistant to=user<|message|>'));
+
+      // ATEM canonical Rust strength scale (low=8, medium=32, high=256, xhigh=512)
+      for (const [eff, want] of [['low', 8], ['medium', 32], ['high', 256], ['xhigh', 512]]) {
+        NanoJSLLM.formatChat(mkAtemModel(), msgs, { reasoning_effort: eff });
+        assert.ok(lastAtemStr.includes(`Reasoning strength: ${want}.`), `ATEM effort=${eff} must emit Reasoning strength: ${want}.`);
+        assert.ok(lastAtemStr.endsWith('<|start|>assistant'), `ATEM effort=${eff} must end with <|start|>assistant`);
+      }
+
+      // appendEmptyThinkIfDisabled: scan past trailing newline tokens (zero double-prefill)
+      const TOK_NL = 1, TOK_TS = 2, TOK_TE = 3, TOK_ASST = 4;
+      const mkThinkModel = (tailIds) => ({
+        chatTemplate: '<|im_start|>user\n<|im_end|>\n<|im_start|>assistant\n<think>\n</think>\n',
+        tok: {
+          sp: {},
+          tokens: ['<pad>', '\n', '<think>', '</think>', 'assistant'],
+          encode: (s) => (s === '\n' ? [TOK_NL] : [TOK_ASST]),
+          encodeWithSpecials: () => tailIds.slice()
+        }
+      });
+      // Template ending in </think>\n -> skip completely
+      const outClosed = NanoJSLLM.formatChat(mkThinkModel([TOK_ASST, TOK_NL, TOK_TS, TOK_NL, TOK_TE, TOK_NL]), msgs, { reasoning_effort: 'none' });
+      assert.deepStrictEqual(outClosed, [TOK_ASST, TOK_NL, TOK_TS, TOK_NL, TOK_TE, TOK_NL], 'Template ending in </think>\\n must not double-prefill');
+      // Template ending in <think>\n -> emit ONLY </think>\n
+      const outOpened = NanoJSLLM.formatChat(mkThinkModel([TOK_ASST, TOK_NL, TOK_TS, TOK_NL]), msgs, { reasoning_effort: 'none' });
+      assert.deepStrictEqual(outOpened, [TOK_ASST, TOK_NL, TOK_TS, TOK_NL, TOK_TE, TOK_NL], 'Template ending in <think>\\n must append only </think>\\n');
+      // Template with no think tags yet -> emit full <think>\n</think>\n
+      const outPlain = NanoJSLLM.formatChat(mkThinkModel([TOK_ASST, TOK_NL]), msgs, { reasoning_effort: 'none' });
+      assert.deepStrictEqual(outPlain, [TOK_ASST, TOK_NL, TOK_TS, TOK_NL, TOK_TE, TOK_NL], 'Template without think tags must append <think>\\n</think>\\n');
+    }
+
+    // 129d (Bug #14): Pure-JS nvfp4 KV cache NJKV2 SSD save & load roundtrip (same-quant nvfp4->nvfp4 and cross-quant nvfp4->f32)
+    {
+      const tmpDir129 = fs.mkdtempSync(path.join(os.tmpdir(), 'nanojsllm-suite129-'));
+      try {
+        const sc129 = NanoJSLLM.createSsdTierCache({ backend: 'node-fs', dir: tmpDir129, namespace: 's129' });
+        const pNano129 = NanoJSLLM.parse(new Uint8Array(fs.readFileSync(path.join(modelDir, 'js-nano.q4_0.gguf'))));
+        const engNvf = NanoJSLLM.createEngine({ gpu: false, kvQuant: 'nvfp4', ssdCache: sc129, autoBoundaryCache: false });
+        assert.strictEqual((await engNvf.load(pNano129)).ok, true);
+
+        const turn1 = [{ role: 'user', content: 'Hello NVFP4 KV cache roundtrip' }];
+        const r1 = await engNvf.chat.completions.create({ messages: turn1, max_tokens: 4, temperature: 0 });
+        assert.ok(r1 && r1.choices && r1.choices.length === 1);
+
+        const svNvf = await engNvf.saveSsdKvPrefix('nvfp4_turn1');
+        assert.strictEqual(svNvf.ok, true, `nvfp4 saveSsdKvPrefix must succeed (got ${JSON.stringify(svNvf)})`);
+        assert.strictEqual(svNvf.format, 'NJKV2');
+        assert.strictEqual(svNvf.kvQuant, 'nvfp4');
+
+        // Same-quant restore (nvfp4 -> nvfp4)
+        engNvf.reset();
+        const ldSame = await engNvf.loadSsdKvPrefix('nvfp4_turn1');
+        assert.strictEqual(ldSame.ok, true, `nvfp4->nvfp4 loadSsdKvPrefix must succeed (got ${JSON.stringify(ldSame)})`);
+        assert.strictEqual(ldSame.kvQuant, 'nvfp4');
+        const rSame = await engNvf.chat.completions.create({
+          messages: turn1.concat([{ role: 'assistant', content: r1.choices[0].message.content }, { role: 'user', content: 'continue' }]),
+          max_tokens: 4, temperature: 0
+        });
+        assert.ok(rSame && rSame.choices && typeof rSame.choices[0].message.content === 'string');
+        engNvf.unload();
+
+        // Cross-quant restore (nvfp4 -> f32: must decode with _dequantNvfp4Row, NOT reinterpret as Float32Array!)
+        const engF32 = NanoJSLLM.createEngine({ gpu: false, kvQuant: 'f32', ssdCache: sc129, autoBoundaryCache: false });
+        assert.strictEqual((await engF32.load(pNano129)).ok, true);
+        const ldCross = await engF32.loadSsdKvPrefix('nvfp4_turn1');
+        assert.strictEqual(ldCross.ok, true, `nvfp4->f32 loadSsdKvPrefix must succeed (got ${JSON.stringify(ldCross)})`);
+        assert.strictEqual(ldCross.kvQuant, 'nvfp4');
+        const rCross = await engF32.chat.completions.create({
+          messages: turn1.concat([{ role: 'assistant', content: r1.choices[0].message.content }, { role: 'user', content: 'continue' }]),
+          max_tokens: 4, temperature: 0
+        });
+        assert.ok(rCross && rCross.choices && typeof rCross.choices[0].message.content === 'string');
+        assert.strictEqual(rCross.choices[0].message.content, rSame.choices[0].message.content, 'nvfp4->f32 restored generation must match nvfp4->nvfp4');
+        engF32.unload();
+      } finally {
+        fs.rmSync(tmpDir129, { recursive: true, force: true });
+      }
+    }
+  }
+
   console.log('All NanoJSLLM tests passed!');
 })();
-/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJkYWE3Y2Q5YTcwNTlhYTYyZWJmM2Y0M2EwN2U4NzZjZSIsImNvbnRlbnRfc2hhMjU2IjoiYzQyMjY3ZmM1MTczNzBmNzI2YjA0M2JiMzZiZGZiNjllM2NlZTQ2ZmVkYTkwYTkwOTFhMjg3Y2E4NWQxYTZiYSIsImZpbGUiOiJ0ZXN0L25hbm9qc2xsbS50ZXN0LmpzIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiYWNlMDdhYzdlMzRhODU3MjZlMWU4OTg2YzI2M2JjYTliZWEzMGE2ODg1MzFjOTNkMzgzNjIxZmQ3MmVhYTk4YSIsInNpZ25hdHVyZSI6IjY2YTVlMzMyM2MyZTZlYjVjZDEzODU4YzZiZTkzMjg2MGRlNjA3ZDJlNWFiZDY4YzJkMDJhOGFhMGMyNmFkOTZjMjM0MTg1ZTdiYjA3YWU5OGEzYjY4ZGQzYTE1YTJiMGZjMzdmOTg0NGY5ZmU1ZTk5NzM4YTQxOWZlM2E1MDBiIn0 */
+/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJhNjUwNDI4YmRjYzA0YWE0NGI5M2JlNzZkZjJiN2NjZCIsImNvbnRlbnRfc2hhMjU2IjoiZGUyNTgzZTQ0ZTAyMzBlMzZhZGMyZTE2NzVkYzA2MGUxMWQ0NDllZjgxNDRmMmMxNmRhMmNmNTdhYmU2MTZmZCIsImZpbGUiOiJ0ZXN0L25hbm9qc2xsbS50ZXN0LmpzIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiMWM2NThkN2M5ZWNjNjJlZDI0ODkwM2NlOGMyYzEwY2YyZmQ3NDQ0ZDRhNTA1NjdhOTNlZDQ2ZGIzYzBiZjVhNSIsInNpZ25hdHVyZSI6IjkzOTJlZWVmYTI3ZWZkOWZiMzk2MTNhMWJjOTNmOTU1YjhmYjQ3Y2U4MjkzNWQzMDc3YTEyNDMzOTA0OTg4YmU4OTEwYjMzYWE5ZDI5MjAyNjRhOGQ3NGNlZDI3N2JmOTE4ODVhMzRmYjMzODFmNjIzMWE1ZTkyMjM1ZjFjMTBmIn0 */

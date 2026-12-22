@@ -2,7 +2,7 @@
 
 Jazyky: [English](../../uefi/README.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [한국어](README.ko.md) | [Español](README.es.md) | [Français](README.fr.md) | [Deutsch](README.de.md) | [Italiano](README.it.md) | [Português](README.pt.md) | [Русский](README.ru.md) | [العربية](README.ar.md) | [हिन्दी](README.hi.md) | [Bahasa Indonesia](README.id.md) | [Tiếng Việt](README.vi.md) | [ไทย](README.th.md) | [Türkçe](README.tr.md) | [Nederlands](README.nl.md) | [Polski](README.pl.md) | [Українська](README.uk.md) | [Svenska](README.sv.md) | [Dansk](README.da.md) | [Suomi](README.fi.md) | [Norsk](README.nb.md) | Čeština | [Ελληνικά](README.el.md) | [עברית](README.he.md) | [فارسی](README.fa.md) | [Română](README.ro.md) | [Magyar](README.hu.md)
 
-NanoJSLLM-UEFI (`uefi/`) je samostatná `#![no_std]` `#![no_main]` UEFI PE32+ aplikace v čistém Rustu bez externích crates (`BOOTX64.EFI`, 748.0 KB, `Subsystem=10 EFI_APPLICATION`, 0 importů OS DLL), která promění jakékoli x86_64 UEFI PC nebo virtuální stroj v okamžitý lokální AI počítač — bez Linuxu, bez Windows, bez libc, bez Chrome, bez Node.js, s univerzální bare-metal podporou PCIe GPU napříč výrobci (NVIDIA, AMD, Intel, VirtIO-GPU, QEMU/Bochs, RedHat QXL, VMware SVGA, VirtualBox VMSVGA, Hyper-V, ASPEED, Matrox, Moore Threads, Qualcomm, ARM, Apple a jakékoli PCIe `0x03`/`0x12` GPU/akcelerátory) a sjednocenou bare-metal podporou klávesnice (`SimpleTextInputEx` + `SimpleTextInput` + COM1 VT100 + PS/2 `i8042`), myši/dotykové obrazovky (`SimplePointer` + `AbsolutePointer` + PS/2 IntelliMouse) a USB (`EFI_USB_IO_PROTOCOL` živý výčet + opětovné skenování USB hot-plug po spuštění).
+NanoJSLLM-UEFI `v2.0.0` (`uefi/`) je samostatná `#![no_std]` `#![no_main]` UEFI PE32+ aplikace v čistém Rustu bez externích crates (`BOOTX64.EFI`, `700 KB` Linux `x86_64-unknown-uefi` / `901 KB` Windows PE32+, `Subsystem=10 EFI_APPLICATION`, 0 importů OS DLL), která promění jakékoli x86_64 UEFI PC nebo virtuální stroj v okamžitý lokální AI počítač — bez Linuxu, bez Windows, bez libc, bez Chrome, bez Node.js. Nabízí paritu kvantizace pro `21` bare-metal `#![no_std]` datových typů (`F32`, `F16`, `BF16`, `Q8_0`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `IQ4_NL`, `IQ4_XS`, `MXFP4`, `NVFP4`, a nově `Q1_0` dtype 41, `Q2_0` dtype 42, `F8_E4M3` dtype 43 a `FQ4_G256` dtype 44 s jádry AVX2/F16C + skalárními jádry s kontrolou mezí a ochranou proti NaN při `d == 0.0`), dlaždicovaný `M=8` Q8xQ8 Batched GEMM prefill, vícekrokovou ReAct smyčku `/agent` s gramatickým konečným automatem (FSM) v Ring-0 (`Ring0ToolGrammar`), načítání vícedílných modelů GGUF (`-00001-of-0000N.gguf`) obcházející 4 GiB limit FAT32, líné načítání externího CJK písma (`\EFI\nanojsllm\font.bin`), dávkové výpočty Intel Gen9-Xe v Ring-0, univerzální bare-metal ovladače PCIe GPU napříč výrobci (NVIDIA, AMD, Intel, VirtIO-GPU, QEMU/Bochs, RedHat QXL, VMware SVGA, VirtualBox VMSVGA, Hyper-V, ASPEED, Matrox, Moore Threads, Qualcomm, ARM, Apple a jakékoli PCIe `0x03`/`0x12` GPU/akcelerátory) a sjednocené bare-metal ovladače HID/USB/PS2/Audio/GFX — klávesnice (`SimpleTextInputEx` + `SimpleTextInput` + COM1 VT100 + PS/2 `i8042`), myš/dotyková obrazovka (`SimplePointer` + `AbsolutePointer` + PS/2 IntelliMouse) a USB (`EFI_USB_IO_PROTOCOL` živý výčet + opětovné skenování USB hot-plug po spuštění).
 
 ## Rychlý start: 3 způsoby spuštění
 
@@ -14,11 +14,11 @@ Možnost A — Jednoduché zkopírování souborů na FAT32 (nejjednodušší; f
 1. Naformátujte USB flash disk na souborový systém `FAT32`.
 2. Zkopírujte předkompilovanou binárku EFI přesně na cestu:
    `\EFI\BOOT\BOOTX64.EFI` (z `dist/uefi/EFI/BOOT/BOOTX64.EFI`).
-3. Vytvořte v kořenovém adresáři USB disku složku `\models\` a vložte do ní libovolné soubory modelů `.gguf` nebo `.photon` (každý soubor nejvýše 4 GiB - 1 kvůli limitu FAT32).
-4. Volitelně: zkopírujte nebo upravte `\EFI\nanojsllm\config.ini` pro výchozí nastavení.
+3. Vytvořte v kořenovém adresáři USB disku složku `\models\` a vložte do ní libovolné soubory modelů `.gguf` (jednodílné nebo vícedílné `-00001-of-0000N.gguf` pro modely nad 4 GiB) nebo `.photon`.
+4. Volitelně: zkopírujte nebo upravte `\EFI\nanojsllm\config.ini` pro výchozí nastavení a umístěte externí CJK písmo na `\EFI\nanojsllm\font.bin` pro líné načítání znaků CJK.
 5. Restartujte PC, otevřete bootovací menu UEFI (`F12` / `F8` / `Esc` / `Del`) a vyberte svůj USB disk.
 
-Možnost B — Přímý zápis surového obrazu disku (`dist/uefi/nanojsllm-uefi.img`):
+Možnost B — Přímý zápis surového obrazu disku (`dist/uefi/nanojsllm-uefi.img`, ověřený obraz GPT+FAT32 ESP o velikosti `34.04 MB`):
 - Windows: Zapište `dist/uefi/nanojsllm-uefi.img` přímo na USB disk pomocí Rufus (režim DD Image) nebo balenaEtcher.
 - Linux / macOS:
   ```bash
@@ -59,7 +59,7 @@ docker run --rm -it -v "$(pwd)/dist/uefi:/uefi:ro" debian:bookworm-slim bash -c 
 
 ## Sestavení a zabalení vlastních modelů (100% Zero-Node Pure-Rust)
 
-Použijte `nanojsllm-shell --build-uefi` pro kompilaci `BOOTX64.EFI` pro cíl `x86_64-unknown-uefi`, ověření hlaviček PE32+ (0 importů OS, platná sekce `.reloc`), vygenerování obrazu Protective MBR + Primary/Backup GPT + FAT32 ESP a proudové ověření kontrolních součtů CRC32, FAT1==FAT2, LFN a SHA-256:
+Použijte `nanojsllm-shell --build-uefi` pro kompilaci `BOOTX64.EFI` pro cíl `x86_64-unknown-uefi` (`700 KB` Linux / `901 KB` Windows PE32+), ověření hlaviček PE32+ (0 importů OS, platná sekce `.reloc`), vygenerování ověřeného obrazu Protective MBR + Primary/Backup GPT + FAT32 ESP (`nanojsllm-uefi.img`, `34.04 MB`) a proudové ověření kontrolních součtů CRC32, FAT1==FAT2, LFN a SHA-256:
 
 ```bash
 # 1. Jednorázově nainstalujte UEFI cíl pro Rust (vyžaduje rustup)
@@ -78,7 +78,7 @@ rustup target add x86_64-unknown-uefi
 #    nano://uefi
 ```
 
-Spusťte sadu jednotkových testů `#![no_std]` (matematika, 17-datotypové AVX2+FMA+F16C SIMD, 2řádková mikrojádra, FlashAttention-2, samoadaptivní ovladače DeviceHub/GFX/Audio, NVRAM/RAMFS a skutečná GGUF inference):
+Spusťte ověřenou sadu jednotkových testů `#![no_std]` (`12` bare-metal UEFI jednotkových testů, `0` varování při `RUSTFLAGS="-D warnings"` na Windows i Linuxu s `rustc 1.100.1`): matematika, kvantizační parita `21` datových typů (`F32`, `F16`, `BF16`, `Q8_0`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `IQ4_NL`, `IQ4_XS`, `MXFP4`, `NVFP4`, `Q1_0` dtype 41, `Q2_0` dtype 42, `F8_E4M3` dtype 43 a `FQ4_G256` dtype 44 s jádry AVX2/F16C + skalárními jádry s ochranou mezí a bez NaN při `d == 0.0`), dlaždicovaný `M=8` Q8xQ8 Batched GEMM prefill, 2řádková mikrojádra, FlashAttention-2, samoadaptivní ovladače DeviceHub/GFX/Audio/PCIe GPU/HID/USB/PS2 + Intel Gen9-Xe Ring-0 batch compute, NVRAM/RAMFS, skutečná GGUF inference a 3vrstvá parita Golden Logits (`js_vs_uefi=4.53e-6`, `rust_vs_uefi=2.90e-6`):
 
 ```bash
 cargo test --manifest-path uefi/Cargo.toml
@@ -119,7 +119,7 @@ Zadejte jakýkoli prompt přímo za `nano-uefi> ` pro chat nebo použijte vestav
 | `/bench` | Spustit bare-metal mikrobenchmark SIMD/paměti |
 | `/ls` / `/cat F` / `/write F TXT` / `/rm F` | Spravovat soubory RAMFS v paměti (uloží se příkazem `/save`) |
 | `/eval EXPR` / `/run F` | Vykonat výrazy NanoScript nebo skripty RAMFS v mikro-VM Ring-0 |
-| `/agent <goal>` | Spustit autonomní bare-metal LLM smyčku s hardwarovými/RAMFS akcemi `[TOOL:...]` |
+| `/agent <goal>` | Spustit autonomní vícekrokovou bare-metal ReAct LLM smyčku s gramatickým FSM v Ring-0 (`Ring0ToolGrammar`) a hardwarovými/RAMFS akcemi `[TOOL:...]` |
 | `/config` | Vypsat aktivní konfiguraci (formát `INI` a zdroj) |
 | `/save` | Uložit nastavení současně do ESP `\EFI\nanojsllm\config.ini` + UEFI NVRAM a uložit RAMFS do `\EFI\nanojsllm\ramfs.pak` |
 | `/reload` | Znovu načíst nastavení z ESP / NVRAM (použije `gfx_mode`, motiv, měřítko, zvuk a kvantizaci KV) |
@@ -154,4 +154,4 @@ gpu_mode=auto
 - Secure Boot: Nepodepsané vlastní binárky `BOOTX64.EFI` vyžadují vypnutí Secure Boot v nastavení UEFI (nebo vlastní podpis pomocí vlastního klíče MOK / db).
 - Duální výstup: Na strojích s framebufferem GOP se výstup vykresluje současně na obrazovku (s ukazateli HUD RAM/KV) i na sériový port COM1 (`0x3F8`, 115200 8N1) pro bezhlavé ladění.
 - Velké modely a RAM: Ujistěte se, že má váš stroj nebo VM dostatek paměti RAM pro soubor modelu i KV-cache. Pokud u modelu selže alokace KV, přepněte před načtením na `/kv q8`.
-- Limit FAT32 4 GiB na soubor: Jednotlivé soubory na FAT32 ESP musí být striktně menší než `4 GiB - 1` (`4,294,967,295` bajtů).
+- Limit FAT32 4 GiB na soubor: Jednotlivé soubory na FAT32 ESP musí být striktně menší než `4 GiB - 1` (`4,294,967,295` bajtů); větší modely tento limit plynule obcházejí pomocí vícedílných souborů GGUF (`-00001-of-0000N.gguf`).

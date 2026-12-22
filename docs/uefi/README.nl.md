@@ -2,7 +2,7 @@
 
 Talen: [English](../../uefi/README.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [한국어](README.ko.md) | [Español](README.es.md) | [Français](README.fr.md) | [Deutsch](README.de.md) | [Italiano](README.it.md) | [Português](README.pt.md) | [Русский](README.ru.md) | [العربية](README.ar.md) | [हिन्दी](README.hi.md) | [Bahasa Indonesia](README.id.md) | [Tiếng Việt](README.vi.md) | [ไทย](README.th.md) | [Türkçe](README.tr.md) | Nederlands | [Polski](README.pl.md) | [Українська](README.uk.md) | [Svenska](README.sv.md) | [Dansk](README.da.md) | [Suomi](README.fi.md) | [Norsk](README.nb.md) | [Čeština](README.cs.md) | [Ελληνικά](README.el.md) | [עברית](README.he.md) | [فارسی](README.fa.md) | [Română](README.ro.md) | [Magyar](README.hu.md)
 
-NanoJSLLM-UEFI (`uefi/`) is een zelfstandige `#![no_std]` `#![no_main]` zero-crate Pure-Rust UEFI PE32+-applicatie (`BOOTX64.EFI`, 748.0 KB, `Subsystem=10 EFI_APPLICATION`, 0 OS-DLL-imports) die elke x86_64 UEFI-pc of VM direct verandert in een lokale AI-computer — zonder Linux, zonder Windows, zonder libc, zonder Chrome, zonder Node.js, met universele multi-vendor bare-metal PCIe-GPU-ondersteuning (NVIDIA, AMD, Intel, VirtIO-GPU, QEMU/Bochs, RedHat QXL, VMware SVGA, VirtualBox VMSVGA, Hyper-V, ASPEED, Matrox, Moore Threads, Qualcomm, ARM, Apple en elke PCIe `0x03`/`0x12` GPU/accelerator), en uniforme bare-metal ondersteuning voor Toetsenbord (`SimpleTextInputEx` + `SimpleTextInput` + COM1 VT100 + PS/2 `i8042`), Muis/Touchscreen (`SimplePointer` + `AbsolutePointer` + PS/2 IntelliMouse) en USB (`EFI_USB_IO_PROTOCOL` live enumeratie + post-boot USB hot-plug herscan).
+NanoJSLLM-UEFI v2.0.0 (`uefi/`) is een zelfstandige `#![no_std]` `#![no_main]` zero-crate Pure-Rust UEFI PE32+-applicatie (`BOOTX64.EFI`, `700 KB` Linux `x86_64-unknown-uefi` / `901 KB` Windows PE32+, `Subsystem=10 EFI_APPLICATION`, 0 OS-DLL-imports) die elke x86_64 UEFI-pc of VM direct verandert in een lokale AI-computer — zonder Linux, zonder Windows, zonder libc, zonder Chrome en zonder Node.js. De engine ondersteunt `21` bare-metal `#![no_std]` kwantisatie-dtypes (`F32`, `F16`, `BF16`, `Q8_0`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `IQ4_NL`, `IQ4_XS`, `MXFP4`, `NVFP4`, plus de nieuwe `Q1_0` dtype 41, `Q2_0` dtype 42, `F8_E4M3` dtype 43 en `FQ4_G256` dtype 44 met AVX2/F16C + scalaire grensgeharde en `d == 0.0` NaN-veilige kernels), `M=8` getegelde Q8xQ8 Batched GEMM Prefill, multi-shard GGUF (`-00001-of-0000N.gguf`) waarmee de FAT32-limiet van 4 GiB wordt omzeild, een meerstaps ReAct `/agent`-lus met Ring-0 grammatica-FSM (`Ring0ToolGrammar`), lazy loading van externe CJK-lettertypen (`\EFI\nanojsllm\font.bin`), Intel Gen9-Xe Ring-0 batch-compute en universele multi-vendor bare-metal PCIe-GPU-ondersteuning (NVIDIA, AMD, Intel, VirtIO-GPU, QEMU/Bochs, RedHat QXL, VMware SVGA, VirtualBox VMSVGA, Hyper-V, ASPEED, Matrox, Moore Threads, Qualcomm, ARM, Apple en elke PCIe `0x03`/`0x12` GPU/accelerator), evenals uniforme bare-metal drivers voor Toetsenbord (`SimpleTextInputEx` + `SimpleTextInput` + COM1 VT100 + PS/2 `i8042`), Muis/Touchscreen (`SimplePointer` + `AbsolutePointer` + PS/2 IntelliMouse), USB (`EFI_USB_IO_PROTOCOL` live enumeratie + post-boot USB hot-plug herscan), Audio en GFX.
 
 ## Snelstart: 3 manieren om op te starten
 
@@ -14,8 +14,8 @@ Optie A — Eenvoudige FAT32-bestandskopie (het gemakkelijkst; werkt met elke be
 1. Formatteer een USB-stick als `FAT32`.
 2. Kopieer de vooraf gebouwde EFI-binary naar het exacte pad:
    `\EFI\BOOT\BOOTX64.EFI` (vanuit `dist/uefi/EFI/BOOT/BOOTX64.EFI`).
-3. Maak een map `\models\` aan in de hoofdmap van de USB-stick en plaats daarin `.gguf`- of `.photon`-modelbestanden (elk bestand maximaal 4 GiB - 1 vanwege de FAT32-limiet).
-4. Optioneel: kopieer of bewerk `\EFI\nanojsllm\config.ini` voor standaardinstellingen.
+3. Maak een map `\models\` aan in de hoofdmap van de USB-stick en plaats daarin `.gguf`-bestanden (enkel bestand of multi-shard `-00001-of-0000N.gguf` om de FAT32-limiet van 4 GiB te omzeilen) of `.photon`-modelbestanden.
+4. Optioneel: kopieer of bewerk `\EFI\nanojsllm\config.ini` voor standaardinstellingen, en plaats `\EFI\nanojsllm\font.bin` voor lazy loading van externe CJK-lettertypen.
 5. Herstart je pc, open het UEFI-opstartmenu (`F12` / `F8` / `Esc` / `Del`) en selecteer je USB-stick.
 
 Optie B — Directe raw schijfimage (`dist/uefi/nanojsllm-uefi.img`):
@@ -28,7 +28,7 @@ Optie B — Directe raw schijfimage (`dist/uefi/nanojsllm-uefi.img`):
 
 ### 2. QEMU + OVMF virtuele machine (Windows / Linux / macOS)
 
-Start de vooraf gebouwde GPT+FAT32 ESP-image (`dist/uefi/nanojsllm-uefi.img`) op echte OVMF UEFI-firmware met AVX2+FMA+F16C en SMP ingeschakeld:
+Start de geverifieerde `34.04 MB` vooraf gebouwde GPT+FAT32 ESP-image (`dist/uefi/nanojsllm-uefi.img`) op echte OVMF UEFI-firmware met AVX2+FMA+F16C en SMP ingeschakeld:
 
 ```bash
 # Linux (Debian / Ubuntu: sudo apt install qemu-system-x86 ovmf)
@@ -59,7 +59,7 @@ docker run --rm -it -v "$(pwd)/dist/uefi:/uefi:ro" debian:bookworm-slim bash -c 
 
 ## Je eigen modellen bouwen en bundelen (100% Zero-Node Pure-Rust)
 
-Gebruik `nanojsllm-shell --build-uefi` om `BOOTX64.EFI` te compileren voor `x86_64-unknown-uefi`, de PE32+-headers te verifiëren (0 OS-imports, geldige `.reloc`), een Protective MBR + primaire/back-up GPT + FAT32 ESP-image te genereren en CRC32, FAT1==FAT2, LFN en SHA-256-digests streaming te verifiëren:
+Gebruik `nanojsllm-shell --build-uefi` om `BOOTX64.EFI` (`700 KB` Linux `x86_64-unknown-uefi` / `901 KB` Windows PE32+) te compileren voor `x86_64-unknown-uefi`, de PE32+-headers te verifiëren (0 OS-imports, geldige `.reloc`), de geverifieerde `34.04 MB` Protective MBR + primaire/back-up GPT + FAT32 ESP-image (`nanojsllm-uefi.img`) te genereren en CRC32, FAT1==FAT2, LFN en SHA-256-digests streaming te verifiëren:
 
 ```bash
 # 1. Installeer het UEFI Rust-doel eenmalig (vereist rustup)
@@ -78,7 +78,7 @@ rustup target add x86_64-unknown-uefi
 #    nano://uefi
 ```
 
-Voer de `#![no_std]`-unittestsuite uit (wiskunde, 17-dtype AVX2+FMA+F16C SIMD, 2-rij microkernels, FlashAttention-2, zelfaanpassende DeviceHub/GFX/Audio-drivers, NVRAM/RAMFS en echte GGUF-inferentie):
+Voer de suite met `12` bare-metal `#![no_std]` UEFI-unittests uit (`0` waarschuwingen onder `RUSTFLAGS="-D warnings"` op Windows en Linux `rustc 1.100.1`), die wiskunde, `21` bare-metal `#![no_std]` kwantisatie-dtypes (`F32`, `F16`, `BF16`, `Q8_0`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `IQ4_NL`, `IQ4_XS`, `MXFP4`, `NVFP4`, en `Q1_0` dtype 41, `Q2_0` dtype 42, `F8_E4M3` dtype 43, `FQ4_G256` dtype 44 met AVX2/F16C + scalaire grensgeharde en `d == 0.0` NaN-veilige kernels), `M=8` getegelde Q8xQ8 Batched GEMM Prefill, 2-rij microkernels, FlashAttention-2, Intel Gen9-Xe Ring-0 batch-compute, zelfaanpassende DeviceHub/GFX/Audio-drivers, NVRAM/RAMFS, echte GGUF-inferentie en 3-laags Golden Logits-pariteit (`js_vs_uefi=4.53e-6`, `rust_vs_uefi=2.90e-6`) verifieert:
 
 ```bash
 cargo test --manifest-path uefi/Cargo.toml
@@ -119,7 +119,7 @@ Typ elke prompt rechtstreeks bij `nano-uefi> ` om te chatten, of gebruik ingebou
 | `/bench` | Voer de bare-metal SIMD/geheugen-microbenchmark uit |
 | `/ls` / `/cat F` / `/write F TXT` / `/rm F` | Beheer in-memory RAMFS-bestanden (opgeslagen bij `/save`) |
 | `/eval EXPR` / `/run F` | Voer NanoScript-expressies of RAMFS-scripts uit in de Ring-0 micro-VM |
-| `/agent <goal>` | Voer een autonome bare-metal LLM-lus uit met `[TOOL:...]` hardware-/RAMFS-acties |
+| `/agent <goal>` | Voer een autonome meerstaps ReAct bare-metal LLM-lus uit met Ring-0 grammatica-FSM (`Ring0ToolGrammar`, tot 6 stappen, persistente KV, directe `]`-stop) en `[TOOL:...]` hardware-/RAMFS-acties |
 | `/config` | Druk de actieve configuratie af (`INI`-formaat en bron) |
 | `/save` | Sla instellingen op in zowel ESP `\EFI\nanojsllm\config.ini` + UEFI NVRAM en sla RAMFS op in `\EFI\nanojsllm\ramfs.pak` |
 | `/reload` | Herlaad instellingen uit ESP / NVRAM (past `gfx_mode`, thema, schaal, audio en KV-kwantisatie toe) |
@@ -154,4 +154,4 @@ gpu_mode=auto
 - Secure Boot: Niet-ondertekende aangepaste `BOOTX64.EFI`-binaries vereisen dat Secure Boot is uitgeschakeld in de UEFI-instellingen (of zelfondertekend met je eigen MOK / db-sleutel).
 - Dubbele uitvoer: Op machines met een GOP-framebuffer wordt de uitvoer gelijktijdig op het scherm (met HUD RAM/KV-balken) en op COM1 serieel (`0x3F8`, 115200 8N1) weergegeven voor headless foutopsporing.
 - Grote modellen & RAM: Zorg dat je machine of VM voldoende RAM heeft voor het modelbestand plus de KV-cache. Als een model faalt bij KV-allocatie, schakel dan voor het laden over naar `/kv q8`.
-- FAT32-bestandslimiet van 4 GiB: Afzonderlijke bestanden op een FAT32 ESP moeten strikt kleiner zijn dan `4 GiB - 1` (`4,294,967,295` bytes).
+- FAT32-bestandslimiet van 4 GiB: Afzonderlijke bestanden op een FAT32 ESP moeten strikt kleiner zijn dan `4 GiB - 1` (`4,294,967,295` bytes), terwijl grotere modellen deze limiet naadloos omzeilen via multi-shard GGUF-bestanden (`-00001-of-0000N.gguf`).

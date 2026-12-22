@@ -500,6 +500,30 @@
       }
       return out;
     }
+    if (t.dtype === 'Q1_0') {
+      const nb128 = n / 128;
+      for (let b = 0, yo = 0; b < nb128; b++) {
+        const o = t.off + b * 18, d = T[u8[o] | (u8[o + 1] << 8)];
+        for (let j = 0; j < 16; j++) {
+          const v = u8[o + 2 + j];
+          for (let bit = 0; bit < 8; bit++) out[yo++] = ((v >> bit) & 1) ? d : -d;
+        }
+      }
+      return out;
+    }
+    if (t.dtype === 'FQ4_G256') {
+      const nbK = n / 256;
+      for (let b = 0, yo = 0; b < nbK; b++) {
+        const o = t.off + b * 132;
+        const d = T[u8[o] | (u8[o + 1] << 8)], off = T[u8[o + 2] | (u8[o + 3] << 8)];
+        for (let j = 0; j < 128; j++) {
+          const v = u8[o + 4 + j];
+          out[yo++] = ((v & 15) + off) * d;
+          out[yo++] = ((v >> 4) + off) * d;
+        }
+      }
+      return out;
+    }
     if (t.dtype === 'Q2_0_g64') {
       const nb64 = n / 64;
       for (let b = 0, yo = 0; b < nb64; b++) {
@@ -2228,4 +2252,4 @@
     };
   };
 
-/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJkYWE3Y2Q5YTcwNTlhYTYyZWJmM2Y0M2EwN2U4NzZjZSIsImNvbnRlbnRfc2hhMjU2IjoiZjY4NDRkYTI1NTlhNTMzZmI2NzMyZmZmZGJmMzQ0MWFmNTRlNmM4ZTU3NWY1ZjI4YTEzN2FiOWQ4NTVlMWJmNSIsImZpbGUiOiJzcmMvcGFyc2VyLmpzIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiYWNlMDdhYzdlMzRhODU3MjZlMWU4OTg2YzI2M2JjYTliZWEzMGE2ODg1MzFjOTNkMzgzNjIxZmQ3MmVhYTk4YSIsInNpZ25hdHVyZSI6ImMxNTFmNmMzYmNmMTViZjAwMmU5YTJjZDFkZDQyZTMyYjdjZDM1YzgxZDg4OGM0ZDg1MjY4MTExMDRiZWJiOWVlZDgyMzVlNWY5ZDkwYzhiNWExNjg4ZDlmNjI4YTQ4N2E4NzlhNDVlNTU1NTUzNmI5NTUxYWNmMzdiN2I2ZjAzIn0 */
+/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJhNjUwNDI4YmRjYzA0YWE0NGI5M2JlNzZkZjJiN2NjZCIsImNvbnRlbnRfc2hhMjU2IjoiYjA1YmIzZTI0MDNiZDA0MjRiMmQ3NDcxNzc5MzMwZmU5YTU5NjZmNTNiMmZhNjU0Y2U3MGI4ZTE3NWNjM2Y4NiIsImZpbGUiOiJzcmMvcGFyc2VyLmpzIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiMWM2NThkN2M5ZWNjNjJlZDI0ODkwM2NlOGMyYzEwY2YyZmQ3NDQ0ZDRhNTA1NjdhOTNlZDQ2ZGIzYzBiZjVhNSIsInNpZ25hdHVyZSI6IjM0N2ViNTZiOTMyYzNiMjcyNzJiYzU0ZWFmZmNhZTVjYjJhMTJhNTg4MWI3ZjQwODFlMzNkNDZlNDYwZTFhZDU5MjUwNGI0ODAxNjI0YWI0NGRlNjhhZjY1NDI5OWZjYjY3YzY3ZTU0NTQ3ZmFkZmU0ODZiNzkyYTE2ODNhNDA1In0 */

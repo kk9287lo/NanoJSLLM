@@ -10,7 +10,9 @@
     IQ4_NL: { blk: 32, bb: 18, run: 1 }, IQ3_S: { blk: 256, bb: 110, run: 1 }, IQ2_S: { blk: 256, bb: 82, run: 1 }, IQ4_XS: { blk: 256, bb: 136, run: 1 },
     IQ1_M: { blk: 256, bb: 56, run: 1 },
     TQ1_0: { blk: 256, bb: 54, run: 1 }, TQ2_0: { blk: 256, bb: 66, run: 1 }, MXFP4: { blk: 32, bb: 17, run: 1 }, NVFP4: { blk: 64, bb: 36, run: 1 },
+    Q1_0: { blk: 128, bb: 18, run: 1 },
     Q2_0_g64: { blk: 64, bb: 18, run: 1 },
+    FQ4_G256: { blk: 256, bb: 132, run: 1 },
     PTQ1_0: { blk: 128, bb: 28, run: 1 },
   };
   const KVALUES_IQ4NL = new Int8Array([-127, -104, -83, -65, -49, -35, -22, -10, 1, 13, 25, 38, 53, 69, 89, 113]);
@@ -37,7 +39,7 @@
   /* safepensor の 型の 名前(safetensors と 同じ 綴り) */
   const ST_TY = { F32: 1, F16: 1, BF16: 1, I8: 1, F64: 1, I16: 1, I32: 1, I64: 1, U8: 1, U16: 1, U32: 1, U64: 1, BOOL: 1, F8_E4M3: 1, F8_E5M2: 1 };
   /* ppuf の 型の 番号(GGUF と 同じ 番号) */
-  const PP_TY = { 0: 'F32', 1: 'F16', 2: 'Q4_0', 3: 'Q4_1', 6: 'Q5_0', 7: 'Q5_1', 8: 'Q8_0', 9: 'Q8_1', 10: 'Q2_K', 11: 'Q3_K', 12: 'Q4_K', 13: 'Q5_K', 14: 'Q6_K', 15: 'Q8_K', 16: 'IQ2_XXS', 17: 'IQ2_XS', 18: 'IQ3_XXS', 19: 'IQ1_S', 20: 'IQ4_NL', 21: 'IQ3_S', 22: 'IQ2_S', 23: 'IQ4_XS', 24: 'I8', 25: 'I16', 26: 'I32', 27: 'I64', 28: 'F64', 29: 'IQ1_M', 30: 'BF16', 34: 'TQ1_0', 35: 'TQ2_0', 36: 'I2_S', 39: 'MXFP4', 40: 'NVFP4', 42: 'Q2_0_g64', 143: 'PTQ1_0' };
+  const PP_TY = { 0: 'F32', 1: 'F16', 2: 'Q4_0', 3: 'Q4_1', 6: 'Q5_0', 7: 'Q5_1', 8: 'Q8_0', 9: 'Q8_1', 10: 'Q2_K', 11: 'Q3_K', 12: 'Q4_K', 13: 'Q5_K', 14: 'Q6_K', 15: 'Q8_K', 16: 'IQ2_XXS', 17: 'IQ2_XS', 18: 'IQ3_XXS', 19: 'IQ1_S', 20: 'IQ4_NL', 21: 'IQ3_S', 22: 'IQ2_S', 23: 'IQ4_XS', 24: 'I8', 25: 'I16', 26: 'I32', 27: 'I64', 28: 'F64', 29: 'IQ1_M', 30: 'BF16', 34: 'TQ1_0', 35: 'TQ2_0', 36: 'I2_S', 39: 'MXFP4', 40: 'NVFP4', 41: 'Q1_0', 42: 'Q2_0_g64', 43: 'F8_E4M3', 44: 'FQ4_G256', 143: 'PTQ1_0' };
   const PP_NUM = {}; for (const k in PP_TY) PP_NUM[PP_TY[k]] = k | 0;
   const LE = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
   const bad = (why, at) => ({ ok: false, why: why, at: at === undefined ? -1 : at });
@@ -779,8 +781,53 @@
       }
       return nbK * 84;
     }
+    if (dtype === 'Q1_0') {
+      const nb128 = n / 128;
+      for (let b = 0; b < nb128; b++) {
+        const qo = b * 128, bo = dstOff + b * 18;
+        let sumAbs = 0;
+        for (let j = 0; j < 128; j++) sumAbs += Math.abs(fin(f32[qo + j]));
+        const h = f2h(Math.min(sumAbs / 128, 65504));
+        dstU8[bo] = h & 0xff; dstU8[bo + 1] = h >> 8;
+        for (let j = 0; j < 16; j++) {
+          let bits = 0;
+          for (let k = 0; k < 8; k++) if (fin(f32[qo + j * 8 + k]) >= 0) bits |= (1 << k);
+          dstU8[bo + 2 + j] = bits;
+        }
+      }
+      return nb128 * 18;
+    }
+    if (dtype === 'FQ4_G256') {
+      const nbK = n / 256, F16 = f16tab();
+      for (let b = 0; b < nbK; b++) {
+        const qo = b * 256, bo = dstOff + b * 132;
+        let lo = Infinity, hi = -Infinity;
+        for (let j = 0; j < 256; j++) {
+          const v = fin(f32[qo + j]);
+          if (v < lo) lo = v;
+          if (v > hi) hi = v;
+        }
+        let d = (hi - lo) / 15;
+        if (d === 0 && lo !== 0) d = Math.abs(lo) / 7.5;
+        if (d > 0 && Math.abs(lo) / d > 65000) d = Math.abs(lo) / 65000;
+        const hd = f2h(Math.min(d, 65504)), dEff = F16[hd];
+        const oVal = (dEff && Number.isFinite(dEff)) ? (lo / dEff) : 0;
+        const ho = f2h(Math.max(-65504, Math.min(65504, oVal))), oEff = F16[ho];
+        const id = (dEff && Number.isFinite(dEff)) ? (1 / dEff) : 0;
+        dstU8[bo] = hd & 0xff; dstU8[bo + 1] = hd >> 8;
+        dstU8[bo + 2] = ho & 0xff; dstU8[bo + 3] = ho >> 8;
+        for (let j = 0; j < 128; j++) {
+          let q0 = Math.round(fin(f32[qo + j * 2]) * id - oEff);
+          let q1 = Math.round(fin(f32[qo + j * 2 + 1]) * id - oEff);
+          if (q0 < 0) q0 = 0; else if (q0 > 15) q0 = 15;
+          if (q1 < 0) q1 = 0; else if (q1 > 15) q1 = 15;
+          dstU8[bo + 4 + j] = q0 | (q1 << 4);
+        }
+      }
+      return nbK * 132;
+    }
     return -1;
   };
 
 
-/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJkYWE3Y2Q5YTcwNTlhYTYyZWJmM2Y0M2EwN2U4NzZjZSIsImNvbnRlbnRfc2hhMjU2IjoiMWRjNzQ1NjUxYmE2YzY5NDhkNTY0OTQ5MTcxN2VjNTUwOTdhZGU4ZTk5Y2NjNmM2ZWRkZmIwZTQyMjZiNDY3MSIsImZpbGUiOiJzcmMvcXVhbnQuanMiLCJmb3JtYXQiOiJuYW5vanNsbG0tcHJvdmVuYW5jZS12MSIsInB1YmxpY19rZXkiOiJhY2UwN2FjN2UzNGE4NTcyNmUxZTg5ODZjMjYzYmNhOWJlYTMwYTY4ODUzMWM5M2QzODM2MjFmZDcyZWFhOThhIiwic2lnbmF0dXJlIjoiYTk3NjMyY2QyMzU1NWU1MDU2MTA1NTIyZmU2OWU3ZWVlMDQ2ODBiMWNiMzhmMGY1YWM4ZmM4YWRkYTU4OTkyYTVlZTI0MDhlMjMyYTllOWEwM2EwMGUzMWMzMGI1MmQ1NWZjYzM1YzY5Y2JjMGQwZDM1M2MzMzVhNWE0ZTMxMDYifQ */
+/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJhNjUwNDI4YmRjYzA0YWE0NGI5M2JlNzZkZjJiN2NjZCIsImNvbnRlbnRfc2hhMjU2IjoiOGY5NTE3OGRkNmQzNjY3NzY2OGE4NTA4YTkwZjZjY2ZlZDIxMDQ3MmI1YjIyODg0MWExMWEwMjM5ZWVjYTUzOSIsImZpbGUiOiJzcmMvcXVhbnQuanMiLCJmb3JtYXQiOiJuYW5vanNsbG0tcHJvdmVuYW5jZS12MSIsInB1YmxpY19rZXkiOiIxYzY1OGQ3YzllY2M2MmVkMjQ4OTAzY2U4YzJjMTBjZjJmZDc0NDRkNGE1MDU2N2E5M2VkNDZkYjNjMGJmNWE1Iiwic2lnbmF0dXJlIjoiMDU1NjVkOWU4YWUxMzYzOTRlNjIyZmZhZDcyYTRhZDFhNmU2YjY1OTM1N2UzNGY0YjIzZDIwNTZlMDZlNjM3ZDY0ZWVkNTlmZWNmYTczZTQzNTA4NTViNzBhZTE1ZjM2M2I0YTU2OTZlZWZjZmVmOTkxZTRjZWI5ZjFlYmVkMDUifQ */

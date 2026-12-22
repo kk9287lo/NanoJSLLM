@@ -12,14 +12,14 @@ Harici çalışma zamanı paketleri olmadan ([`sbom.cdx.json`](../sbom.cdx.json)
 
 | Alan | Ayrıntılar |
 | --- | --- |
-| Mimariler | Görülmemiş/gelecek Transformer ve Hibrit modeller için mimariden bağımsız yapısal otomatik keşif (LayerNorm/RMSNorm, Parallel Attn+FFN, Dual MoE+Dense FFN, katman başına NoPE, split 2D/3D MLA, tied K=V, QK/V-Norm, vektör LayerScale, linear/FFN/router/head sapmaları), ayrıca NVIDIA Nemotron-3.5 (`nemotron_h_moe`) ve DFlash (`dflash`), Llama 2/3/4, Mistral/Ministral-3/Mixtral, Phi-3/4, Qwen 2/2.5/3/3.5/4 (`qwen4exp`), LLM-jp 4.1 Thinking, MiniCPM5 MoE, PLaMo-3, Inkling-2/Loop, Gemma 2/3/4, DeepSeek V2/V3/R1, LFM2/2.5/3, Granite 3/4/5, PrismML `Ternary-Bonsai` (`PTQ1_0` + FWHT), BitNet b1.58 (`I2_S`), GPT-2, BERT, RWKV için doğrulanmış destek (hem Pure-JS hem Pure-Rust) |
-| Nicemleme (34 çalıştırılabilir biçim) | `F32`, `F16`, `BF16`, `F8_E4M3`, `F8_E5M2`, `I8`, `Q8_0`, `Q8_1`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `Q8_K`, `IQ4_NL`, `IQ4_XS`, `IQ3_XXS`, `IQ3_S`, `IQ2_XXS`, `IQ2_XS`, `IQ2_S`, `IQ1_S`, `IQ1_M`, `TQ1_0`, `TQ2_0`, `I2_S`, `PTQ1_0`, `MXFP4`, `NVFP4`, `Q2_0_g64` (15 kodlanabilir dtype + 9 karma duyarlıklı `QUANT_RECIPES`; Pure-Rust'ta `MXFP4`/`NVFP4`/`PTQ1_0` dahil 17 yerel GGUF dtype) |
+| Mimariler | Görülmemiş/gelecek Transformer ve Hibrit modeller için mimariden bağımsız yapısal otomatik keşif (LayerNorm/RMSNorm, Parallel Attn+FFN, Dual MoE+Dense FFN, katman başına NoPE, split 2D/3D MLA, tied K=V, QK/V-Norm, vektör LayerScale, linear/FFN/router/head sapmaları), ayrıca yerel `qwen4exp` (Hyper-Connections, QSA `kpool=4`, GDN `sigmoid`, PLE N-Gram), Muse-Glimmer ATEM (`--reasoning off` + UTF-8 güvenli `ReasoningBudgetGuard`), `INK2LAT2`/`CISA` Joint KV Latent Attention + `Ink2RoutingConveyor`, NVIDIA Nemotron-3.5 (`nemotron_h_moe`) ve DFlash (`dflash`), Llama 2/3/4, Mistral/Ministral-3/Mixtral, Phi-3/4, Qwen 2/2.5/3/3.5/4, LLM-jp 4.1 Thinking, MiniCPM5 MoE, PLaMo-3, Inkling-2/Loop, Gemma 2/3/4, DeepSeek V2/V3/R1, LFM2/2.5/3, Granite 3/4/5, PrismML `Ternary-Bonsai` (`PTQ1_0` + FWHT), BitNet b1.58 (`I2_S`), GPT-2, BERT, RWKV için doğrulanmış destek (hem Pure-JS hem Pure-Rust) |
+| Nicemleme (39 GGUF biçimi) | `F32`, `F16`, `BF16`, `F8_E4M3`, `F8_E5M2`, `I8`, `Q1_0`, `Q2_0`, `Q8_0`, `Q8_1`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `Q8_K`, `IQ4_NL`, `IQ4_XS`, `IQ3_XXS`, `IQ3_S`, `IQ2_XXS`, `IQ2_XS`, `IQ2_S`, `IQ1_S`, `IQ1_M`, `TQ1_0`, `TQ2_0`, `I2_S`, `PTQ1_0`, `MXFP4`, `NVFP4` (eşlikçi `.scale`/`.input_scale` desteğiyle), `FQ4_G256`, `Q2_0_g64` ve diğerleri (39 GGUF nicemleme biçimi, 15 kodlanabilir dtype + 9 karma duyarlıklı `QUANT_RECIPES`; UEFI'de `21` `#![no_std]` dtype) |
 | Biçimler ve Depolama | `.gguf` (çok parçalı `-NNNNN-of-NNNNN` akış ve OPFS dahil), `.safetensors`, `.photon` v1 hiyerarşik kapsayıcıları, `llama2.c .bin`, Pure-JS ve Pure-Rust GGUF `mmproj` Görüş (`gemma4uv` / `qwen3vl_merger` / Pixtral / LFM3-VL, sıfır crate PNG/BMP/PPM çözücü), WAV/Log-Mel ses |
-| Hızlandırma ve KV | Pure-JS: 85 tembel derlemeli WebGPU WGSL işlem hattı, 42 satır içi WASM SIMD128 çekirdeği, kilitsiz `WorkerPool`; Pure-Rust Zero-Crate Çoklu GPU: NVIDIA CUDA PTX 7.0 (`dp4a`, Donanımsal Tensor Core MMA `m16n8k16`, CUDA Graph Capture), Vulkan 1.1+ SPIR-V 1.3 Compute (AMD/Intel/NVIDIA), Apple Metal MSL (macOS), AVX-512 VNNI / AVX2+FMA+F16C / NEON DotProd; `f16`/`q8`/`k8v4` KV önbelleği ve `NJKV2` SSD KV anlık görüntüleri |
-| Üst Düzey API'ler, Eğitim ve MCP | OpenAI uyumlu `createEngine` ve `--serve` (Continuous Batching `GET /v1/batch/stats`, yerel `tools`/`tool_calls`, Standalone ve Gemma-4 `nextn` MTP/DFlash spekülatif çözümleme), MCP 2025-03-26 Sunucu ve İstemci (`--mcp-server`, `POST /mcp`, `nanojsllm mcp-server`, `createMcpClient`), Pure-Rust QLoRA/DoRA eğiticisi (`--train-lora`, AdamW + RSLoRA + LoRA+ + PEFT/GGUF dışa aktarım), Transformers.js `pipeline()`, sıfırdan eğitim (`Value`, `createMicroGPT`) |
+| Hızlandırma ve KV | Pure-JS: 85 tembel derlemeli WebGPU WGSL işlem hattı, 42 satır içi WASM SIMD128 çekirdeği, kilitsiz `WorkerPool`; Pure-Rust Zero-Crate Çoklu GPU: NVIDIA CUDA PTX 7.0 (`dp4a`, SM86+ INT8 Tensor Core `mma.sync.aligned.m16n8k32`, Donanımsal Tensor Core MMA `m16n8k16`, eşzamansız `copy_stream`, ayrık Permanent/Dynamic 8 sınıflı `CRF-LRU` MoE VRAM bankası, Katmanlar Arası `Q4O3` Yönlendirme Kahini, CUDA Graph Capture), Vulkan 1.1+ SPIR-V 1.3 Compute (AMD/Intel/NVIDIA), Apple Metal MSL (macOS), AVX-512 VNNI / AVX2+FMA+F16C / NEON DotProd; BasinKV 4.5-bit `NVFP4` katmanlı KV önbelleği + `SPHERE_INT4` soğuk blok indeksleme + CUDA `NVFP4` tembel dilimleri (lazy slabs), `f16`/`q8`/`k8v4` KV önbelleği ve `NJKV2` SSD KV anlık görüntüleri |
+| Üst Düzey API'ler, Eğitim ve MCP | OpenAI uyumlu `createEngine` ve `--serve` (Continuous Batching `GET /v1/batch/stats`, yerel `tools`/`tool_calls`, duraksamasız 2 sn NVML telemetrisi `/v1/telemetry`, `/betelgeuse/telemetry`, kimlik doğrulamalı `POST /v1/telemetry/profile`; spekülatif çözümleme paketi: yuva başına `NgramModPool`, `NgramMapK4V`, `CodePhaseGate`, `DFlash-2` 2 aşamalı evrişim + çift doğrusal seçici + 2304 halka, `DSparkMarkovHead`, `SoloSpec` `3D+2`, `ChainedSpecDrafter` ve kesin olasılıksal doğrulama), MCP 2025-03-26 Sunucu ve İstemci (`--mcp-server`, `POST /mcp`, `nanojsllm mcp-server`, `createMcpClient`), Pure-Rust QLoRA/DoRA eğiticisi (`--train-lora`, AdamW + RSLoRA + LoRA+ + PEFT/GGUF dışa aktarım), Transformers.js `pipeline()`, sıfırdan eğitim (`Value`, `createMicroGPT`) |
 | Model Düzenleyici | Tek geçişli ve >2 GB akışlı `.gguf` / `.safetensors` (`F32`/`F16`/`BF16`/`FP8` + parçalı) dışa aktarımı, bellek ve IndexedDB yedekleme (CRC32/SHA-256), Geri Al/Yinele, 15-dtype + 9-tarif yeniden nicemleme ve imatrix, katman düzenleme ve `frankenmerge`, Linear/SLERP/TIES/DARE/Model Stock/DELLA birleştirme, SVD `extractLoRA`, `abliterate`, `inspectLoRA`, `diffModels`, taşınabilir LoRA/DoRA (`finetuneLoRA`, `exportLoRA`, `applyLoRA`, `mergeLoRAs`, `resizeLoRA`) ve ana ağırlıkları değiştirmeyen Runtime Multi-LoRA/DoRA sıcak yığınlama |
 | Çoklu Model ve Canlı Medya | Çevrimdışı Hibrit RAG (BM25 + Dense + RRF + klasör yükleyici), O(1) LRU Anlamsal Önbellek, Spekülatif Çözümleme, Çoklu Model Yükleyici, Uyarlanabilir Kopya Havuzu (Adaptive Replica Pool), Model Konseyi (`createModelCouncil`), ses girişi/WAV kayıt/TTS/web kamerası (`createLiveMedia`) |
-| Güvenlik | `.pt` / `.pkl` dosyalarını ayrıştırmadan önce reddeder, AES-256-GCM model şifreleme, 5 katmanlı istem/RAG/araç enjeksiyon bariyeri (`createInjectionBarrier`), realm yalıtımlı `runJsSandboxAsync`, PII güvenlik duvarı (`createPrivacyFirewall`), sertleştirilmiş `nanojsllm serve` / MCP / Pure-Rust çalışma alanı (sembolik bağlantı, ADS ve ayrılmış aygıt engelleme, sınırlı korumalı alan, loopback SSRF/CRLF koruması, yalnızca HTTPS atomik güncellemeler) ve PE32+/GPT/FAT32/SHA-256 UEFI doğrulaması ([`SECURITY.md`](../SECURITY.md)) |
+| Güvenlik | `.pt` / `.pkl` dosyalarını ayrıştırmadan önce reddeder, AES-256-GCM model şifreleme, 5 katmanlı istem/RAG/araç enjeksiyon bariyeri (`createInjectionBarrier`), realm yalıtımlı `runJsSandboxAsync`, PII güvenlik duvarı (`createPrivacyFirewall`), sembolik bağlantı güvenli kullanıcı bazlı `EndpointRegistryGuard`, 56 hatayı gideren karşıt red-team sertleştirme turu, sertleştirilmiş `nanojsllm serve` / MCP / Pure-Rust çalışma alanı (sembolik bağlantı, ADS ve ayrılmış aygıt engelleme, sınırlı korumalı alan, loopback SSRF/CRLF koruması, yalnızca HTTPS atomik güncellemeler) ve PE32+/GPT/FAT32/SHA-256 UEFI doğrulaması ([`SECURITY.md`](../SECURITY.md)) |
 
 ## Hızlı Başlangıç
 
@@ -106,7 +106,7 @@ npm run build
 
 ## Zero-Node Pure-Rust Yerel ve Bare-Metal UEFI (`nanojsllm-shell` / `BOOTX64.EFI`)
 
-Tüm 7 sekmeli masaüstü tarayıcı motorunu, çıkarım CLI'sini, OpenAI sunucusunu, MCP 2025-03-26 sunucusunu, QLoRA/DoRA eğiticisini, yerel RAG/Workspace/Editor/Council ağını ve `#![no_std]` bare-metal UEFI işletim sistemi imaj oluşturucusunu (`BOOTX64.EFI`, 748.0 KB, evrensel çok satıcılı bare-metal PCIe GPU motoru, birleşik Klavye `SimpleTextInputEx`+COM1 VT100+PS/2 `i8042`, Fare/Dokunmatik `SimplePointer`+`AbsolutePointer`+PS/2 IntelliMouse ve `EFI_USB_IO_PROTOCOL` canlı numaralandırma + önyükleme sonrası USB hot-plug yeniden tarama) 0 Node.js, 0 Chrome ve 0 harici Cargo crate ile çalıştırın (Windows, `node` bulunmayan Linux x86_64 Docker ve canlı çift GPU + xHCI USB/PS2 QEMU/OVMF UEFI donanım yazılımı önyüklemesinde doğrulanmıştır — tam USB/QEMU/Docker önyükleme ve Ring-0 komut kılavuzları için bkz. [`shell/README.md`](../shell/README.md) ve [`uefi/README.tr.md`](uefi/README.tr.md)):
+Tüm 7 sekmeli masaüstü tarayıcı motorunu, çıkarım CLI'sini, OpenAI sunucusunu, MCP 2025-03-26 sunucusunu, QLoRA/DoRA eğiticisini, yerel RAG/Workspace/Editor/Council ağını ve `#![no_std]` bare-metal UEFI işletim sistemi imaj oluşturucusunu (`BOOTX64.EFI`, `700 KB` Linux / `901 KB` Windows PE32+, `21` `#![no_std]` dtype, evrensel çok satıcılı bare-metal PCIe GPU motoru, birleşik Klavye `SimpleTextInputEx`+COM1 VT100+PS/2 `i8042`, Fare/Dokunmatik `SimplePointer`+`AbsolutePointer`+PS/2 IntelliMouse ve `EFI_USB_IO_PROTOCOL` canlı numaralandırma + önyükleme sonrası USB hot-plug yeniden tarama) 0 Node.js, 0 Chrome ve 0 harici Cargo crate ile çalıştırın (Windows, `node` bulunmayan Linux x86_64 Docker ve canlı çift GPU + xHCI USB/PS2 QEMU/OVMF UEFI donanım yazılımı önyüklemesinde doğrulanmıştır — tam USB/QEMU/Docker önyükleme ve Ring-0 komut kılavuzları için bkz. [`shell/README.md`](../shell/README.md) ve [`uefi/README.tr.md`](uefi/README.tr.md)):
 
 ```bash
 ./nanojsllm-shell                                         # 7 sekmeli 30 dilli Win32 GUI / Unix TUI (0 Chrome, 0 Node)
@@ -121,14 +121,15 @@ Tüm 7 sekmeli masaüstü tarayıcı motorunu, çıkarım CLI'sini, OpenAI sunuc
 ## Testler ve Kıyaslamalar
 
 ```bash
-cargo test --manifest-path shell/Cargo.toml  # 65 Pure-Rust birim ve dokümantasyon testi (55 lib + 9 bin + 1 doc, Windows ve Linux'ta 0 uyarı, 0 Node)
-cargo test --manifest-path uefi/Cargo.toml   # 10 #![no_std] bare-metal UEFI SIMD/GPU/Input/USB/PS2/motor/sürücü testi (0 uyarı)
-npm test                                     # 129 JS test paketi + 126 dışa aktarım statik bağlama kontrolü + MCP testleri
+cargo test --manifest-path shell/Cargo.toml  # 109 Pure-Rust birim ve dokümantasyon testi (97 lib + 11 bin + 1 doc, RUSTFLAGS="-D warnings" ile 0 uyarı, 0 Node)
+cargo test --manifest-path uefi/Cargo.toml   # 12 #![no_std] bare-metal UEFI testi (21 #![no_std] dtype, SIMD/GPU/Input/USB/PS2/motor/sürücü, 0 uyarı)
+npm test                                     # 129 JS test paketi + 126 dışa aktarım statik bağlama kontrolü + 85 tembel WGSL işlem hattı + MCP testleri
+npm run test:diff                            # 3 katmanlı çalışma zamanları arası Golden Logits fark doğrulaması (js_vs_rust=3.13e-6, js_vs_uefi=4.53e-6, rust_vs_uefi=2.90e-6)
 npm run verify:bindings                      # Statik CJS/ESM/alt yol/d.ts/WGSL bağlama kontrolü
 npm run eval                                 # İki dilli JP/EN kalite değerlendirmesi
 npm run bench                                # Çıkarım hızı ve nicemleme doğruluğu
 npm run demo                                 # İsteğe bağlı Node.js demosu
-npm run verify:watermark                     # Ed25519 köken doğrulaması
+npm run verify:watermark                     # 29 dosya (53 katman) Ed25519 filigran ve köken doğrulaması
 ```
 
 Dahili modellerde referans CPU iş hacmi (`goldenMaxErr = 0`):
@@ -143,10 +144,10 @@ Dahili modellerde referans CPU iş hacmi (`goldenMaxErr = 0`):
 
 Tüm 29 kaynak/HTML dosyası (53 katman) ve 3 dahili model (9 katman) pasif ASCII Ed25519 filigranı taşır (`PROVENANCE.json`):
 
-- Sürüm: `2.0.0` (`2026-12-17`, bkz. [`RELEASE_NOTES.md`](../RELEASE_NOTES.md), [`CHANGELOG.md`](../CHANGELOG.md) ve [`VERIFIED_MODELS.md`](../VERIFIED_MODELS.md))
+- Sürüm: `v2.0.0` (`2026-12-22`, bkz. [`RELEASE_NOTES.md`](../RELEASE_NOTES.md), [`CHANGELOG.md`](../CHANGELOG.md) ve [`VERIFIED_MODELS.md`](../VERIFIED_MODELS.md))
 - Yazar: `kk9287lo` (diğer adıyla `Phoenix_APT`)
-- Build ID: `8ecbf50f3ca26b5ee89e5a3c766ee0c8`
-- Ed25519 Açık Anahtarı: `024d01f208ea3360519264ba794a30956aec267212915c08118454664c5c528f`
+- Build ID: `a650428bdcc04aa44b93be76df2b7ccd`
+- Ed25519 Açık Anahtarı: `1c658d7c9ecc62ed248903ce8c2c10cf2fd7444d4a50567a93ed46db3c0bf5a5`
 
 ## Destek
 
@@ -154,4 +155,4 @@ NanoJSLLM işinize yarıyorsa, Ko-fi üzerinden süregelen geliştirmeyi destekl
 
 ## Lisans
 
-MPL-2.0 © 2026 kk9287lo (Phoenix_APT)
+MPL-2.0 Copyright 2026 kk9287lo (Phoenix_APT)

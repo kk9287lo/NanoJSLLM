@@ -2,7 +2,7 @@
 
 語言: [English](../../uefi/README.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | 繁體中文 | [한국어](README.ko.md) | [Español](README.es.md) | [Français](README.fr.md) | [Deutsch](README.de.md) | [Italiano](README.it.md) | [Português](README.pt.md) | [Русский](README.ru.md) | [العربية](README.ar.md) | [हिन्दी](README.hi.md) | [Bahasa Indonesia](README.id.md) | [Tiếng Việt](README.vi.md) | [ไทย](README.th.md) | [Türkçe](README.tr.md) | [Nederlands](README.nl.md) | [Polski](README.pl.md) | [Українська](README.uk.md) | [Svenska](README.sv.md) | [Dansk](README.da.md) | [Suomi](README.fi.md) | [Norsk](README.nb.md) | [Čeština](README.cs.md) | [Ελληνικά](README.el.md) | [עברית](README.he.md) | [فارسی](README.fa.md) | [Română](README.ro.md) | [Magyar](README.hu.md)
 
-NanoJSLLM-UEFI（`uefi/`）是一個獨立的 `#![no_std]` `#![no_main]` 零外部 crate 純 Rust UEFI PE32+ 應用程式（`BOOTX64.EFI`，748.0 KB，`Subsystem=10 EFI_APPLICATION`，0 個作業系統 DLL 匯入），能將任何 x86_64 UEFI 電腦或虛擬機瞬間變成即時本機 AI 電腦——零 Linux、零 Windows、零 libc、零 Chrome、零 Node.js，並具備跨多廠商的通用裸機 PCIe GPU 支援（NVIDIA、AMD、Intel、VirtIO-GPU、QEMU/Bochs、RedHat QXL、VMware SVGA、VirtualBox VMSVGA、Hyper-V、ASPEED、Matrox、Moore Threads、Qualcomm、ARM、Apple 及任何 PCIe `0x03`/`0x12` GPU／加速器），以及統一的裸機鍵盤（`SimpleTextInputEx` + `SimpleTextInput` + COM1 VT100 + PS/2 `i8042`）、滑鼠／觸控螢幕（`SimplePointer` + `AbsolutePointer` + PS/2 IntelliMouse）與 USB（`EFI_USB_IO_PROTOCOL` 即時列舉 + 開機後 USB 熱插拔重新掃描）支援。
+NanoJSLLM-UEFI v2.0.0（`uefi/`）是一個獨立的 `#![no_std]` `#![no_main]` 零外部 crate 純 Rust UEFI PE32+ 應用程式（`BOOTX64.EFI`，Linux `x86_64-unknown-uefi` 為 `700 KB` / Windows PE32+ 為 `901 KB`，`Subsystem=10 EFI_APPLICATION`，0 個作業系統 DLL 匯入），能將任何 x86_64 UEFI 電腦或虛擬機瞬間變成即時本機 AI 電腦——零 Linux、零 Windows、零 libc、零 Chrome、零 Node.js。量化支援已擴展至 `21` 種裸機 `#![no_std]` dtype（包含 `F32`、`F16`、`BF16`、`Q8_0`、`Q4_0`、`Q4_1`、`Q5_0`、`Q5_1`、`Q2_K`、`Q3_K`、`Q4_K`、`Q5_K`、`Q6_K`、`IQ4_NL`、`IQ4_XS`、`MXFP4`、`NVFP4`，以及新增的 `Q1_0` dtype 41、`Q2_0` dtype 42、`F8_E4M3` dtype 43 與 `FQ4_G256` dtype 44，皆配備 AVX2/F16C + 純量邊界強化且 `d == 0.0` NaN 安全核心），並支援 `M=8` 分塊 Q8xQ8 批次 GEMM 預填充、繞過 FAT32 4 GiB 限制的多分片 GGUF（`-00001-of-0000N.gguf`）、搭載 Ring-0 語法狀態機（`Ring0ToolGrammar`）的 `/agent` 多步 ReAct 迴圈、外部 CJK 字型延遲載入（`\EFI\nanojsllm\font.bin`）、Intel Gen9-Xe Ring-0 批次運算，以及跨多廠商的通用裸機 PCIe GPU（NVIDIA、AMD、Intel、VirtIO-GPU、QEMU/Bochs、RedHat QXL、VMware SVGA、VirtualBox VMSVGA、Hyper-V、ASPEED、Matrox、Moore Threads、Qualcomm、ARM、Apple 及任何 PCIe `0x03`/`0x12` GPU／加速器）與統一的裸機鍵盤（`SimpleTextInputEx` + `SimpleTextInput` + COM1 VT100 + PS/2 `i8042`）、滑鼠／觸控螢幕（`SimplePointer` + `AbsolutePointer` + PS/2 IntelliMouse）、USB（`EFI_USB_IO_PROTOCOL` 即時列舉 + 開機後 USB 熱插拔重新掃描）、音訊與 GFX 驅動程式。
 
 ## 快速開始：3 種開機方式
 
@@ -14,8 +14,8 @@ NanoJSLLM-UEFI（`uefi/`）是一個獨立的 `#![no_std]` `#![no_main]` 零外�
 1. 將 USB 隨身碟格式化為 `FAT32`。
 2. 將預先建置的 EFI 執行檔複製到以下精確路徑：
    `\EFI\BOOT\BOOTX64.EFI`（來源為 `dist/uefi/EFI/BOOT/BOOTX64.EFI`）。
-3. 在 USB 隨身碟根目錄建立 `\models\` 資料夾，並放入任何 `.gguf` 或 `.photon` 模型檔案（受限於 FAT32，單一檔案上限為 4 GiB - 1）。
-4. 可選：複製或編輯 `\EFI\nanojsllm\config.ini` 以自訂預設設定。
+3. 在 USB 隨身碟根目錄建立 `\models\` 資料夾，並放入任何 `.gguf`（單檔或繞過 FAT32 4 GiB 限制的多分片 `-00001-of-0000N.gguf`）或 `.photon` 模型檔案。
+4. 可選：複製或編輯 `\EFI\nanojsllm\config.ini` 以自訂預設設定，並可放置 `\EFI\nanojsllm\font.bin` 以啟用外部 CJK 字型延遲載入。
 5. 重新啟動電腦，開啟 UEFI 開機選單（`F12` / `F8` / `Esc` / `Del`），並選擇您的 USB 隨身碟。
 
 方式 B — 直接寫入原始磁碟映像（`dist/uefi/nanojsllm-uefi.img`）：
@@ -28,7 +28,7 @@ NanoJSLLM-UEFI（`uefi/`）是一個獨立的 `#![no_std]` `#![no_main]` 零外�
 
 ### 2. QEMU + OVMF 虛擬機（Windows / Linux / macOS）
 
-在啟用 AVX2+FMA+F16C 與 SMP 的真實 OVMF UEFI 韌體上啟動預先建置的 GPT+FAT32 ESP 映像（`dist/uefi/nanojsllm-uefi.img`）：
+在啟用 AVX2+FMA+F16C 與 SMP 的真實 OVMF UEFI 韌體上啟動經驗證的 `34.04 MB` 預先建置 GPT+FAT32 ESP 映像（`dist/uefi/nanojsllm-uefi.img`）：
 
 ```bash
 # Linux（Debian / Ubuntu: sudo apt install qemu-system-x86 ovmf）
@@ -59,7 +59,7 @@ docker run --rm -it -v "$(pwd)/dist/uefi:/uefi:ro" debian:bookworm-slim bash -c 
 
 ## 建置與封裝自訂模型（100% 零 Node 純 Rust）
 
-使用 `nanojsllm-shell --build-uefi` 為 `x86_64-unknown-uefi` 編譯 `BOOTX64.EFI`，驗證其 PE32+ 標頭（0 個作業系統匯入、有效的 `.reloc`），產生保護性 MBR + 主／備份 GPT + FAT32 ESP 映像，並串流驗證 CRC32、FAT1==FAT2、LFN 與 SHA-256 雜湊摘要：
+使用 `nanojsllm-shell --build-uefi` 為 `x86_64-unknown-uefi` 編譯 `BOOTX64.EFI`（Linux `x86_64-unknown-uefi` 為 `700 KB` / Windows PE32+ 為 `901 KB`），驗證其 PE32+ 標頭（0 個作業系統匯入、有效的 `.reloc`），產生經驗證的 `34.04 MB` 保護性 MBR + 主／備份 GPT + FAT32 ESP 映像（`nanojsllm-uefi.img`），並串流驗證 CRC32、FAT1==FAT2、LFN 與 SHA-256 雜湊摘要：
 
 ```bash
 # 1. 初次安裝 UEFI Rust 目標（需要 rustup）
@@ -78,7 +78,7 @@ rustup target add x86_64-unknown-uefi
 #    nano://uefi
 ```
 
-執行 `#![no_std]` 單元測試套件（數學運算、17 種 dtype 的 AVX2+FMA+F16C SIMD、2 列微核心、FlashAttention-2、自適應 DeviceHub/GFX/Audio 驅動、NVRAM/RAMFS 與真實 GGUF 推論）：
+執行 `12` 項裸機 `#![no_std]` UEFI 單元測試套件（於 Windows 與 Linux `rustc 1.100.1` 的 `RUSTFLAGS="-D warnings"` 下達成 `0` 警告），涵蓋數學運算、`21` 種裸機 `#![no_std]` 量化 dtype（`F32`、`F16`、`BF16`、`Q8_0`、`Q4_0`、`Q4_1`、`Q5_0`、`Q5_1`、`Q2_K`、`Q3_K`、`Q4_K`、`Q5_K`、`Q6_K`、`IQ4_NL`、`IQ4_XS`、`MXFP4`、`NVFP4`，以及配備 AVX2/F16C + 純量邊界強化與 `d == 0.0` NaN 安全核心的 `Q1_0` dtype 41、`Q2_0` dtype 42、`F8_E4M3` dtype 43、`FQ4_G256` dtype 44）、`M=8` 分塊 Q8xQ8 批次 GEMM 預填充、2 列微核心、FlashAttention-2、Intel Gen9-Xe Ring-0 批次運算、自適應 DeviceHub/GFX/Audio 驅動、NVRAM/RAMFS、真實 GGUF 推論，以及三層 Golden Logits 一致性驗證（`js_vs_uefi=4.53e-6`，`rust_vs_uefi=2.90e-6`）：
 
 ```bash
 cargo test --manifest-path uefi/Cargo.toml
@@ -119,7 +119,7 @@ cargo test --manifest-path uefi/Cargo.toml
 | `/bench` | 執行裸機 SIMD / 記憶體微基準測試 |
 | `/ls` / `/cat F` / `/write F TXT` / `/rm F` | 管理記憶體內的 RAMFS 檔案（執行 `/save` 時持久化） |
 | `/eval EXPR` / `/run F` | 在 Ring-0 微型虛擬機中執行 NanoScript 運算式或 RAMFS 指令碼 |
-| `/agent <goal>` | 執行具備 `[TOOL:...]` 硬體／RAMFS 動作的自主裸機 LLM 迴圈 |
+| `/agent <goal>` | 執行搭載 Ring-0 語法狀態機（`Ring0ToolGrammar`，最多 6 步、持久化 KV、遇到 `]` 立即停止）與 `[TOOL:...]` 硬體／RAMFS 動作的自主多步 ReAct 裸機 LLM 迴圈 |
 | `/config` | 輸出目前生效的設定（`INI` 格式與來源） |
 | `/save` | 將設定同時持久化至 ESP `\EFI\nanojsllm\config.ini` 與 UEFI NVRAM，並將 RAMFS 儲存至 `\EFI\nanojsllm\ramfs.pak` |
 | `/reload` | 從 ESP / NVRAM 重新載入設定（套用 `gfx_mode`、主題、縮放、音訊與 KV 量化） |
@@ -154,4 +154,4 @@ gpu_mode=auto
 - 安全開機（Secure Boot）：未簽章的自訂 `BOOTX64.EFI` 執行檔需要在 UEFI 設定中停用安全開機（或使用您自己的 MOK / db 金鑰自行簽章）。
 - 雙重輸出：在具備 GOP 幀緩衝區的機器上，輸出會同時繪製於螢幕（含 HUD RAM/KV 狀態條）與 COM1 序列埠（`0x3F8`，115200 8N1），便於無介面除錯。
 - 大型模型與 RAM：請確認您的實體機或虛擬機具備足夠 RAM 以容納模型檔案與 KV 快取。若模型在配置 KV 時失敗，請在載入前先切換至 `/kv q8`。
-- FAT32 4 GiB 單檔限制：FAT32 ESP 上的個別檔案大小必須嚴格小於 `4 GiB - 1`（`4,294,967,295` 位元組）。
+- FAT32 4 GiB 單檔限制：FAT32 ESP 上的個別檔案大小必須嚴格小於 `4 GiB - 1`（`4,294,967,295` 位元組）；較大的模型可透過多分片 GGUF 檔案（`-00001-of-0000N.gguf`）無縫繞過此限制。

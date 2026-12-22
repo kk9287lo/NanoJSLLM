@@ -1853,6 +1853,7 @@ pub struct BareSession {
     norm_tmp: Vec<f32>,
     router_logits: Vec<f32>,
     pub logits: Vec<f32>,
+    sample_cands: Vec<(usize, f32)>,
     act_scratch: PreparedAct,
     rng: Philox4x32,
 }
@@ -2053,6 +2054,7 @@ impl BareSession {
             norm_tmp: try_alloc_vec(m.dim, 0.0f32)?,
             router_logits: try_alloc_vec(m.expert_count.max(1), 0.0f32)?,
             logits: try_alloc_vec(m.vocab, 0.0f32)?,
+            sample_cands: Vec::with_capacity(128),
             act_scratch: PreparedAct::new(),
             rng: Philox4x32::new(0x5EED_BEEF_CAFE_BABE),
         })
@@ -2620,7 +2622,9 @@ impl BareSession {
             if m.final_logit_softcap > 0.0 {
                 let c = m.final_logit_softcap;
                 for v in self.logits.iter_mut() {
-                    *v = tanh_f32(*v / c) * c;
+                    if v.is_finite() {
+                        *v = tanh_f32(*v / c) * c;
+                    }
                 }
             }
         }
@@ -2629,14 +2633,25 @@ impl BareSession {
     pub fn sample(&mut self, cfg: &GenConfig, recent: &[u32]) -> u32 {
         if cfg.repeat_penalty.is_finite() && cfg.repeat_penalty > 1.0 && !recent.is_empty() {
             let start = recent.len().saturating_sub(64);
-            let mut seen: Vec<u32> = Vec::with_capacity(recent.len() - start);
+            let mut seen = [0u32; 64];
+            let mut seen_len = 0usize;
             for &id in &recent[start..] {
-                if seen.contains(&id) {
+                let mut dup = false;
+                for &s in &seen[..seen_len] {
+                    if s == id {
+                        dup = true;
+                        break;
+                    }
+                }
+                if dup {
                     continue;
                 }
-                seen.push(id);
+                if seen_len < 64 {
+                    seen[seen_len] = id;
+                    seen_len += 1;
+                }
                 let idx = id as usize;
-                if idx < self.logits.len() {
+                if idx < self.logits.len() && self.logits[idx].is_finite() {
                     if self.logits[idx] > 0.0 {
                         self.logits[idx] /= cfg.repeat_penalty;
                     } else {
@@ -2656,54 +2671,87 @@ impl BareSession {
             }
             return best_i as u32;
         }
-        // Top-K + Top-P temperature sampling
-        let k = cfg.top_k.max(1).min(self.logits.len());
-        let mut top: Vec<(usize, f32)> = Vec::with_capacity(k + 1);
+        // Zero-allocation bounded Top-K + Top-P temperature sampling (reuses `self.sample_cands`)
+        let v_len = self.logits.len();
+        let k = cfg.top_k.max(1).min(v_len);
+        let cap_hi = if k < 512 { (k * 2).max(64) } else { k };
+        self.sample_cands.clear();
+        let mut thresh = f32::NEG_INFINITY;
+        let mut best_finite = 0usize;
+        let mut best_finite_v = f32::NEG_INFINITY;
         for (i, &v) in self.logits.iter().enumerate() {
             if !v.is_finite() {
                 continue;
             }
-            if top.len() < k || v > top[top.len() - 1].1 {
-                let pos = top.iter().position(|p| v > p.1).unwrap_or(top.len());
-                top.insert(pos, (i, v));
-                if top.len() > k {
-                    top.pop();
+            if v > best_finite_v {
+                best_finite_v = v;
+                best_finite = i;
+            }
+            if v >= thresh {
+                self.sample_cands.push((i, v));
+                if k < 512 && self.sample_cands.len() >= cap_hi {
+                    self.sample_cands
+                        .select_nth_unstable_by(k, |a, b| b.1.total_cmp(&a.1));
+                    self.sample_cands.truncate(k);
+                    let mut kth_min = f32::INFINITY;
+                    for &(_, cv) in &self.sample_cands {
+                        if cv < kth_min {
+                            kth_min = cv;
+                        }
+                    }
+                    if kth_min > thresh {
+                        thresh = kth_min;
+                    }
                 }
             }
         }
-        if top.is_empty() {
-            return 0;
+        if self.sample_cands.is_empty() {
+            return best_finite as u32;
         }
-        let max_v = top[0].1;
+        if self.sample_cands.len() > k {
+            self.sample_cands
+                .select_nth_unstable_by(k, |a, b| b.1.total_cmp(&a.1));
+            self.sample_cands.truncate(k);
+        }
+        self.sample_cands
+            .sort_unstable_by(|a, b| b.1.total_cmp(&a.1));
+        let max_v = self.sample_cands[0].1;
         let inv_t = 1.0 / cfg.temp;
-        let mut probs: Vec<(usize, f32)> = Vec::with_capacity(top.len());
         let mut sum = 0.0f32;
-        for (i, v) in top {
-            let p = exp_f32((v - max_v) * inv_t);
-            probs.push((i, p));
+        for entry in &mut self.sample_cands {
+            let p = exp_f32((entry.1 - max_v) * inv_t);
+            entry.1 = p;
             sum += p;
         }
         let mut cum = 0.0f32;
         let cutoff = cfg.top_p.clamp(0.05, 1.0) * sum;
-        let mut kept = 0;
-        for &(_, p) in &probs {
+        let mut kept = 0usize;
+        for &(_, p) in &self.sample_cands {
             cum += p;
             kept += 1;
             if cum >= cutoff {
                 break;
             }
         }
-        probs.truncate(kept.max(1));
-        let norm: f32 = probs.iter().map(|p| p.1).sum();
+        self.sample_cands.truncate(kept.max(1));
+        let mut norm = 0.0f32;
+        for &(_, p) in &self.sample_cands {
+            norm += p;
+        }
+        if !(norm > 0.0) {
+            return self.sample_cands[0].0 as u32;
+        }
         let target = self.rng.next_f32() * norm;
         let mut acc = 0.0f32;
-        for &(i, p) in &probs {
-            acc += p;
-            if acc >= target {
-                return i as u32;
+        for &(i, p) in &self.sample_cands {
+            if p > 0.0 {
+                acc += p;
+                if target < acc {
+                    return i as u32;
+                }
             }
         }
-        probs.last().map(|&(i, _)| i as u32).unwrap_or(0)
+        self.sample_cands.last().map(|&(i, _)| i as u32).unwrap_or(0)
     }
 
     /// Generate tokens from a prompt (CPU+SMP wrapper), streaming boundary-safe UTF-8 text to `on_token`.
@@ -3220,7 +3268,9 @@ impl BareSession {
             if m.final_logit_softcap > 0.0 {
                 let c = m.final_logit_softcap;
                 for v in self.logits.iter_mut() {
-                    *v = tanh_f32(*v / c) * c;
+                    if v.is_finite() {
+                        *v = tanh_f32(*v / c) * c;
+                    }
                 }
             }
         }

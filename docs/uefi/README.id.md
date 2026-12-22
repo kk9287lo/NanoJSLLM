@@ -2,7 +2,7 @@
 
 Bahasa: [English](../../uefi/README.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [한국어](README.ko.md) | [Español](README.es.md) | [Français](README.fr.md) | [Deutsch](README.de.md) | [Italiano](README.it.md) | [Português](README.pt.md) | [Русский](README.ru.md) | [العربية](README.ar.md) | [हिन्दी](README.hi.md) | Bahasa Indonesia | [Tiếng Việt](README.vi.md) | [ไทย](README.th.md) | [Türkçe](README.tr.md) | [Nederlands](README.nl.md) | [Polski](README.pl.md) | [Українська](README.uk.md) | [Svenska](README.sv.md) | [Dansk](README.da.md) | [Suomi](README.fi.md) | [Norsk](README.nb.md) | [Čeština](README.cs.md) | [Ελληνικά](README.el.md) | [עברית](README.he.md) | [فارسی](README.fa.md) | [Română](README.ro.md) | [Magyar](README.hu.md)
 
-NanoJSLLM-UEFI (`uefi/`) adalah aplikasi UEFI PE32+ mandiri berarsitektur `#![no_std]` `#![no_main]` Pure-Rust tanpa crate eksternal (`BOOTX64.EFI`, 748.0 KB, `Subsystem=10 EFI_APPLICATION`, 0 impor DLL OS) yang mengubah PC atau VM UEFI x86_64 mana pun menjadi komputer AI lokal instan — tanpa Linux, tanpa Windows, tanpa libc, tanpa Chrome, dan tanpa Node.js, dengan dukungan GPU PCIe bare-metal multi-vendor universal (NVIDIA, AMD, Intel, VirtIO-GPU, QEMU/Bochs, RedHat QXL, VMware SVGA, VirtualBox VMSVGA, Hyper-V, ASPEED, Matrox, Moore Threads, Qualcomm, ARM, Apple, serta GPU/akselerator PCIe `0x03`/`0x12` apa pun), serta dukungan bare-metal terpadu untuk Keyboard (`SimpleTextInputEx` + `SimpleTextInput` + COM1 VT100 + PS/2 `i8042`), Mouse/Layar Sentuh (`SimplePointer` + `AbsolutePointer` + PS/2 IntelliMouse), dan USB (enumerasi langsung `EFI_USB_IO_PROTOCOL` + pemindaian ulang hot-plug USB pasca-boot).
+NanoJSLLM-UEFI `v2.0.0` (`uefi/`) adalah aplikasi UEFI PE32+ mandiri berarsitektur `#![no_std]` `#![no_main]` Pure-Rust tanpa crate eksternal (`BOOTX64.EFI`, `700 KB` Linux `x86_64-unknown-uefi` / `901 KB` Windows PE32+, `Subsystem=10 EFI_APPLICATION`, 0 impor DLL OS) yang mengubah PC atau VM UEFI x86_64 mana pun menjadi komputer AI lokal instan — tanpa Linux, tanpa Windows, tanpa libc, tanpa Chrome, dan tanpa Node.js. Versi ini menghadirkan paritas kuantisasi untuk `21` tipe data `#![no_std]` bare-metal (`F32`, `F16`, `BF16`, `Q8_0`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `IQ4_NL`, `IQ4_XS`, `MXFP4`, `NVFP4`, kini mencakup `Q1_0` dtype 41, `Q2_0` dtype 42, `F8_E4M3` dtype 43, dan `FQ4_G256` dtype 44 dengan kernel AVX2/F16C + skalar yang diperkuat batasnya serta aman NaN saat `d == 0.0`), prefill Batched GEMM Q8xQ8 bertile `M=8`, loop ReAct multi-langkah `/agent` dengan FSM tata bahasa Ring-0 (`Ring0ToolGrammar`), pemuatan GGUF multi-shard (`-00001-of-0000N.gguf`) untuk melewati batas 4 GiB FAT32, lazy loading font CJK eksternal (`\EFI\nanojsllm\font.bin`), komputasi batch Ring-0 Intel Gen9-Xe, driver GPU PCIe bare-metal multi-vendor universal (NVIDIA, AMD, Intel, VirtIO-GPU, QEMU/Bochs, RedHat QXL, VMware SVGA, VirtualBox VMSVGA, Hyper-V, ASPEED, Matrox, Moore Threads, Qualcomm, ARM, Apple, serta GPU/akselerator PCIe `0x03`/`0x12` apa pun), serta driver bare-metal terpadu untuk HID/USB/PS2/Audio/GFX termasuk Keyboard (`SimpleTextInputEx` + `SimpleTextInput` + COM1 VT100 + PS/2 `i8042`), Mouse/Layar Sentuh (`SimplePointer` + `AbsolutePointer` + PS/2 IntelliMouse), dan USB (enumerasi langsung `EFI_USB_IO_PROTOCOL` + pemindaian ulang hot-plug USB pasca-boot).
 
 ## Mulai Cepat: 3 Cara Booting
 
@@ -14,11 +14,11 @@ Opsi A — Salin File FAT32 Sederhana (paling mudah; bekerja dengan flashdisk US
 1. Format flashdisk USB sebagai `FAT32`.
 2. Salin biner EFI prabangun ke jalur persis:
    `\EFI\BOOT\BOOTX64.EFI` (dari `dist/uefi/EFI/BOOT/BOOTX64.EFI`).
-3. Buat folder `\models\` di direktori root drive USB dan tempatkan file model `.gguf` atau `.photon` di dalamnya (ukuran per file maksimal 4 GiB - 1 karena batas FAT32).
-4. Opsional: salin atau edit `\EFI\nanojsllm\config.ini` untuk pengaturan bawaan.
+3. Buat folder `\models\` di direktori root drive USB dan tempatkan file model `.gguf` (berkas tunggal atau multi-shard `-00001-of-0000N.gguf` untuk melewati batas 4 GiB FAT32) atau `.photon` di dalamnya.
+4. Opsional: salin atau edit `\EFI\nanojsllm\config.ini` untuk pengaturan bawaan, dan letakkan font CJK eksternal di `\EFI\nanojsllm\font.bin` untuk lazy loading tampilan CJK.
 5. Nyalakan ulang PC Anda, buka Menu Boot UEFI (`F12` / `F8` / `Esc` / `Del`), lalu pilih drive USB Anda.
 
-Opsi B — Penulisan Citra Disk Mentah Langsung (`dist/uefi/nanojsllm-uefi.img`):
+Opsi B — Penulisan Citra Disk Mentah Langsung (`dist/uefi/nanojsllm-uefi.img`, citra GPT+FAT32 ESP terverifikasi berukuran `34.04 MB`):
 - Windows: Tulis `dist/uefi/nanojsllm-uefi.img` langsung ke flashdisk USB menggunakan Rufus (mode DD Image) atau balenaEtcher.
 - Linux / macOS:
   ```bash
@@ -59,7 +59,7 @@ docker run --rm -it -v "$(pwd)/dist/uefi:/uefi:ro" debian:bookworm-slim bash -c 
 
 ## Membangun & Membundel Model Anda Sendiri (100% Pure-Rust Zero-Node)
 
-Gunakan `nanojsllm-shell --build-uefi` untuk mengompilasi `BOOTX64.EFI` untuk target `x86_64-unknown-uefi`, memverifikasi header PE32+ (0 impor OS, `.reloc` valid), membuat citra ESP Protective MBR + Primary/Backup GPT + FAT32, serta melakukan verifikasi streaming CRC32, FAT1==FAT2, LFN, dan digest SHA-256:
+Gunakan `nanojsllm-shell --build-uefi` untuk mengompilasi `BOOTX64.EFI` untuk target `x86_64-unknown-uefi` (`700 KB` Linux / `901 KB` Windows PE32+), memverifikasi header PE32+ (0 impor OS, `.reloc` valid), membuat citra ESP Protective MBR + Primary/Backup GPT + FAT32 terverifikasi (`nanojsllm-uefi.img`, `34.04 MB`), serta melakukan verifikasi streaming CRC32, FAT1==FAT2, LFN, dan digest SHA-256:
 
 ```bash
 # 1. Pasang target Rust UEFI sekali saja (memerlukan rustup)
@@ -78,7 +78,7 @@ rustup target add x86_64-unknown-uefi
 #    nano://uefi
 ```
 
-Jalankan rangkaian uji unit `#![no_std]` (matematika, SIMD AVX2+FMA+F16C 17-dtype, mikrokernel 2-baris, FlashAttention-2, driver DeviceHub/GFX/Audio adaptif mandiri, NVRAM/RAMFS, dan inferensi GGUF nyata):
+Jalankan rangkaian uji unit `#![no_std]` terverifikasi (`12` uji unit UEFI bare-metal, `0` peringatan di bawah `RUSTFLAGS="-D warnings"` pada Windows & Linux `rustc 1.100.1`): matematika, paritas kuantisasi `21` tipe data (`F32`, `F16`, `BF16`, `Q8_0`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `IQ4_NL`, `IQ4_XS`, `MXFP4`, `NVFP4`, `Q1_0` dtype 41, `Q2_0` dtype 42, `F8_E4M3` dtype 43, dan `FQ4_G256` dtype 44 dengan kernel AVX2/F16C + skalar yang diperkuat batasnya serta aman NaN saat `d == 0.0`), prefill Batched GEMM Q8xQ8 bertile `M=8`, mikrokernel 2-baris, FlashAttention-2, driver DeviceHub/GFX/Audio/PCIe GPU/HID/USB/PS2 adaptif mandiri + komputasi batch Ring-0 Intel Gen9-Xe, NVRAM/RAMFS, inferensi GGUF nyata, serta paritas Golden Logits 3-lapis (`js_vs_uefi=4.53e-6`, `rust_vs_uefi=2.90e-6`):
 
 ```bash
 cargo test --manifest-path uefi/Cargo.toml
@@ -119,7 +119,7 @@ Ketik prompt apa pun langsung di `nano-uefi> ` untuk mengobrol, atau gunakan per
 | `/bench` | Jalankan mikrotolok ukur SIMD/memori bare-metal |
 | `/ls` / `/cat F` / `/write F TXT` / `/rm F` | Kelola file RAMFS dalam memori (disimpan saat `/save`) |
 | `/eval EXPR` / `/run F` | Jalankan ekspresi NanoScript atau skrip RAMFS di mikro-VM Ring-0 |
-| `/agent <goal>` | Jalankan loop LLM bare-metal otonom dengan aksi perangkat keras/RAMFS `[TOOL:...]` |
+| `/agent <goal>` | Jalankan loop ReAct LLM bare-metal otonom multi-langkah dengan FSM tata bahasa Ring-0 (`Ring0ToolGrammar`) dan aksi perangkat keras/RAMFS `[TOOL:...]` |
 | `/config` | Cetak konfigurasi aktif (format `INI` dan sumbernya) |
 | `/save` | Simpan pengaturan ke ESP `\EFI\nanojsllm\config.ini` + UEFI NVRAM dan simpan RAMFS ke `\EFI\nanojsllm\ramfs.pak` |
 | `/reload` | Muat ulang pengaturan dari ESP / NVRAM (menerapkan `gfx_mode`, tema, skala, audio, dan kuantisasi KV) |
@@ -154,4 +154,4 @@ gpu_mode=auto
 - Secure Boot: Biner `BOOTX64.EFI` kustom yang tidak ditandatangani memerlukan Secure Boot dinonaktifkan di pengaturan UEFI (atau ditandatangani sendiri dengan kunci MOK / db milik Anda).
 - Keluaran Ganda: Pada mesin dengan framebuffer GOP, keluaran ditampilkan secara bersamaan di layar (dengan bilah HUD RAM/KV) dan di serial COM1 (`0x3F8`, 115200 8N1) untuk debugging headless.
 - Model Besar & RAM: Pastikan mesin atau VM Anda memiliki RAM yang cukup untuk file model ditambah KV cache. Jika model gagal mengalokasikan KV, beralihlah ke `/kv q8` sebelum memuat.
-- Batas File FAT32 4 GiB: Setiap file pada ESP FAT32 harus berukuran benar-benar di bawah `4 GiB - 1` (`4,294,967,295` byte).
+- Batas File FAT32 4 GiB: Setiap file pada ESP FAT32 harus berukuran benar-benar di bawah `4 GiB - 1` (`4,294,967,295` byte); model yang lebih besar melewati batas ini secara mulus melalui file GGUF multi-shard (`-00001-of-0000N.gguf`).

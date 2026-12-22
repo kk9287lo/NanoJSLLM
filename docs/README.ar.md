@@ -12,14 +12,14 @@
 
 | المجال | التفاصيل |
 | --- | --- |
-| المعماريات | اكتشاف تلقائي بنيوي مستقل عن المعمارية لنماذج Transformer والنماذج الهجينة غير المرئية أو المستقبلية (LayerNorm/RMSNorm، وAttn+FFN المتوازي، وDual MoE+Dense FFN، وNoPE لكل طبقة، وMLA ثنائي/ثلاثي الأبعاد مقسّم، وK=V مشترك، وQK/V-Norm، وLayerScale متجهي، وانحيازات linear/FFN/router/head)، إلى جانب دعم موثّق لـ NVIDIA Nemotron-3.5 (`nemotron_h_moe`) وDFlash (`dflash`) وLlama 2/3/4 وMistral/Ministral-3/Mixtral وPhi-3/4 وQwen 2/2.5/3/3.5/4 (`qwen4exp`) وLLM-jp 4.1 Thinking وMiniCPM5 MoE وPLaMo-3 وInkling-2/Loop وGemma 2/3/4 وDeepSeek V2/V3/R1 وLFM2/2.5/3 وGranite 3/4/5 وPrismML `Ternary-Bonsai` (`PTQ1_0` + FWHT) وBitNet b1.58 (`I2_S`) وGPT-2 وBERT وRWKV (في كل من Pure-JS وPure-Rust) |
-| التكميم (34 صيغة قابلة للتنفيذ) | `F32` و`F16` و`BF16` و`F8_E4M3` و`F8_E5M2` و`I8` و`Q8_0` و`Q8_1` و`Q4_0` و`Q4_1` و`Q5_0` و`Q5_1` و`Q2_K` و`Q3_K` و`Q4_K` و`Q5_K` و`Q6_K` و`Q8_K` و`IQ4_NL` و`IQ4_XS` و`IQ3_XXS` و`IQ3_S` و`IQ2_XXS` و`IQ2_XS` و`IQ2_S` و`IQ1_S` و`IQ1_M` و`TQ1_0` و`TQ2_0` و`I2_S` و`PTQ1_0` و`MXFP4` و`NVFP4` و`Q2_0_g64` (15 نوع بيانات قابل للتشفير + 9 وصفات دقة مختلطة `QUANT_RECIPES`؛ 17 نوع بيانات GGUF أصلي في Pure-Rust بما فيها `MXFP4`/`NVFP4`/`PTQ1_0`) |
+| المعماريات | اكتشاف تلقائي بنيوي مستقل عن المعمارية لنماذج Transformer والنماذج الهجينة غير المرئية أو المستقبلية (LayerNorm/RMSNorm، وAttn+FFN المتوازي، وDual MoE+Dense FFN، وNoPE لكل طبقة، وMLA ثنائي/ثلاثي الأبعاد مقسّم، وK=V مشترك، وQK/V-Norm، وLayerScale متجهي، وانحيازات linear/FFN/router/head)، إلى جانب دعم أصلي وموثّق لـ `qwen4exp` (Hyper-Connections، وQSA `kpool=4`، وGDN `sigmoid`، وPLE N-Gram)، وMuse-Glimmer ATEM (`--reasoning off` وحارس ميزانية الاستدلال الآمن لـ UTF-8 `ReasoningBudgetGuard`)، وانتباه KV الكامن المشترك `INK2LAT2`/`CISA` مع `Ink2RoutingConveyor`، وNVIDIA Nemotron-3.5 (`nemotron_h_moe`) وDFlash (`dflash`) وLlama 2/3/4 وMistral/Ministral-3/Mixtral وPhi-3/4 وQwen 2/2.5/3/3.5/4 وLLM-jp 4.1 Thinking وMiniCPM5 MoE وPLaMo-3 وInkling-2/Loop وGemma 2/3/4 وDeepSeek V2/V3/R1 وLFM2/2.5/3 وGranite 3/4/5 وPrismML `Ternary-Bonsai` (`PTQ1_0` + FWHT) وBitNet b1.58 (`I2_S`) وGPT-2 وBERT وRWKV (في كل من Pure-JS وPure-Rust) |
+| التكميم (39 صيغة GGUF) | 39 صيغة تكميم GGUF تشمل `F32` و`F16` و`BF16` و`F8_E4M3` و`F8_E5M2` و`I8` و`Q8_0` و`Q8_1` و`Q4_0` و`Q4_1` و`Q5_0` و`Q5_1` و`Q1_0` و`Q2_0` و`Q2_K` و`Q3_K` و`Q4_K` و`Q5_K` و`Q6_K` و`Q8_K` و`IQ4_NL` و`IQ4_XS` و`IQ3_XXS` و`IQ3_S` و`IQ2_XXS` و`IQ2_XS` و`IQ2_S` و`IQ1_S` و`IQ1_M` و`TQ1_0` و`TQ2_0` و`I2_S` و`PTQ1_0` و`FQ4_G256` و`MXFP4` و`NVFP4` (مع حقول القياس المرافقة `.scale`/`.input_scale`) و`Q2_0_g64` (15 نوع بيانات قابل للتشفير + 9 وصفات دقة مختلطة `QUANT_RECIPES`؛ 21 نوع بيانات `#![no_std]` في UEFI) |
 | الصيغ والتخزين | `.gguf` (بما في ذلك البث متعدد الأجزاء `-NNNNN-of-NNNNN` وOPFS) و`.safetensors` وحاويات `.photon` v1 الهرمية و`llama2.c .bin` والرؤية GGUF `mmproj` في Pure-JS وPure-Rust (`gemma4uv` / `qwen3vl_merger` / Pixtral / LFM3-VL، ومفكك تشفير PNG/BMP/PPM بدون حزم خارجية)، وصوت WAV/Log-Mel |
-| التسريع وذاكرة KV | Pure-JS: 85 خط أنابيب WebGPU WGSL يُجمّع عند الطلب، و42 نواة WASM SIMD128 مضمنة، و`WorkerPool` بدون أقفال؛ Pure-Rust Zero-Crate Multi-GPU: NVIDIA CUDA PTX 7.0 (`dp4a` وHardware Tensor Core MMA `m16n8k16` وCUDA Graph Capture)، وVulkan 1.1+ SPIR-V 1.3 Compute (AMD/Intel/NVIDIA)، وApple Metal MSL (macOS)، وAVX-512 VNNI / AVX2+FMA+F16C / NEON DotProd؛ وذاكرة تخزين KV بصيغ `f16`/`q8`/`k8v4` ولقطات SSD KV بصيغة `NJKV2` |
-| واجهات عالية المستوى والتدريب وMCP | `createEngine` و`--serve` المتوافقان مع OpenAI (معالجة دفعية مستمرة Continuous Batching عبر `GET /v1/batch/stats`، ودعم أصلي لـ `tools`/`tool_calls`، وفك تشفير تخميني مستقل وكذلك Gemma-4 `nextn` MTP/DFlash)، وخادم وعميل MCP 2025-03-26 (`--mcp-server` و`POST /mcp` و`nanojsllm mcp-server` و`createMcpClient`)، ومدرب QLoRA/DoRA بلغة Pure-Rust (`--train-lora` مع AdamW + RSLoRA + LoRA+ وتصدير PEFT/GGUF)، و`pipeline()` المتوافقة مع Transformers.js، والتدريب من الصفر (`Value` و`createMicroGPT`) |
+| التسريع وذاكرة KV | Pure-JS: 85 خط أنابيب WebGPU WGSL يُجمّع عند الطلب، و42 نواة WASM SIMD128 مضمنة، و`WorkerPool` بدون أقفال؛ Pure-Rust Zero-Crate Multi-GPU: NVIDIA CUDA PTX 7.0 (`dp4a`، وأنوية Tensor Core INT8 لمعمارية SM86+ عبر `mma.sync.aligned.m16n8k32`، وHardware Tensor Core MMA `m16n8k16`، وتدفق `copy_stream` غير المتزامن، وبنك VRAM لـ MoE مقسّم إلى Permanent/Dynamic بـ 8 فئات `CRF-LRU`، وCross-Layer `Q4O3` Routing Oracle، وCUDA Graph Capture)، وVulkan 1.1+ SPIR-V 1.3 Compute (AMD/Intel/NVIDIA)، وApple Metal MSL (macOS)، وAVX-512 VNNI / AVX2+FMA+F16C / NEON DotProd؛ وذاكرة تخزين KV متدرجة BasinKV بدقة 4.5 بت `NVFP4` مع فهرسة الكتل الباردة `SPHERE_INT4` وشرائح CUDA `NVFP4` الكسولة، إضافة إلى `f16`/`q8`/`k8v4` ولقطات SSD KV بصيغة `NJKV2` |
+| واجهات عالية المستوى والتدريب وMCP | `createEngine` و`--serve` المتوافقان مع OpenAI (معالجة دفعية مستمرة Continuous Batching عبر `GET /v1/batch/stats`، ودعم أصلي لـ `tools`/`tool_calls`، ومجموعة فك التشفير التخميني: `NgramModPool` لكل فتحة، و`NgramMapK4V`، و`CodePhaseGate`، و`DFlash-2` بالتفاف ثنائي المراحل ومحدد ثنائي الخطية وحلقة 2304، و`DSparkMarkovHead`، و`SoloSpec` (`3D+2`)، و`ChainedSpecDrafter`، والتحقق الاحتمالي الدقيق، إضافة إلى Gemma-4 `nextn` MTP)، وقياس أداء NVML بدون توقف كل ثانيتين (`/v1/telemetry` و`/betelgeuse/telemetry` ونقطة `POST /v1/telemetry/profile` المصادق عليها)، وخادم وعميل MCP 2025-03-26 (`--mcp-server` و`POST /mcp` و`nanojsllm mcp-server` و`createMcpClient`)، ومدرب QLoRA/DoRA بلغة Pure-Rust (`--train-lora` مع AdamW + RSLoRA + LoRA+ وتصدير PEFT/GGUF)، و`pipeline()` المتوافقة مع Transformers.js، والتدريب من الصفر (`Value` و`createMicroGPT`) |
 | محرر النماذج | تصدير أحادي التمريرة وبث لملفات >2 GB بصيغة `.gguf` / `.safetensors` (`F32`/`F16`/`BF16`/`FP8` + متعدد الأجزاء)، ونسخ احتياطي في الذاكرة وIndexedDB (CRC32/SHA-256)، والتراجع والإعادة (Undo/Redo)، وإعادة التكميم بـ 15 نوع بيانات + 9 وصفات وimatrix، وتحرير الطبقات و`frankenmerge`، والدمج عبر Linear/SLERP/TIES/DARE/Model Stock/DELLA، واستخراج SVD `extractLoRA`، و`abliterate` و`inspectLoRA` و`diffModels`، وLoRA/DoRA المحمول (`finetuneLoRA` و`exportLoRA` و`applyLoRA` و`mergeLoRAs` و`resizeLoRA`) وتكديس Runtime Multi-LoRA/DoRA الفوري غير المعدِّل للأوزان |
 | تعدد النماذج والوسائط الحية | Hybrid RAG دون اتصال (BM25 + Dense + RRF + محمّل المجلدات)، وذاكرة تخزين دلالية O(1) LRU Semantic Cache، وفك التشفير التخميني، ومحمّل متعدد النماذج (Multi-Model Loader)، ومجمع نسخ تكيفي (Adaptive Replica Pool)، ومجلس النماذج (`createModelCouncil`)، والإدخال الصوتي/تسجيل WAV/تحويل النص إلى كلام TTS/كاميرا الويب (`createLiveMedia`) |
-| الأمان | رفض ملفات `.pt` / `.pkl` قبل التحليل، وتشفير النماذج بـ AES-256-GCM، وحاجز حماية من 5 طبقات ضد حقن الأوامر وRAG والأدوات (`createInjectionBarrier`)، وصندوق رمل معزول النطاق `runJsSandboxAsync`، وجدار حماية البيانات الشخصية PII (`createPrivacyFirewall`)، ومساحة عمل محصّنة لـ `nanojsllm serve` / MCP / Pure-Rust (حظر الروابط الرمزية وADS وأسماء الأجهزة المحجوزة، وصندوق رمل مقيّد، وحماية loopback ضد SSRF/CRLF، وتحديثات ذرية عبر HTTPS فقط) والتحقق من UEFI بصيغ PE32+/GPT/FAT32/SHA-256 ([`SECURITY.md`](../SECURITY.md)) |
+| الأمان | رفض ملفات `.pt` / `.pkl` قبل التحليل، وتشفير النماذج بـ AES-256-GCM، وحاجز حماية من 5 طبقات ضد حقن الأوامر وRAG والأدوات (`createInjectionBarrier`)، وصندوق رمل معزول النطاق `runJsSandboxAsync`، وجدار حماية البيانات الشخصية PII (`createPrivacyFirewall`)، وحارس سجل نقاط النهاية لكل مستخدم الآمن ضد الروابط الرمزية `EndpointRegistryGuard`، وجولة تحصين هجومي للفريق الأحمر شملت 56 ثغرة، ومساحة عمل محصّنة لـ `nanojsllm serve` / MCP / Pure-Rust (حظر الروابط الرمزية وADS وأسماء الأجهزة المحجوزة، وصندوق رمل مقيّد، وحماية loopback ضد SSRF/CRLF، وتحديثات ذرية عبر HTTPS فقط) والتحقق من UEFI بصيغ PE32+/GPT/FAT32/SHA-256 ([`SECURITY.md`](../SECURITY.md)) |
 
 ## البدء السريع
 
@@ -106,7 +106,7 @@ npm run build
 
 ## Pure-Rust الأصلي بدون Node وUEFI مباشرة على العتاد (`nanojsllm-shell` / `BOOTX64.EFI`)
 
-شغّل محرك متصفح سطح المكتب الكامل ذي 7 علامات تبويب، وواجهة سطر أوامر الاستدلال، وخادم OpenAI، وخادم MCP 2025-03-26، ومدرب QLoRA/DoRA، وشبكة RAG/Workspace/Editor/Council المحلية، وباني صور نظام تشغيل UEFI المباشر على العتاد `#![no_std]` (`BOOTX64.EFI`، بحجم 748.0 KB، ومحرك PCIe GPU شامل متعدد المورّدين مباشر على العتاد، ولوحة مفاتيح موحّدة `SimpleTextInputEx`+COM1 VT100+PS/2 `i8042`، وفأرة/لمس `SimplePointer`+`AbsolutePointer`+PS/2 IntelliMouse، وتعداد حي عبر `EFI_USB_IO_PROTOCOL` + إعادة فحص التوصيل السريع لـ USB بعد الإقلاع) مع 0 Node.js و0 Chrome و0 حزم Cargo خارجية (تم التحقق منه على Windows وDocker Linux x86_64 مع غياب `node` وإقلاع فعلي لبرمجيات UEFI على QEMU/OVMF مع GPU مزدوج وxHCI USB/PS2 — راجع [`shell/README.md`](../shell/README.md) و[`uefi/README.ar.md`](uefi/README.ar.md) للاطلاع على الأدلة الكاملة للإقلاع عبر USB وQEMU وDocker وأوامر Ring-0):
+شغّل محرك متصفح سطح المكتب الكامل ذي 7 علامات تبويب، وواجهة سطر أوامر الاستدلال، وخادم OpenAI، وخادم MCP 2025-03-26، ومدرب QLoRA/DoRA، وشبكة RAG/Workspace/Editor/Council المحلية، وباني صور نظام تشغيل UEFI المباشر على العتاد `#![no_std]` (`BOOTX64.EFI`، بحجم `700 KB` على Linux / `901 KB` على Windows PE32+ مع 21 نوع بيانات `#![no_std]`، ومحرك PCIe GPU شامل متعدد المورّدين مباشر على العتاد، ولوحة مفاتيح موحّدة `SimpleTextInputEx`+COM1 VT100+PS/2 `i8042`، وفأرة/لمس `SimplePointer`+`AbsolutePointer`+PS/2 IntelliMouse، وتعداد حي عبر `EFI_USB_IO_PROTOCOL` + إعادة فحص التوصيل السريع لـ USB بعد الإقلاع) مع 0 Node.js و0 Chrome و0 حزم Cargo خارجية (تم التحقق منه على Windows وDocker Linux x86_64 مع غياب `node` وإقلاع فعلي لبرمجيات UEFI على QEMU/OVMF مع GPU مزدوج وxHCI USB/PS2 — راجع [`shell/README.md`](../shell/README.md) و[`uefi/README.ar.md`](uefi/README.ar.md) للاطلاع على الأدلة الكاملة للإقلاع عبر USB وQEMU وDocker وأوامر Ring-0):
 
 ```bash
 ./nanojsllm-shell                                         # واجهة Win32 GUI / Unix TUI بـ 7 تبويبات و30 لغة (0 Chrome, 0 Node)
@@ -121,14 +121,15 @@ npm run build
 ## الاختبارات ومعايير الأداء
 
 ```bash
-cargo test --manifest-path shell/Cargo.toml  # 65 اختبار وحدة وتوثيق بـ Pure-Rust (55 lib + 9 bin + 1 doc، 0 تحذيرات على Windows وLinux، 0 Node)
-cargo test --manifest-path uefi/Cargo.toml   # 10 اختبارات #![no_std] bare-metal UEFI لـ SIMD/GPU/Input/USB/PS2/engine/driver (0 تحذيرات)
-npm test                                     # 129 حزمة اختبار JS + فحص ثابت لـ 126 تصديراً + اختبارات MCP
+cargo test --manifest-path shell/Cargo.toml  # 109 اختبارات Pure-Rust (97 lib + 11 bin + 1 doc، و0 تحذيرات مع RUSTFLAGS="-D warnings"، و0 Node)
+cargo test --manifest-path uefi/Cargo.toml   # 12 اختباراً #![no_std] bare-metal UEFI (21 نوع بيانات #![no_std]، 0 تحذيرات)
+npm test                                     # 129 حزمة اختبار JS + فحص ثابت لـ 126 تصديراً + 85 خط أنابيب WGSL عند الطلب + اختبارات MCP
+npm run test:diff                            # اختبار التفاضل الثلاثي لـ Golden Logits عبر بيئات التشغيل (js_vs_rust=3.13e-6، js_vs_uefi=4.53e-6، rust_vs_uefi=2.90e-6)
 npm run verify:bindings                      # فحص ثابت لروابط CJS/ESM/subpath/d.ts/WGSL
 npm run eval                                 # تقييم جودة ثنائي اللغة JP/EN
 npm run bench                                # سرعة الاستدلال ودقة التكميم
 npm run demo                                 # عرض Node.js التجريبي الاختياري
-npm run verify:watermark                     # التحقق من مصدر Ed25519
+npm run verify:watermark                     # التحقق من العلامات المائية Ed25519 لـ 29 ملفاً (53 طبقة)
 ```
 
 معدل نقل CPU المرجعي على النماذج المدمجة (`goldenMaxErr = 0`):
@@ -143,10 +144,10 @@ npm run verify:watermark                     # التحقق من مصدر Ed2551
 
 تحمل جميع ملفات المصدر وHTML البالغ عددها 29 ملفاً (53 طبقة) والنماذج المدمجة الـ 3 (9 طبقات) علامات مائية سلبية بصيغة ASCII Ed25519 (`PROVENANCE.json`):
 
-- الإصدار: `2.0.0` (`2026-12-17`، راجع [`RELEASE_NOTES.md`](../RELEASE_NOTES.md) و[`CHANGELOG.md`](../CHANGELOG.md) و[`VERIFIED_MODELS.md`](../VERIFIED_MODELS.md))
+- الإصدار: `v2.0.0` (`2026-12-22`، راجع [`RELEASE_NOTES.md`](../RELEASE_NOTES.md) و[`CHANGELOG.md`](../CHANGELOG.md) و[`VERIFIED_MODELS.md`](../VERIFIED_MODELS.md))
 - المؤلف: `kk9287lo` (المعروف أيضاً بـ `Phoenix_APT`)
-- Build ID: `8ecbf50f3ca26b5ee89e5a3c766ee0c8`
-- المفتاح العام Ed25519: `024d01f208ea3360519264ba794a30956aec267212915c08118454664c5c528f`
+- Build ID: `a650428bdcc04aa44b93be76df2b7ccd`
+- المفتاح العام Ed25519: `1c658d7c9ecc62ed248903ce8c2c10cf2fd7444d4a50567a93ed46db3c0bf5a5`
 
 ## الدعم
 
@@ -154,4 +155,4 @@ npm run verify:watermark                     # التحقق من مصدر Ed2551
 
 ## الترخيص
 
-MPL-2.0 © 2026 kk9287lo (Phoenix_APT)
+MPL-2.0 Copyright 2026 kk9287lo (Phoenix_APT)

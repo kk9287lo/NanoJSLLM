@@ -12,14 +12,14 @@ Rulează în browsere, WebWorkers, Node.js (CJS/ESM), Bun, Deno și Cloudflare W
 
 | Domeniu | Detalii |
 | --- | --- |
-| Arhitecturi | Auto-descoperire structurală agnostică de arhitectură pentru modele Transformer și hibride noi/viitoare (LayerNorm/RMSNorm, Parallel Attn+FFN, Dual MoE+Dense FFN, NoPE per strat, split 2D/3D MLA, tied K=V, QK/V-Norm, vector LayerScale, bias-uri linear/FFN/router/head), plus suport verificat pentru NVIDIA Nemotron-3.5 (`nemotron_h_moe`) & DFlash (`dflash`), Llama 2/3/4, Mistral/Ministral-3/Mixtral, Phi-3/4, Qwen 2/2.5/3/3.5/4 (`qwen4exp`), LLM-jp 4.1 Thinking, MiniCPM5 MoE, PLaMo-3, Inkling-2/Loop, Gemma 2/3/4, DeepSeek V2/V3/R1, LFM2/2.5/3, Granite 3/4/5, PrismML `Ternary-Bonsai` (`PTQ1_0` + FWHT), BitNet b1.58 (`I2_S`), GPT-2, BERT, RWKV (atât Pure-JS, cât și Pure-Rust) |
-| Cuantizare (34 de formate executabile) | `F32`, `F16`, `BF16`, `F8_E4M3`, `F8_E5M2`, `I8`, `Q8_0`, `Q8_1`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `Q8_K`, `IQ4_NL`, `IQ4_XS`, `IQ3_XXS`, `IQ3_S`, `IQ2_XXS`, `IQ2_XS`, `IQ2_S`, `IQ1_S`, `IQ1_M`, `TQ1_0`, `TQ2_0`, `I2_S`, `PTQ1_0`, `MXFP4`, `NVFP4`, `Q2_0_g64` (15 tipuri codificabile + 9 rețete cu precizie mixtă `QUANT_RECIPES`; 17 tipuri GGUF native în Pure-Rust, incl. `MXFP4`/`NVFP4`/`PTQ1_0`) |
+| Arhitecturi | Auto-descoperire structurală agnostică de arhitectură pentru modele Transformer și hibride noi/viitoare (LayerNorm/RMSNorm, Parallel Attn+FFN, Dual MoE+Dense FFN, NoPE per strat, split 2D/3D MLA, tied K=V, QK/V-Norm, vector LayerScale, bias-uri linear/FFN/router/head), plus suport verificat pentru `qwen4exp` nativ (Hyper-Connections, QSA `kpool=4`, GDN `sigmoid`, PLE N-Gram), Muse-Glimmer ATEM (`--reasoning off` + `ReasoningBudgetGuard` sigur UTF-8), `INK2LAT2`/`CISA` Joint KV Latent Attention + `Ink2RoutingConveyor`, NVIDIA Nemotron-3.5 (`nemotron_h_moe`) & DFlash (`dflash`), Llama 2/3/4, Mistral/Ministral-3/Mixtral, Phi-3/4, Qwen 2/2.5/3/3.5/4, LLM-jp 4.1 Thinking, MiniCPM5 MoE, PLaMo-3, Inkling-2/Loop, Gemma 2/3/4, DeepSeek V2/V3/R1, LFM2/2.5/3, Granite 3/4/5, PrismML `Ternary-Bonsai` (`PTQ1_0` + FWHT), BitNet b1.58 (`I2_S`), GPT-2, BERT, RWKV (atât Pure-JS, cât și Pure-Rust) |
+| Cuantizare (39 de formate GGUF) | `F32`, `F16`, `BF16`, `F8_E4M3`, `F8_E5M2`, `I8`, `Q1_0`, `Q2_0`, `Q8_0`, `Q8_1`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `Q8_K`, `IQ4_NL`, `IQ4_XS`, `IQ3_XXS`, `IQ3_S`, `IQ2_XXS`, `IQ2_XS`, `IQ2_S`, `IQ1_S`, `IQ1_M`, `TQ1_0`, `TQ2_0`, `I2_S`, `PTQ1_0`, `MXFP4`, `NVFP4` (cu tensori însoțitori `.scale`/`.input_scale`), `FQ4_G256`, `Q2_0_g64` și alte variante (39 de formate de cuantizare GGUF, 15 tipuri codificabile + 9 rețete cu precizie mixtă `QUANT_RECIPES`; `21` dtypes `#![no_std]` în UEFI) |
 | Formate & Stocare | `.gguf` (inclusiv streaming multi-shard `-NNNNN-of-NNNNN` & OPFS), `.safetensors`, containere ierarhice `.photon` v1, `llama2.c .bin`, GGUF `mmproj` Vision în Pure-JS & Pure-Rust (`gemma4uv` / `qwen3vl_merger` / Pixtral / LFM3-VL, decodor PNG/BMP/PPM fără crate-uri), audio WAV/Log-Mel |
-| Accelerare & KV | Pure-JS: 85 de pipeline-uri WebGPU WGSL compilate lazy, 42 de nuclee inline WASM SIMD128, `WorkerPool` lock-free; Pure-Rust Zero-Crate Multi-GPU: NVIDIA CUDA PTX 7.0 (`dp4a`, Hardware Tensor Core MMA `m16n8k16`, CUDA Graph Capture), Vulkan 1.1+ SPIR-V 1.3 Compute (AMD/Intel/NVIDIA), Apple Metal MSL (macOS), AVX-512 VNNI / AVX2+FMA+F16C / NEON DotProd; cache KV `f16`/`q8`/`k8v4` & snapshot-uri KV pe SSD `NJKV2` |
-| API-uri de nivel înalt, Antrenare & MCP | `createEngine` & `--serve` compatibile OpenAI (Continuous Batching `GET /v1/batch/stats`, suport nativ `tools`/`tool_calls`, decodare speculativă standalone și Gemma-4 `nextn` MTP/DFlash), server și client MCP 2025-03-26 (`--mcp-server`, `POST /mcp`, `nanojsllm mcp-server`, `createMcpClient`), antrenor QLoRA/DoRA în Pure-Rust (`--train-lora`, AdamW + RSLoRA + LoRA+ + export PEFT/GGUF), `pipeline()` compatibil Transformers.js, antrenare de la zero (`Value`, `createMicroGPT`) |
+| Accelerare & KV | Pure-JS: 85 de pipeline-uri WebGPU WGSL compilate lazy, 42 de nuclee inline WASM SIMD128, `WorkerPool` lock-free; Pure-Rust Zero-Crate Multi-GPU: NVIDIA CUDA PTX 7.0 (`dp4a`, SM86+ INT8 Tensor Core `mma.sync.aligned.m16n8k32`, Hardware Tensor Core MMA `m16n8k16`, `copy_stream` asincron, bancă VRAM MoE `CRF-LRU` cu 8 clase divizată Permanent/Dynamic, Cross-Layer `Q4O3` Routing Oracle, CUDA Graph Capture), Vulkan 1.1+ SPIR-V 1.3 Compute (AMD/Intel/NVIDIA), Apple Metal MSL (macOS), AVX-512 VNNI / AVX2+FMA+F16C / NEON DotProd; cache KV pe niveluri BasinKV 4.5-bit `NVFP4` + indexare blocuri reci `SPHERE_INT4` + slab-uri lazy CUDA `NVFP4`, cache KV `f16`/`q8`/`k8v4` & snapshot-uri KV pe SSD `NJKV2` |
+| API-uri de nivel înalt, Antrenare & MCP | `createEngine` & `--serve` compatibile OpenAI (Continuous Batching `GET /v1/batch/stats`, suport nativ `tools`/`tool_calls`, telemetrie NVML 2s fără blocaj `/v1/telemetry`, `/betelgeuse/telemetry`, `POST /v1/telemetry/profile` autentificat; suită de decodare speculativă: `NgramModPool` per slot, `NgramMapK4V`, `CodePhaseGate`, `DFlash-2` cu convoluție în 2 etape + selector biliniar + inel 2304, `DSparkMarkovHead`, `SoloSpec` `3D+2`, `ChainedSpecDrafter` și verificare probabilistică exactă), server și client MCP 2025-03-26 (`--mcp-server`, `POST /mcp`, `nanojsllm mcp-server`, `createMcpClient`), antrenor QLoRA/DoRA în Pure-Rust (`--train-lora`, AdamW + RSLoRA + LoRA+ + export PEFT/GGUF), `pipeline()` compatibil Transformers.js, antrenare de la zero (`Value`, `createMicroGPT`) |
 | Editor de modele | Export `.gguf` / `.safetensors` (`F32`/`F16`/`BF16`/`FP8` + sharded) într-o singură trecere și în streaming >2 GB, backup în memorie & IndexedDB (CRC32/SHA-256), Undo/Redo, recuantizare 15 tipuri + 9 rețete & imatrix, editare straturi & `frankenmerge`, fuzionare Linear/SLERP/TIES/DARE/Model Stock/DELLA, SVD `extractLoRA`, `abliterate`, `inspectLoRA`, `diffModels`, LoRA/DoRA portabil (`finetuneLoRA`, `exportLoRA`, `applyLoRA`, `mergeLoRAs`, `resizeLoRA`) și hot-stacking Runtime Multi-LoRA/DoRA fără modificarea modelului |
 | Multi-Model & Media live | RAG hibrid offline (BM25 + Dense + RRF + încărcător de foldere), cache semantic LRU O(1), Speculative Decoding, Multi-Model Loader, Adaptive Replica Pool, Model Council (`createModelCouncil`), intrare vocală/înregistrare WAV/TTS/webcam (`createLiveMedia`) |
-| Securitate | Respinge `.pt` / `.pkl` înainte de parsare, criptare modele AES-256-GCM, barieră în 5 straturi împotriva injecțiilor prompt/RAG/tool (`createInjectionBarrier`), `runJsSandboxAsync` izolat pe realm, firewall PII (`createPrivacyFirewall`), spațiu de lucru întărit `nanojsllm serve` / MCP / Pure-Rust (blocare symlink, ADS și dispozitive rezervate, sandbox delimitat, protecție loopback SSRF/CRLF, actualizări atomice exclusiv HTTPS) și verificare UEFI PE32+/GPT/FAT32/SHA-256 ([`SECURITY.md`](../SECURITY.md)) |
+| Securitate | Respinge `.pt` / `.pkl` înainte de parsare, criptare modele AES-256-GCM, barieră în 5 straturi împotriva injecțiilor prompt/RAG/tool (`createInjectionBarrier`), `runJsSandboxAsync` izolat pe realm, firewall PII (`createPrivacyFirewall`), `EndpointRegistryGuard` per utilizator sigur la symlink-uri, rundă de întărire red-team adversarială cu 56 de erori remediate, spațiu de lucru întărit `nanojsllm serve` / MCP / Pure-Rust (blocare symlink, ADS și dispozitive rezervate, sandbox delimitat, protecție loopback SSRF/CRLF, actualizări atomice exclusiv HTTPS) și verificare UEFI PE32+/GPT/FAT32/SHA-256 ([`SECURITY.md`](../SECURITY.md)) |
 
 ## Pornire rapidă
 
@@ -106,7 +106,7 @@ npm run build
 
 ## Zero-Node Pure-Rust Nativ & Bare-Metal UEFI (`nanojsllm-shell` / `BOOTX64.EFI`)
 
-Rulați întregul motor desktop cu 7 file, CLI-ul de inferență, serverul OpenAI, serverul MCP 2025-03-26, antrenorul QLoRA/DoRA, mesh-ul local RAG/Workspace/Editor/Council și generatorul de imagini OS `#![no_std]` bare-metal UEFI (`BOOTX64.EFI`, 748.0 KB, motor universal bare-metal PCIe GPU multi-producător, tastatură unificată `SimpleTextInputEx`+COM1 VT100+PS/2 `i8042`, mouse/tactil `SimplePointer`+`AbsolutePointer`+PS/2 IntelliMouse și enumerare live `EFI_USB_IO_PROTOCOL` + rescanare USB hot-plug după boot) cu 0 Node.js, 0 Chrome și 0 crate-uri Cargo externe (verificat pe Windows, Linux x86_64 Docker fără `node` și pornire live pe firmware QEMU/OVMF UEFI dual-GPU + xHCI USB/PS2 — consultați [`shell/README.md`](../shell/README.md) și [`uefi/README.ro.md`](uefi/README.ro.md) pentru ghidurile complete de boot USB/QEMU/Docker și comenzi Ring-0):
+Rulați întregul motor desktop cu 7 file, CLI-ul de inferență, serverul OpenAI, serverul MCP 2025-03-26, antrenorul QLoRA/DoRA, mesh-ul local RAG/Workspace/Editor/Council și generatorul de imagini OS `#![no_std]` bare-metal UEFI (`BOOTX64.EFI`, `700 KB` Linux / `901 KB` Windows PE32+, `21` dtypes `#![no_std]`, motor universal bare-metal PCIe GPU multi-producător, tastatură unificată `SimpleTextInputEx`+COM1 VT100+PS/2 `i8042`, mouse/tactil `SimplePointer`+`AbsolutePointer`+PS/2 IntelliMouse și enumerare live `EFI_USB_IO_PROTOCOL` + rescanare USB hot-plug după boot) cu 0 Node.js, 0 Chrome și 0 crate-uri Cargo externe (verificat pe Windows, Linux x86_64 Docker fără `node` și pornire live pe firmware QEMU/OVMF UEFI dual-GPU + xHCI USB/PS2 — consultați [`shell/README.md`](../shell/README.md) și [`uefi/README.ro.md`](uefi/README.ro.md) pentru ghidurile complete de boot USB/QEMU/Docker și comenzi Ring-0):
 
 ```bash
 ./nanojsllm-shell                                         # Win32 GUI / Unix TUI cu 7 file și 30 de limbi (0 Chrome, 0 Node)
@@ -121,14 +121,15 @@ Rulați întregul motor desktop cu 7 file, CLI-ul de inferență, serverul OpenA
 ## Teste & Benchmark-uri
 
 ```bash
-cargo test --manifest-path shell/Cargo.toml  # 65 de teste unitare & doc Pure-Rust (55 lib + 9 bin + 1 doc, 0 avertismente pe Windows & Linux, 0 Node)
-cargo test --manifest-path uefi/Cargo.toml   # 10 teste #![no_std] bare-metal UEFI SIMD/GPU/Input/USB/PS2/motor/driver (0 avertismente)
-npm test                                     # 129 de suite de teste JS + verificare statică a 126 de exporturi + teste MCP
+cargo test --manifest-path shell/Cargo.toml  # 109 teste unitare & doc Pure-Rust (97 lib + 11 bin + 1 doc, 0 avertismente cu RUSTFLAGS="-D warnings", 0 Node)
+cargo test --manifest-path uefi/Cargo.toml   # 12 teste #![no_std] bare-metal UEFI (21 dtypes #![no_std], SIMD/GPU/Input/USB/PS2/motor/driver, 0 avertismente)
+npm test                                     # 129 de suite de teste JS + verificare statică a 126 de exporturi + 85 de pipeline-uri WGSL lazy + teste MCP
+npm run test:diff                            # Diferențial Cross-Runtime Golden Logits pe 3 straturi (js_vs_rust=3.13e-6, js_vs_uefi=4.53e-6, rust_vs_uefi=2.90e-6)
 npm run verify:bindings                      # Verificare statică de legături CJS/ESM/subpath/d.ts/WGSL
 npm run eval                                 # Evaluare bilingvă de calitate JP/EN
 npm run bench                                # Viteză de inferență & precizie de cuantizare
 npm run demo                                 # Demo opțional Node.js
-npm run verify:watermark                     # Verificare de proveniență Ed25519
+npm run verify:watermark                     # Verificare de proveniență Ed25519 pe 29 de fișiere (53 de straturi)
 ```
 
 Randament CPU de referință pe modelele incluse (`goldenMaxErr = 0`):
@@ -143,10 +144,10 @@ Randament CPU de referință pe modelele incluse (`goldenMaxErr = 0`):
 
 Toate cele 29 de fișiere sursă/HTML (53 de straturi) și 3 modele incluse (9 straturi) conțin filigrane pasive ASCII Ed25519 (`PROVENANCE.json`):
 
-- Versiune: `2.0.0` (`2026-12-17`, consultați [`RELEASE_NOTES.md`](../RELEASE_NOTES.md), [`CHANGELOG.md`](../CHANGELOG.md) și [`VERIFIED_MODELS.md`](../VERIFIED_MODELS.md))
+- Versiune: `v2.0.0` (`2026-12-22`, consultați [`RELEASE_NOTES.md`](../RELEASE_NOTES.md), [`CHANGELOG.md`](../CHANGELOG.md) și [`VERIFIED_MODELS.md`](../VERIFIED_MODELS.md))
 - Autor: `kk9287lo` (cunoscut și ca `Phoenix_APT`)
-- Build ID: `8ecbf50f3ca26b5ee89e5a3c766ee0c8`
-- Cheie publică Ed25519: `024d01f208ea3360519264ba794a30956aec267212915c08118454664c5c528f`
+- Build ID: `a650428bdcc04aa44b93be76df2b7ccd`
+- Cheie publică Ed25519: `1c658d7c9ecc62ed248903ce8c2c10cf2fd7444d4a50567a93ed46db3c0bf5a5`
 
 ## Susținere
 
@@ -154,4 +155,4 @@ Dacă NanoJSLLM vă este util, luați în considerare susținerea dezvoltării c
 
 ## Licență
 
-MPL-2.0 © 2026 kk9287lo (Phoenix_APT)
+MPL-2.0 Copyright 2026 kk9287lo (Phoenix_APT)

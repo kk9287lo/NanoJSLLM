@@ -12,14 +12,14 @@
 
 | Τομέας | Λεπτομέρειες |
 | --- | --- |
-| Αρχιτεκτονικές | Δομική αυτόματη ανακάλυψη ανεξάρτητη από αρχιτεκτονική για άγνωστα/μελλοντικά Transformers και υβριδικά μοντέλα (LayerNorm/RMSNorm, Parallel Attn+FFN, Dual MoE+Dense FFN, NoPE ανά επίπεδο, split 2D/3D MLA, tied K=V, QK/V-Norm, διανυσματικό LayerScale, biases σε linear/FFN/router/head), καθώς και επαληθευμένη υποστήριξη για NVIDIA Nemotron-3.5 (`nemotron_h_moe`) & DFlash (`dflash`), Llama 2/3/4, Mistral/Ministral-3/Mixtral, Phi-3/4, Qwen 2/2.5/3/3.5/4 (`qwen4exp`), LLM-jp 4.1 Thinking, MiniCPM5 MoE, PLaMo-3, Inkling-2/Loop, Gemma 2/3/4, DeepSeek V2/V3/R1, LFM2/2.5/3, Granite 3/4/5, PrismML `Ternary-Bonsai` (`PTQ1_0` + FWHT), BitNet b1.58 (`I2_S`), GPT-2, BERT, RWKV (τόσο σε Pure-JS όσο και σε Pure-Rust) |
-| Κβαντισμός (34 εκτελέσιμες μορφές) | `F32`, `F16`, `BF16`, `F8_E4M3`, `F8_E5M2`, `I8`, `Q8_0`, `Q8_1`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `Q8_K`, `IQ4_NL`, `IQ4_XS`, `IQ3_XXS`, `IQ3_S`, `IQ2_XXS`, `IQ2_XS`, `IQ2_S`, `IQ1_S`, `IQ1_M`, `TQ1_0`, `TQ2_0`, `I2_S`, `PTQ1_0`, `MXFP4`, `NVFP4`, `Q2_0_g64` (15 κωδικοποιήσιμοι τύποι + 9 συνταγές μικτής ακρίβειας `QUANT_RECIPES`· 17 εγγενείς τύποι GGUF σε Pure-Rust συμπεριλαμβανομένων των `MXFP4`/`NVFP4`/`PTQ1_0`) |
+| Αρχιτεκτονικές | Δομική αυτόματη ανακάλυψη ανεξάρτητη από αρχιτεκτονική για άγνωστα/μελλοντικά Transformers και υβριδικά μοντέλα (LayerNorm/RMSNorm, Parallel Attn+FFN, Dual MoE+Dense FFN, NoPE ανά επίπεδο, split 2D/3D MLA, tied K=V, QK/V-Norm, διανυσματικό LayerScale, biases σε linear/FFN/router/head), συν εγγενής υποστήριξη για `qwen4exp` (Hyper-Connections, QSA `kpool=4`, GDN `sigmoid`, PLE N-Gram), Muse-Glimmer ATEM (`--reasoning off` + ασφαλές για UTF-8 `ReasoningBudgetGuard`), κοινή λανθάνουσα προσοχή KV `INK2LAT2`/`CISA` + `Ink2RoutingConveyor`, καθώς και επαληθευμένη υποστήριξη για NVIDIA Nemotron-3.5 (`nemotron_h_moe`) & DFlash (`dflash`), Llama 2/3/4, Mistral/Ministral-3/Mixtral, Phi-3/4, Qwen 2/2.5/3/3.5/4, LLM-jp 4.1 Thinking, MiniCPM5 MoE, PLaMo-3, Inkling-2/Loop, Gemma 2/3/4, DeepSeek V2/V3/R1, LFM2/2.5/3, Granite 3/4/5, PrismML `Ternary-Bonsai` (`PTQ1_0` + FWHT), BitNet b1.58 (`I2_S`), GPT-2, BERT, RWKV (τόσο σε Pure-JS όσο και σε Pure-Rust) |
+| Κβαντισμός (39 μορφές GGUF) | 39 μορφές κβαντισμού GGUF συμπεριλαμβανομένων των `F32`, `F16`, `BF16`, `F8_E4M3`, `F8_E5M2`, `I8`, `Q8_0`, `Q8_1`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q1_0`, `Q2_0`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `Q8_K`, `IQ4_NL`, `IQ4_XS`, `IQ3_XXS`, `IQ3_S`, `IQ2_XXS`, `IQ2_XS`, `IQ2_S`, `IQ1_S`, `IQ1_M`, `TQ1_0`, `TQ2_0`, `I2_S`, `PTQ1_0`, `FQ4_G256`, `MXFP4`, `NVFP4` (με συνοδευτικά `.scale`/`.input_scale`) και `Q2_0_g64` (15 κωδικοποιήσιμοι τύποι + 9 συνταγές μικτής ακρίβειας `QUANT_RECIPES`· 21 `#![no_std]` τύποι δεδομένων στο UEFI) |
 | Μορφές & Αποθήκευση | `.gguf` (συμπεριλαμβανομένης ροής πολλαπλών τμημάτων `-NNNNN-of-NNNNN` & OPFS), `.safetensors`, ιεραρχικοί περιέκτες `.photon` v1, `llama2.c .bin`, GGUF `mmproj` Vision σε Pure-JS & Pure-Rust (`gemma4uv` / `qwen3vl_merger` / Pixtral / LFM3-VL, αποκωδικοποιητής PNG/BMP/PPM χωρίς crates), ήχος WAV/Log-Mel |
-| Επιτάχυνση & KV | Pure-JS: 85 pipelines WebGPU WGSL με lazy μεταγλώττιση, 42 ενσωματωμένοι πυρήνες WASM SIMD128, lock-free `WorkerPool`· Pure-Rust Zero-Crate Multi-GPU: NVIDIA CUDA PTX 7.0 (`dp4a`, Hardware Tensor Core MMA `m16n8k16`, CUDA Graph Capture), Vulkan 1.1+ SPIR-V 1.3 Compute (AMD/Intel/NVIDIA), Apple Metal MSL (macOS), AVX-512 VNNI / AVX2+FMA+F16C / NEON DotProd· κρυφή μνήμη KV `f16`/`q8`/`k8v4` και στιγμιότυπα KV σε SSD `NJKV2` |
-| APIs Υψηλού Επιπέδου, Εκπαίδευση & MCP | `createEngine` & `--serve` συμβατά με OpenAI (Continuous Batching `GET /v1/batch/stats`, εγγενή `tools`/`tool_calls`, αυτόνομη και Gemma-4 `nextn` MTP/DFlash υποθετική αποκωδικοποίηση), διακομιστής και πελάτης MCP 2025-03-26 (`--mcp-server`, `POST /mcp`, `nanojsllm mcp-server`, `createMcpClient`), εκπαιδευτής QLoRA/DoRA σε Pure-Rust (`--train-lora`, AdamW + RSLoRA + LoRA+ + εξαγωγή PEFT/GGUF), `pipeline()` συμβατό με Transformers.js, εκπαίδευση από το μηδέν (`Value`, `createMicroGPT`) |
+| Επιτάχυνση & KV | Pure-JS: 85 pipelines WebGPU WGSL με lazy μεταγλώττιση, 42 ενσωματωμένοι πυρήνες WASM SIMD128, lock-free `WorkerPool`· Pure-Rust Zero-Crate Multi-GPU: NVIDIA CUDA PTX 7.0 (`dp4a`, CUDA SM86+ INT8 Tensor Core `mma.sync.aligned.m16n8k32`, Hardware Tensor Core MMA `m16n8k16`, ασύγχρονο `copy_stream`, διαχωρισμένη τράπεζα VRAM MoE Permanent/Dynamic 8 κλάσεων `CRF-LRU`, Cross-Layer `Q4O3` Routing Oracle, CUDA Graph Capture), Vulkan 1.1+ SPIR-V 1.3 Compute (AMD/Intel/NVIDIA), Apple Metal MSL (macOS), AVX-512 VNNI / AVX2+FMA+F16C / NEON DotProd· κλιμακωτή κρυφή μνήμη KV BasinKV 4.5-bit `NVFP4` + ευρετηρίαση ψυχρών μπλοκ `SPHERE_INT4` + lazy slabs CUDA `NVFP4`, καθώς και κρυφή μνήμη KV `f16`/`q8`/`k8v4` και στιγμιότυπα KV σε SSD `NJKV2` |
+| APIs Υψηλού Επιπέδου, Εκπαίδευση & MCP | `createEngine` & `--serve` συμβατά με OpenAI (Continuous Batching `GET /v1/batch/stats`, εγγενή `tools`/`tool_calls`, σουίτα υποθετικής αποκωδικοποίησης: `NgramModPool` ανά υποδοχή, `NgramMapK4V`, `CodePhaseGate`, `DFlash-2` με συνέλιξη 2 σταδίων + διγραμμικό επιλογέα + δακτύλιο 2304, `DSparkMarkovHead`, `SoloSpec` (`3D+2`), `ChainedSpecDrafter`, ακριβής πιθανολογική επαλήθευση και Gemma-4 `nextn` MTP), τηλεμετρία NVML 2s χωρίς καθυστέρηση (`/v1/telemetry`, `/betelgeuse/telemetry`, πιστοποιημένο `POST /v1/telemetry/profile`), διακομιστής και πελάτης MCP 2025-03-26 (`--mcp-server`, `POST /mcp`, `nanojsllm mcp-server`, `createMcpClient`), εκπαιδευτής QLoRA/DoRA σε Pure-Rust (`--train-lora`, AdamW + RSLoRA + LoRA+ + εξαγωγή PEFT/GGUF), `pipeline()` συμβατό με Transformers.js, εκπαίδευση από το μηδέν (`Value`, `createMicroGPT`) |
 | Επεξεργαστής Μοντέλων | Εξαγωγή `.gguf` / `.safetensors` (`F32`/`F16`/`BF16`/`FP8` + sharded) σε ένα πέρασμα και σε ροή >2 GB, αντίγραφα ασφαλείας σε μνήμη & IndexedDB (CRC32/SHA-256), Αναίρεση/Επανάληψη (Undo/Redo), επανακβαντισμός 15 τύπων + 9 συνταγών & imatrix, επεξεργασία επιπέδων & `frankenmerge`, συγχώνευση Linear/SLERP/TIES/DARE/Model Stock/DELLA, SVD `extractLoRA`, `abliterate`, `inspectLoRA`, `diffModels`, φορητό LoRA/DoRA (`finetuneLoRA`, `exportLoRA`, `applyLoRA`, `mergeLoRAs`, `resizeLoRA`) και δυναμική στοίβαξη Runtime Multi-LoRA/DoRA χωρίς τροποποίηση του βασικού μοντέλου |
 | Πολλαπλά Μοντέλα & Ζωντανά Μέσα | Υβριδικό RAG εκτός σύνδεσης (BM25 + Dense + RRF + φόρτωση φακέλων), σημασιολογική κρυφή μνήμη LRU O(1), Speculative Decoding, Multi-Model Loader, Adaptive Replica Pool, Model Council (`createModelCouncil`), φωνητική είσοδος/εγγραφή WAV/TTS/κάμερα (`createLiveMedia`) |
-| Ασφάλεια | Απόρριψη `.pt` / `.pkl` πριν την ανάλυση, κρυπτογράφηση μοντέλων AES-256-GCM, φράγμα 5 επιπέδων κατά prompt/RAG/tool injection (`createInjectionBarrier`), απομονωμένο ανά realm `runJsSandboxAsync`, τείχος προστασίας PII (`createPrivacyFirewall`), θωρακισμένος χώρος εργασίας `nanojsllm serve` / MCP / Pure-Rust (αποκλεισμός symlinks, ADS & δεσμευμένων συσκευών, οριοθετημένο sandbox, προστασία loopback SSRF/CRLF, ατομικές ενημερώσεις μόνο μέσω HTTPS) και επαλήθευση UEFI PE32+/GPT/FAT32/SHA-256 ([`SECURITY.md`](../SECURITY.md)) |
+| Ασφάλεια | Απόρριψη `.pt` / `.pkl` πριν την ανάλυση, κρυπτογράφηση μοντέλων AES-256-GCM, φράγμα 5 επιπέδων κατά prompt/RAG/tool injection (`createInjectionBarrier`), απομονωμένο ανά realm `runJsSandboxAsync`, τείχος προστασίας PII (`createPrivacyFirewall`), ασφαλές έναντι symlink ανά χρήστη `EndpointRegistryGuard`, κύκλος θωράκισης red-team 56 σφαλμάτων, θωρακισμένος χώρος εργασίας `nanojsllm serve` / MCP / Pure-Rust (αποκλεισμός symlinks, ADS & δεσμευμένων συσκευών, οριοθετημένο sandbox, προστασία loopback SSRF/CRLF, ατομικές ενημερώσεις μόνο μέσω HTTPS) και επαλήθευση UEFI PE32+/GPT/FAT32/SHA-256 ([`SECURITY.md`](../SECURITY.md)) |
 
 ## Γρήγορη εκκίνηση
 
@@ -106,7 +106,7 @@ npm run build
 
 ## Εγγενής Zero-Node Pure-Rust & Bare-Metal UEFI (`nanojsllm-shell` / `BOOTX64.EFI`)
 
-Εκτελέστε ολόκληρη την επιτραπέζια μηχανή 7 καρτελών, το CLI συμπερασμού, τον διακομιστή OpenAI, τον διακομιστή MCP 2025-03-26, τον εκπαιδευτή QLoRA/DoRA, το τοπικό πλέγμα RAG/Workspace/Editor/Council και το εργαλείο δημιουργίας εικόνας λειτουργικού συστήματος `#![no_std]` bare-metal UEFI (`BOOTX64.EFI`, 748.0 KB, καθολική bare-metal μηχανή PCIe GPU πολλαπλών κατασκευαστών, ενοποιημένο πληκτρολόγιο `SimpleTextInputEx`+COM1 VT100+PS/2 `i8042`, ποντίκι/αφή `SimplePointer`+`AbsolutePointer`+PS/2 IntelliMouse και ζωντανή απαρίθμηση `EFI_USB_IO_PROTOCOL` + επανασάρωση USB hot-plug μετά την εκκίνηση) με 0 Node.js, 0 Chrome και 0 εξωτερικά Cargo crates (επαληθευμένο σε Windows, Linux x86_64 Docker χωρίς εγκατεστημένο `node` και ζωντανή εκκίνηση υλικολογισμικού dual-GPU + xHCI USB/PS2 QEMU/OVMF UEFI — δείτε [`shell/README.md`](../shell/README.md) και [`uefi/README.el.md`](uefi/README.el.md) για πλήρεις οδηγούς εκκίνησης USB/QEMU/Docker και εντολών Ring-0):
+Εκτελέστε ολόκληρη την επιτραπέζια μηχανή 7 καρτελών, το CLI συμπερασμού, τον διακομιστή OpenAI, τον διακομιστή MCP 2025-03-26, τον εκπαιδευτή QLoRA/DoRA, το τοπικό πλέγμα RAG/Workspace/Editor/Council και το εργαλείο δημιουργίας εικόνας λειτουργικού συστήματος `#![no_std]` bare-metal UEFI (`BOOTX64.EFI`, `700 KB` Linux / `901 KB` Windows PE32+, 21 `#![no_std]` τύποι δεδομένων, καθολική bare-metal μηχανή PCIe GPU πολλαπλών κατασκευαστών, ενοποιημένο πληκτρολόγιο `SimpleTextInputEx`+COM1 VT100+PS/2 `i8042`, ποντίκι/αφή `SimplePointer`+`AbsolutePointer`+PS/2 IntelliMouse και ζωντανή απαρίθμηση `EFI_USB_IO_PROTOCOL` + επανασάρωση USB hot-plug μετά την εκκίνηση) με 0 Node.js, 0 Chrome και 0 εξωτερικά Cargo crates (επαληθευμένο σε Windows, Linux x86_64 Docker χωρίς εγκατεστημένο `node` και ζωντανή εκκίνηση υλικολογισμικού dual-GPU + xHCI USB/PS2 QEMU/OVMF UEFI — δείτε [`shell/README.md`](../shell/README.md) και [`uefi/README.el.md`](uefi/README.el.md) για πλήρεις οδηγούς εκκίνησης USB/QEMU/Docker και εντολών Ring-0):
 
 ```bash
 ./nanojsllm-shell                                         # Win32 GUI / Unix TUI 7 καρτελών και 30 γλωσσών (0 Chrome, 0 Node)
@@ -121,14 +121,15 @@ npm run build
 ## Δοκιμές & Μετρήσεις Επίδοσης
 
 ```bash
-cargo test --manifest-path shell/Cargo.toml  # 65 δοκιμές μονάδας & doc σε Pure-Rust (55 lib + 9 bin + 1 doc, 0 προειδοποιήσεις σε Windows & Linux, 0 Node)
-cargo test --manifest-path uefi/Cargo.toml   # 10 δοκιμές #![no_std] bare-metal UEFI SIMD/GPU/Input/USB/PS2/μηχανής/οδηγού (0 προειδοποιήσεις)
-npm test                                     # 129 σουίτες δοκιμών JS + στατικός έλεγχος 126 εξαγωγών + δοκιμές MCP
+cargo test --manifest-path shell/Cargo.toml  # 109 δοκιμές Pure-Rust (97 lib + 11 bin + 1 doc, 0 προειδοποιήσεις με RUSTFLAGS="-D warnings", 0 Node)
+cargo test --manifest-path uefi/Cargo.toml   # 12 δοκιμές #![no_std] bare-metal UEFI (21 #![no_std] τύποι δεδομένων, 0 προειδοποιήσεις)
+npm test                                     # 129 σουίτες δοκιμών JS + 126 στατικές εξαγωγές + 85 lazy WGSL pipelines + δοκιμές MCP
+npm run test:diff                            # Διαφορικός έλεγχος Golden Logits 3 επιπέδων μεταξύ runtimes (js_vs_rust=3.13e-6, js_vs_uefi=4.53e-6, rust_vs_uefi=2.90e-6)
 npm run verify:bindings                      # Στατικός έλεγχος δεσμεύσεων CJS/ESM/subpath/d.ts/WGSL
 npm run eval                                 # Δίγλωσση αξιολόγηση ποιότητας JP/EN
 npm run bench                                # Ταχύτητα συμπερασμού & ακρίβεια κβαντισμού
 npm run demo                                 # Προαιρετικό demo Node.js
-npm run verify:watermark                     # Επαλήθευση προέλευσης Ed25519
+npm run verify:watermark                     # Επαλήθευση υδατογραφήματος Ed25519 για 29 αρχεία (53 επίπεδα)
 ```
 
 Αναφορά απόδοσης CPU στα ενσωματωμένα μοντέλα (`goldenMaxErr = 0`):
@@ -143,10 +144,10 @@ npm run verify:watermark                     # Επαλήθευση προέλε
 
 Και τα 29 αρχεία πηγαίου κώδικα/HTML (53 επίπεδα) καθώς και τα 3 ενσωματωμένα μοντέλα (9 επίπεδα) φέρουν παθητικά υδατογραφήματα ASCII Ed25519 (`PROVENANCE.json`):
 
-- Έκδοση: `2.0.0` (`2026-12-17`, δείτε [`RELEASE_NOTES.md`](../RELEASE_NOTES.md), [`CHANGELOG.md`](../CHANGELOG.md) και [`VERIFIED_MODELS.md`](../VERIFIED_MODELS.md))
+- Έκδοση: `v2.0.0` (`2026-12-22`, δείτε [`RELEASE_NOTES.md`](../RELEASE_NOTES.md), [`CHANGELOG.md`](../CHANGELOG.md) και [`VERIFIED_MODELS.md`](../VERIFIED_MODELS.md))
 - Δημιουργός: `kk9287lo` (γνωστός και ως `Phoenix_APT`)
-- Build ID: `8ecbf50f3ca26b5ee89e5a3c766ee0c8`
-- Δημόσιο κλειδί Ed25519: `024d01f208ea3360519264ba794a30956aec267212915c08118454664c5c528f`
+- Build ID: `a650428bdcc04aa44b93be76df2b7ccd`
+- Δημόσιο κλειδί Ed25519: `1c658d7c9ecc62ed248903ce8c2c10cf2fd7444d4a50567a93ed46db3c0bf5a5`
 
 ## Υποστήριξη
 
@@ -154,4 +155,4 @@ npm run verify:watermark                     # Επαλήθευση προέλε
 
 ## Άδεια χρήσης
 
-MPL-2.0 © 2026 kk9287lo (Phoenix_APT)
+MPL-2.0 Copyright 2026 kk9287lo (Phoenix_APT)

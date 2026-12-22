@@ -2,7 +2,7 @@
 
 Limbi: [English](../../uefi/README.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [한국어](README.ko.md) | [Español](README.es.md) | [Français](README.fr.md) | [Deutsch](README.de.md) | [Italiano](README.it.md) | [Português](README.pt.md) | [Русский](README.ru.md) | [العربية](README.ar.md) | [हिन्दी](README.hi.md) | [Bahasa Indonesia](README.id.md) | [Tiếng Việt](README.vi.md) | [ไทย](README.th.md) | [Türkçe](README.tr.md) | [Nederlands](README.nl.md) | [Polski](README.pl.md) | [Українська](README.uk.md) | [Svenska](README.sv.md) | [Dansk](README.da.md) | [Suomi](README.fi.md) | [Norsk](README.nb.md) | [Čeština](README.cs.md) | [Ελληνικά](README.el.md) | [עברית](README.he.md) | [فارسی](README.fa.md) | Română | [Magyar](README.hu.md)
 
-NanoJSLLM-UEFI (`uefi/`) este o aplicație UEFI PE32+ autonomă în Pure-Rust `#![no_std]` `#![no_main]` fără crate-uri externe (`BOOTX64.EFI`, 748.0 KB, `Subsystem=10 EFI_APPLICATION`, 0 importuri OS DLL) care transformă orice PC x86_64 cu UEFI sau mașină virtuală într-un calculator AI local instantaneu — fără Linux, fără Windows, fără libc, fără Chrome, fără Node.js, cu suport universal bare-metal pentru GPU-uri PCIe de la mai mulți producători (NVIDIA, AMD, Intel, VirtIO-GPU, QEMU/Bochs, RedHat QXL, VMware SVGA, VirtualBox VMSVGA, Hyper-V, ASPEED, Matrox, Moore Threads, Qualcomm, ARM, Apple și orice GPU/accelerator PCIe `0x03`/`0x12`) și suport unificat bare-metal pentru tastatură (`SimpleTextInputEx` + `SimpleTextInput` + COM1 VT100 + PS/2 `i8042`), mouse/ecran tactil (`SimplePointer` + `AbsolutePointer` + PS/2 IntelliMouse) și USB (enumerare live `EFI_USB_IO_PROTOCOL` + rescanare USB hot-plug după bootare).
+NanoJSLLM-UEFI v2.0.0 (`uefi/`) este o aplicație UEFI PE32+ autonomă în Pure-Rust `#![no_std]` `#![no_main]` fără crate-uri externe (`BOOTX64.EFI`, `700 KB` Linux `x86_64-unknown-uefi` / `901 KB` Windows PE32+, `Subsystem=10 EFI_APPLICATION`, 0 importuri OS DLL) care transformă orice PC x86_64 cu UEFI sau mașină virtuală într-un calculator AI local instantaneu — fără Linux, fără Windows, fără libc, fără Chrome și fără Node.js. Oferă paritate de cuantizare extinsă la `21` de tipuri bare-metal `#![no_std]` (`F32`, `F16`, `BF16`, `Q8_0`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `IQ4_NL`, `IQ4_XS`, `MXFP4`, `NVFP4`, plus noile `Q1_0` dtype 41, `Q2_0` dtype 42, `F8_E4M3` dtype 43 și `FQ4_G256` dtype 44 cu nuclee AVX2/F16C + scalare protejate la limite și sigure la NaN pentru `d == 0.0`), prefill Batched GEMM Q8xQ8 în blocuri `M=8`, încărcare GGUF multi-shard (`-00001-of-0000N.gguf`) care depășește limita de 4 GiB a FAT32, buclă ReAct în mai mulți pași `/agent` cu FSM de gramatică Ring-0 (`Ring0ToolGrammar`), încărcare leneșă a fontului CJK extern (`\EFI\nanojsllm\font.bin`), calcul batch Ring-0 Intel Gen9-Xe și suport universal bare-metal pentru GPU-uri PCIe de la mai mulți producători (NVIDIA, AMD, Intel, VirtIO-GPU, QEMU/Bochs, RedHat QXL, VMware SVGA, VirtualBox VMSVGA, Hyper-V, ASPEED, Matrox, Moore Threads, Qualcomm, ARM, Apple și orice GPU/accelerator PCIe `0x03`/`0x12`), precum și drivere unificate bare-metal pentru tastatură (`SimpleTextInputEx` + `SimpleTextInput` + COM1 VT100 + PS/2 `i8042`), mouse/ecran tactil (`SimplePointer` + `AbsolutePointer` + PS/2 IntelliMouse), USB (enumerare live `EFI_USB_IO_PROTOCOL` + rescanare USB hot-plug după bootare), Audio și GFX.
 
 ## Pornire rapidă: 3 moduri de bootare
 
@@ -14,8 +14,8 @@ Opțiunea A — Copiere simplă de fișiere pe FAT32 (cea mai simplă; funcțion
 1. Formatați o unitate flash USB ca `FAT32`.
 2. Copiați binarul EFI precompilat la calea exactă:
    `\EFI\BOOT\BOOTX64.EFI` (din `dist/uefi/EFI/BOOT/BOOTX64.EFI`).
-3. Creați un folder `\models\` în rădăcina unității USB și puneți în interior orice fișiere de model `.gguf` sau `.photon` (fiecare fișier până la 4 GiB - 1 din cauza limitei FAT32).
-4. Opțional: copiați sau editați `\EFI\nanojsllm\config.ini` pentru setările implicite.
+3. Creați un folder `\models\` în rădăcina unității USB și puneți în interior orice fișiere de model `.gguf` (fișier unic sau multi-shard `-00001-of-0000N.gguf` care depășește limita de 4 GiB a FAT32) sau `.photon`.
+4. Opțional: copiați sau editați `\EFI\nanojsllm\config.ini` pentru setările implicite și plasați `\EFI\nanojsllm\font.bin` pentru încărcarea leneșă a fontului CJK extern.
 5. Reporniți PC-ul, deschideți meniul de boot UEFI (`F12` / `F8` / `Esc` / `Del`) și selectați unitatea USB.
 
 Opțiunea B — Scriere directă a imaginii raw de disc (`dist/uefi/nanojsllm-uefi.img`):
@@ -28,7 +28,7 @@ Opțiunea B — Scriere directă a imaginii raw de disc (`dist/uefi/nanojsllm-ue
 
 ### 2. Mașină virtuală QEMU + OVMF (Windows / Linux / macOS)
 
-Bootați imaginea precompilată GPT+FAT32 ESP (`dist/uefi/nanojsllm-uefi.img`) pe firmware UEFI OVMF real cu AVX2+FMA+F16C și SMP activate:
+Bootați imaginea precompilată și verificată de `34.04 MB` GPT+FAT32 ESP (`dist/uefi/nanojsllm-uefi.img`) pe firmware UEFI OVMF real cu AVX2+FMA+F16C și SMP activate:
 
 ```bash
 # Linux (Debian / Ubuntu: sudo apt install qemu-system-x86 ovmf)
@@ -59,7 +59,7 @@ docker run --rm -it -v "$(pwd)/dist/uefi:/uefi:ro" debian:bookworm-slim bash -c 
 
 ## Compilarea și împachetarea propriilor modele (100% Zero-Node Pure-Rust)
 
-Folosiți `nanojsllm-shell --build-uefi` pentru a compila `BOOTX64.EFI` pentru `x86_64-unknown-uefi`, a verifica antetele PE32+ (0 importuri OS, `.reloc` valid), a genera o imagine Protective MBR + Primary/Backup GPT + FAT32 ESP și a verifica în streaming sumele CRC32, FAT1==FAT2, LFN și SHA-256:
+Folosiți `nanojsllm-shell --build-uefi` pentru a compila `BOOTX64.EFI` (`700 KB` Linux `x86_64-unknown-uefi` / `901 KB` Windows PE32+) pentru `x86_64-unknown-uefi`, a verifica antetele PE32+ (0 importuri OS, `.reloc` valid), a genera imaginea verificată de `34.04 MB` Protective MBR + Primary/Backup GPT + FAT32 ESP (`nanojsllm-uefi.img`) și a verifica în streaming sumele CRC32, FAT1==FAT2, LFN și SHA-256:
 
 ```bash
 # 1. Instalați o singură dată ținta Rust UEFI (necesită rustup)
@@ -78,7 +78,7 @@ rustup target add x86_64-unknown-uefi
 #    nano://uefi
 ```
 
-Rulați suita de teste unitare `#![no_std]` (matematică, SIMD 17 tipuri AVX2+FMA+F16C, micronuclee pe 2 rânduri, FlashAttention-2, drivere auto-adaptive DeviceHub/GFX/Audio, NVRAM/RAMFS și inferență GGUF reală):
+Rulați suita de `12` teste unitare bare-metal UEFI `#![no_std]` (`0` avertismente cu `RUSTFLAGS="-D warnings"` pe Windows și Linux `rustc 1.100.1`), care verifică matematica, `21` de tipuri bare-metal de cuantizare `#![no_std]` (`F32`, `F16`, `BF16`, `Q8_0`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `IQ4_NL`, `IQ4_XS`, `MXFP4`, `NVFP4`, precum și `Q1_0` dtype 41, `Q2_0` dtype 42, `F8_E4M3` dtype 43 și `FQ4_G256` dtype 44 cu nuclee AVX2/F16C + scalare protejate la limite și sigure la NaN pentru `d == 0.0`), prefill Batched GEMM Q8xQ8 în blocuri `M=8`, micronuclee pe 2 rânduri, FlashAttention-2, calcul batch Ring-0 Intel Gen9-Xe, drivere auto-adaptive DeviceHub/GFX/Audio, NVRAM/RAMFS, inferență GGUF reală și paritatea pe 3 straturi Golden Logits (`js_vs_uefi=4.53e-6`, `rust_vs_uefi=2.90e-6`):
 
 ```bash
 cargo test --manifest-path uefi/Cargo.toml
@@ -119,7 +119,7 @@ Tastați orice prompt direct la `nano-uefi> ` pentru chat sau folosiți comenzil
 | `/bench` | Rulează un microbenchmark bare-metal pentru SIMD și memorie |
 | `/ls` / `/cat F` / `/write F TXT` / `/rm F` | Gestionează fișierele RAMFS din memorie (salvate persistent cu `/save`) |
 | `/eval EXPR` / `/run F` | Execută expresii NanoScript sau scripturi RAMFS în micro-VM-ul Ring-0 |
-| `/agent <goal>` | Rulează bucla autonomă bare-metal LLM cu acțiuni hardware/RAMFS `[TOOL:...]` |
+| `/agent <goal>` | Rulează bucla autonomă ReAct în mai mulți pași bare-metal LLM cu FSM de gramatică Ring-0 (`Ring0ToolGrammar`, până la 6 pași, KV persistent, oprire imediată la `]`) și acțiuni hardware/RAMFS `[TOOL:...]` |
 | `/config` | Afișează configurația activă (format `INI` și sursă) |
 | `/save` | Salvează persistent setările atât în ESP `\EFI\nanojsllm\config.ini`, cât și în UEFI NVRAM, și salvează RAMFS în `\EFI\nanojsllm\ramfs.pak` |
 | `/reload` | Reîncarcă setările din ESP / NVRAM (aplică `gfx_mode`, tema, scalarea, audio și cuantizarea KV) |
@@ -154,4 +154,4 @@ gpu_mode=auto
 - Secure Boot: Binarele personalizate nesemnate `BOOTX64.EFI` necesită dezactivarea Secure Boot în setările UEFI (sau auto-semnarea cu propria cheie MOK / db).
 - Ieșire duală: Pe mașinile cu framebuffer GOP, ieșirea este randată simultan pe ecran (cu bare HUD RAM/KV) și pe portul serial COM1 (`0x3F8`, 115200 8N1) pentru depanare headless.
 - Modele mari & RAM: Asigurați-vă că mașina sau VM-ul dispune de suficientă memorie RAM pentru fișierul modelului plus cache-ul KV. Dacă alocarea KV eșuează pentru un model, comutați la `/kv q8` înainte de încărcare.
-- Limita de 4 GiB per fișier în FAT32: Fișierele individuale de pe un ESP FAT32 trebuie să fie strict mai mici de `4 GiB - 1` (`4,294,967,295` octeți).
+- Limita de 4 GiB per fișier în FAT32: Fișierele individuale de pe un ESP FAT32 trebuie să fie strict mai mici de `4 GiB - 1` (`4,294,967,295` octeți), însă modelele mai mari depășesc fără probleme această limită prin fișiere GGUF multi-shard (`-00001-of-0000N.gguf`).

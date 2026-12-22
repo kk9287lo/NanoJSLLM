@@ -12,14 +12,14 @@ Kører i browsere, WebWorkers, Node.js (CJS/ESM), Bun, Deno og Cloudflare Worker
 
 | Område | Detaljer |
 | --- | --- |
-| Arkitekturer | Arkitekturuafhængig strukturel autoopdagelse til nye/fremtidige Transformers og hybrider (LayerNorm/RMSNorm, Parallel Attn+FFN, Dual MoE+Dense FFN, NoPE pr. lag, delt 2D/3D MLA, forbundet K=V, QK/V-Norm, vektor-LayerScale, linear/FFN/router/head-bias), samt verificeret understøttelse af NVIDIA Nemotron-3.5 (`nemotron_h_moe`) og DFlash (`dflash`), Llama 2/3/4, Mistral/Ministral-3/Mixtral, Phi-3/4, Qwen 2/2.5/3/3.5/4 (`qwen4exp`), LLM-jp 4.1 Thinking, MiniCPM5 MoE, PLaMo-3, Inkling-2/Loop, Gemma 2/3/4, DeepSeek V2/V3/R1, LFM2/2.5/3, Granite 3/4/5, PrismML `Ternary-Bonsai` (`PTQ1_0` + FWHT), BitNet b1.58 (`I2_S`), GPT-2, BERT, RWKV (både Pure-JS og Pure-Rust) |
-| Kvantisering (34 eksekverbare formater) | `F32`, `F16`, `BF16`, `F8_E4M3`, `F8_E5M2`, `I8`, `Q8_0`, `Q8_1`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `Q8_K`, `IQ4_NL`, `IQ4_XS`, `IQ3_XXS`, `IQ3_S`, `IQ2_XXS`, `IQ2_XS`, `IQ2_S`, `IQ1_S`, `IQ1_M`, `TQ1_0`, `TQ2_0`, `I2_S`, `PTQ1_0`, `MXFP4`, `NVFP4`, `Q2_0_g64` (15 kodbare datatyper + 9 opskrifter med blandet præcision `QUANT_RECIPES`; 17 indbyggede GGUF-datatyper i Pure-Rust inkl. `MXFP4`/`NVFP4`/`PTQ1_0`) |
+| Arkitekturer | Arkitekturuafhængig strukturel autoopdagelse til nye/fremtidige Transformers og hybrider (LayerNorm/RMSNorm, Parallel Attn+FFN, Dual MoE+Dense FFN, NoPE pr. lag, delt 2D/3D MLA, forbundet K=V, QK/V-Norm, vektor-LayerScale, linear/FFN/router/head-bias), samt indbygget understøttelse af `qwen4exp` (Hyper-Connections, QSA `kpool=4`, GDN `sigmoid`, PLE N-Gram), Muse-Glimmer ATEM (`--reasoning off` + UTF-8-sikker `ReasoningBudgetGuard`), `INK2LAT2`/`CISA` Joint KV Latent Attention + `Ink2RoutingConveyor` samt verificeret understøttelse af NVIDIA Nemotron-3.5 (`nemotron_h_moe`) og DFlash (`dflash`), Llama 2/3/4, Mistral/Ministral-3/Mixtral, Phi-3/4, Qwen 2/2.5/3/3.5/4, LLM-jp 4.1 Thinking, MiniCPM5 MoE, PLaMo-3, Inkling-2/Loop, Gemma 2/3/4, DeepSeek V2/V3/R1, LFM2/2.5/3, Granite 3/4/5, PrismML `Ternary-Bonsai` (`PTQ1_0` + FWHT), BitNet b1.58 (`I2_S`), GPT-2, BERT, RWKV (både Pure-JS og Pure-Rust) |
+| Kvantisering (39 GGUF-formater) | 39 GGUF-kvantiseringsformater inkl. `F32`, `F16`, `BF16`, `F8_E4M3`, `F8_E5M2`, `I8`, `Q8_0`, `Q8_1`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q1_0`, `Q2_0`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `Q8_K`, `IQ4_NL`, `IQ4_XS`, `IQ3_XXS`, `IQ3_S`, `IQ2_XXS`, `IQ2_XS`, `IQ2_S`, `IQ1_S`, `IQ1_M`, `TQ1_0`, `TQ2_0`, `I2_S`, `PTQ1_0`, `FQ4_G256`, `MXFP4`, `NVFP4` (med tilhørende `.scale`/`.input_scale`) og `Q2_0_g64` (15 kodbare datatyper + 9 opskrifter med blandet præcision `QUANT_RECIPES`; 21 `#![no_std]`-datatyper i UEFI) |
 | Formater og lagring | `.gguf` (herunder multi-shard `-NNNNN-of-NNNNN` streaming og OPFS), `.safetensors`, `.photon` v1 hierarkiske containere, `llama2.c .bin`, Pure-JS og Pure-Rust GGUF `mmproj` Vision (`gemma4uv` / `qwen3vl_merger` / Pixtral / LFM3-VL, crate-fri PNG/BMP/PPM-dekoder), WAV/Log-Mel-lyd |
-| Acceleration og KV | Pure-JS: 85 lazy-kompilerede WebGPU WGSL-pipelines, 42 inline WASM SIMD128-kerner, låsefri `WorkerPool`; Pure-Rust Zero-Crate Multi-GPU: NVIDIA CUDA PTX 7.0 (`dp4a`, hardware Tensor Core MMA `m16n8k16`, CUDA Graph Capture), Vulkan 1.1+ SPIR-V 1.3 Compute (AMD/Intel/NVIDIA), Apple Metal MSL (macOS), AVX-512 VNNI / AVX2+FMA+F16C / NEON DotProd; `f16`/`q8`/`k8v4` KV-cache og `NJKV2` SSD KV-snapshots |
-| Højniveau-API'er, træning og MCP | OpenAI-kompatible `createEngine` og `--serve` (Continuous Batching `GET /v1/batch/stats`, indbyggede `tools`/`tool_calls`, selvstændig og Gemma-4 `nextn` MTP/DFlash spekulativ dekodning), MCP 2025-03-26 server og klient (`--mcp-server`, `POST /mcp`, `nanojsllm mcp-server`, `createMcpClient`), Pure-Rust QLoRA/DoRA-træner (`--train-lora`, AdamW + RSLoRA + LoRA+ + PEFT/GGUF-eksport), Transformers.js `pipeline()`, træning fra bunden (`Value`, `createMicroGPT`) |
+| Acceleration og KV | Pure-JS: 85 lazy-kompilerede WebGPU WGSL-pipelines, 42 inline WASM SIMD128-kerner, låsefri `WorkerPool`; Pure-Rust Zero-Crate Multi-GPU: NVIDIA CUDA PTX 7.0 (`dp4a`, CUDA SM86+ INT8 Tensor Core `mma.sync.aligned.m16n8k32`, hardware Tensor Core MMA `m16n8k16`, asynkron `copy_stream`, delt Permanent/Dynamic 8-klasses `CRF-LRU` MoE VRAM-bank, Cross-Layer `Q4O3` Routing Oracle, CUDA Graph Capture), Vulkan 1.1+ SPIR-V 1.3 Compute (AMD/Intel/NVIDIA), Apple Metal MSL (macOS), AVX-512 VNNI / AVX2+FMA+F16C / NEON DotProd; BasinKV 4.5-bit `NVFP4` lagdelt KV-cache + `SPHERE_INT4` indeksering af kolde blokke + lazy CUDA `NVFP4`-slabs, samt `f16`/`q8`/`k8v4` KV-cache og `NJKV2` SSD KV-snapshots |
+| Højniveau-API'er, træning og MCP | OpenAI-kompatible `createEngine` og `--serve` (Continuous Batching `GET /v1/batch/stats`, indbyggede `tools`/`tool_calls`, spekulativ dekodningspakke: per-slot `NgramModPool`, `NgramMapK4V`, `CodePhaseGate`, `DFlash-2` med 2-trins konvolution + bilineær selektor + 2304-ring, `DSparkMarkovHead`, `SoloSpec` (`3D+2`), `ChainedSpecDrafter`, nøjagtig sandsynlighedsbaseret verifikation samt Gemma-4 `nextn` MTP), nul-stall 2s NVML-telemetri (`/v1/telemetry`, `/betelgeuse/telemetry`, autentificeret `POST /v1/telemetry/profile`), MCP 2025-03-26 server og klient (`--mcp-server`, `POST /mcp`, `nanojsllm mcp-server`, `createMcpClient`), Pure-Rust QLoRA/DoRA-træner (`--train-lora`, AdamW + RSLoRA + LoRA+ + PEFT/GGUF-eksport), Transformers.js `pipeline()`, træning fra bunden (`Value`, `createMicroGPT`) |
 | Modelredigerer | Enkeltpas- og >2 GB streamende `.gguf` / `.safetensors` (`F32`/`F16`/`BF16`/`FP8` + shardet) eksport, sikkerhedskopiering i hukommelse og IndexedDB (CRC32/SHA-256), Fortryd/Gentag, re-kvantisering med 15 datatyper + 9 opskrifter og imatrix, lagredigering og `frankenmerge`, Linear/SLERP/TIES/DARE/Model Stock/DELLA-fletning, SVD `extractLoRA`, `abliterate`, `inspectLoRA`, `diffModels`, portabel LoRA/DoRA (`finetuneLoRA`, `exportLoRA`, `applyLoRA`, `mergeLoRAs`, `resizeLoRA`) og ikke-muterende Runtime Multi-LoRA/DoRA hot-stacking |
 | Multimodel og live-medier | Offline Hybrid RAG (BM25 + Dense + RRF + mappeindlæser), O(1) LRU semantisk cache, spekulativ dekodning, multimodel-indlæser, adaptiv replikapool, Model Council (`createModelCouncil`), stemmeinput/WAV-optagelse/TTS/webcam (`createLiveMedia`) |
-| Sikkerhed | Afviser `.pt` / `.pkl` før parsing, AES-256-GCM modelkryptering, 5-lags barriere mod prompt-/RAG-/værktøjsinjektion (`createInjectionBarrier`), realm-isoleret `runJsSandboxAsync`, PII-firewall (`createPrivacyFirewall`), hærdet `nanojsllm serve` / MCP / Pure-Rust-arbejdsområde (blokering af symlinks, ADS og reserverede enheder, afgrænset sandkasse, loopback SSRF/CRLF-beskyttelse, atomare HTTPS-opdateringer) og PE32+/GPT/FAT32/SHA-256 UEFI-verificering ([`SECURITY.md`](../SECURITY.md)) |
+| Sikkerhed | Afviser `.pt` / `.pkl` før parsing, AES-256-GCM modelkryptering, 5-lags barriere mod prompt-/RAG-/værktøjsinjektion (`createInjectionBarrier`), realm-isoleret `runJsSandboxAsync`, PII-firewall (`createPrivacyFirewall`), symlink-sikker per-bruger `EndpointRegistryGuard`, 56-fejls red-team hærdningsrunde, hærdet `nanojsllm serve` / MCP / Pure-Rust-arbejdsområde (blokering af symlinks, ADS og reserverede enheder, afgrænset sandkasse, loopback SSRF/CRLF-beskyttelse, atomare HTTPS-opdateringer) og PE32+/GPT/FAT32/SHA-256 UEFI-verificering ([`SECURITY.md`](../SECURITY.md)) |
 
 ## Hurtig start
 
@@ -106,7 +106,7 @@ npm run build
 
 ## Zero-Node Pure-Rust Native og Bare-Metal UEFI (`nanojsllm-shell` / `BOOTX64.EFI`)
 
-Kør hele 7-faners skrivebordsbrowsermotoren, inferens-CLI, OpenAI-server, MCP 2025-03-26-server, QLoRA/DoRA-træner, lokalt RAG/Workspace/Editor/Council-mesh og `#![no_std]` bare-metal UEFI OS-imagebygger (`BOOTX64.EFI`, 748.0 KB, universel multi-leverandør bare-metal PCIe GPU-motor, samlet tastatur `SimpleTextInputEx`+COM1 VT100+PS/2 `i8042`, mus/touch `SimplePointer`+`AbsolutePointer`+PS/2 IntelliMouse og `EFI_USB_IO_PROTOCOL` live-enumerering + genindlæsning ved USB hot-plug efter boot) med 0 Node.js, 0 Chrome og 0 eksterne Cargo-crates (verificeret på Windows, Linux x86_64 Docker uden `node` og live dual-GPU + xHCI USB/PS2-boot i QEMU/OVMF UEFI-firmware — se [`shell/README.md`](../shell/README.md) og [`uefi/README.da.md`](uefi/README.da.md) for komplette guider til USB/QEMU/Docker-boot og Ring-0-kommandoer):
+Kør hele 7-faners skrivebordsbrowsermotoren, inferens-CLI, OpenAI-server, MCP 2025-03-26-server, QLoRA/DoRA-træner, lokalt RAG/Workspace/Editor/Council-mesh og `#![no_std]` bare-metal UEFI OS-imagebygger (`BOOTX64.EFI`, `700 KB` Linux / `901 KB` Windows PE32+, 21 `#![no_std]`-datatyper, universel multi-leverandør bare-metal PCIe GPU-motor, samlet tastatur `SimpleTextInputEx`+COM1 VT100+PS/2 `i8042`, mus/touch `SimplePointer`+`AbsolutePointer`+PS/2 IntelliMouse og `EFI_USB_IO_PROTOCOL` live-enumerering + genindlæsning ved USB hot-plug efter boot) med 0 Node.js, 0 Chrome og 0 eksterne Cargo-crates (verificeret på Windows, Linux x86_64 Docker uden `node` og live dual-GPU + xHCI USB/PS2-boot i QEMU/OVMF UEFI-firmware — se [`shell/README.md`](../shell/README.md) og [`uefi/README.da.md`](uefi/README.da.md) for komplette guider til USB/QEMU/Docker-boot og Ring-0-kommandoer):
 
 ```bash
 ./nanojsllm-shell                                         # 7-faners 30-sproget Win32 GUI / Unix TUI (0 Chrome, 0 Node)
@@ -121,14 +121,15 @@ Kør hele 7-faners skrivebordsbrowsermotoren, inferens-CLI, OpenAI-server, MCP 2
 ## Tests og benchmarks
 
 ```bash
-cargo test --manifest-path shell/Cargo.toml  # 65 Pure-Rust enheds- og doktests (55 lib + 9 bin + 1 doc, 0 advarsler på Windows og Linux, 0 Node)
-cargo test --manifest-path uefi/Cargo.toml   # 10 #![no_std] bare-metal UEFI SIMD/GPU/Input/USB/PS2/motor/driver-tests (0 advarsler)
-npm test                                     # 129 JS-testsuiter + statisk bindingskontrol af 126 eksporter + MCP-tests
+cargo test --manifest-path shell/Cargo.toml  # 109 Pure-Rust-tests (97 lib + 11 bin + 1 doc, 0 advarsler med RUSTFLAGS="-D warnings", 0 Node)
+cargo test --manifest-path uefi/Cargo.toml   # 12 #![no_std] bare-metal UEFI-tests (21 #![no_std]-datatyper, 0 advarsler)
+npm test                                     # 129 JS-testsuiter + 126 statiske eksporter + 85 lazy WGSL-pipelines + MCP-tests
+npm run test:diff                            # 3-lags Golden Logits tvær-runtime differentialtest (js_vs_rust=3.13e-6, js_vs_uefi=4.53e-6, rust_vs_uefi=2.90e-6)
 npm run verify:bindings                      # Statisk bindingskontrol for CJS/ESM/subpath/d.ts/WGSL
 npm run eval                                 # Tosproget JP/EN kvalitetsevaluering
 npm run bench                                # Inferenshastighed og kvantiseringsnøjagtighed
 npm run demo                                 # Valgfri Node.js-demo
-npm run verify:watermark                     # Ed25519 oprindelsesverificering
+npm run verify:watermark                     # Ed25519-vandmærkeverificering for 29 filer (53 lag)
 ```
 
 Reference-CPU-gennemstrømning på medfølgende modeller (`goldenMaxErr = 0`):
@@ -143,10 +144,10 @@ Reference-CPU-gennemstrømning på medfølgende modeller (`goldenMaxErr = 0`):
 
 Alle 29 kilde-/HTML-filer (53 lag) og 3 medfølgende modeller (9 lag) bærer passive ASCII Ed25519-vandmærker (`PROVENANCE.json`):
 
-- Version: `2.0.0` (`2026-12-17`, se [`RELEASE_NOTES.md`](../RELEASE_NOTES.md), [`CHANGELOG.md`](../CHANGELOG.md) og [`VERIFIED_MODELS.md`](../VERIFIED_MODELS.md))
+- Version: `v2.0.0` (`2026-12-22`, se [`RELEASE_NOTES.md`](../RELEASE_NOTES.md), [`CHANGELOG.md`](../CHANGELOG.md) og [`VERIFIED_MODELS.md`](../VERIFIED_MODELS.md))
 - Forfatter: `kk9287lo` (også kendt som `Phoenix_APT`)
-- Build ID: `8ecbf50f3ca26b5ee89e5a3c766ee0c8`
-- Ed25519 offentlig nøgle: `024d01f208ea3360519264ba794a30956aec267212915c08118454664c5c528f`
+- Build ID: `a650428bdcc04aa44b93be76df2b7ccd`
+- Ed25519 offentlig nøgle: `1c658d7c9ecc62ed248903ce8c2c10cf2fd7444d4a50567a93ed46db3c0bf5a5`
 
 ## Støtte
 
@@ -154,4 +155,4 @@ Hvis NanoJSLLM er nyttigt for dig, kan du overveje at støtte den løbende udvik
 
 ## Licens
 
-MPL-2.0 © 2026 kk9287lo (Phoenix_APT)
+MPL-2.0 Copyright 2026 kk9287lo (Phoenix_APT)

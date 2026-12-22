@@ -2,7 +2,7 @@
 
 Diller: [English](../../uefi/README.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [한국어](README.ko.md) | [Español](README.es.md) | [Français](README.fr.md) | [Deutsch](README.de.md) | [Italiano](README.it.md) | [Português](README.pt.md) | [Русский](README.ru.md) | [العربية](README.ar.md) | [हिन्दी](README.hi.md) | [Bahasa Indonesia](README.id.md) | [Tiếng Việt](README.vi.md) | [ไทย](README.th.md) | Türkçe | [Nederlands](README.nl.md) | [Polski](README.pl.md) | [Українська](README.uk.md) | [Svenska](README.sv.md) | [Dansk](README.da.md) | [Suomi](README.fi.md) | [Norsk](README.nb.md) | [Čeština](README.cs.md) | [Ελληνικά](README.el.md) | [עברית](README.he.md) | [فارسی](README.fa.md) | [Română](README.ro.md) | [Magyar](README.hu.md)
 
-NanoJSLLM-UEFI (`uefi/`), herhangi bir x86_64 UEFI bilgisayarını veya sanal makinesini anında yerel bir yapay zeka bilgisayarına dönüştüren, bağımsız `#![no_std]` `#![no_main]` sıfır crate Pure-Rust UEFI PE32+ uygulamasıdır (`BOOTX64.EFI`, 748.0 KB, `Subsystem=10 EFI_APPLICATION`, 0 işletim sistemi DLL içe aktarımı) — sıfır Linux, sıfır Windows, sıfır libc, sıfır Chrome, sıfır Node.js, evrensel çok üreticili bare-metal PCIe GPU desteği (NVIDIA, AMD, Intel, VirtIO-GPU, QEMU/Bochs, RedHat QXL, VMware SVGA, VirtualBox VMSVGA, Hyper-V, ASPEED, Matrox, Moore Threads, Qualcomm, ARM, Apple ve her türlü PCIe `0x03`/`0x12` GPU/hızlandırıcı) ve birleşik bare-metal Klavye (`SimpleTextInputEx` + `SimpleTextInput` + COM1 VT100 + PS/2 `i8042`), Fare/Dokunmatik Ekran (`SimplePointer` + `AbsolutePointer` + PS/2 IntelliMouse) ve USB (`EFI_USB_IO_PROTOCOL` canlı numaralandırma + önyükleme sonrası USB çalışırken tak-çıkar yeniden tarama) desteği sunar.
+NanoJSLLM-UEFI v2.0.0 (`uefi/`), herhangi bir x86_64 UEFI bilgisayarını veya sanal makinesini anında yerel bir yapay zeka bilgisayarına dönüştüren, bağımsız `#![no_std]` `#![no_main]` sıfır crate Pure-Rust UEFI PE32+ uygulamasıdır (`BOOTX64.EFI`, `700 KB` Linux `x86_64-unknown-uefi` / `901 KB` Windows PE32+, `Subsystem=10 EFI_APPLICATION`, 0 işletim sistemi DLL içe aktarımı) — sıfır Linux, sıfır Windows, sıfır libc, sıfır Chrome ve sıfır Node.js. `21` bare-metal `#![no_std]` nicemleme veri tipine genişletilmiş eşlik (`F32`, `F16`, `BF16`, `Q8_0`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `IQ4_NL`, `IQ4_XS`, `MXFP4`, `NVFP4` ile birlikte AVX2/F16C + sınır korumalı ve `d == 0.0` NaN güvenli skaler çekirdeklere sahip yeni `Q1_0` dtype 41, `Q2_0` dtype 42, `F8_E4M3` dtype 43 ve `FQ4_G256` dtype 44), `M=8` döşemeli Q8xQ8 Batched GEMM Prefill, FAT32 4 GiB sınırını aşan çok parçalı GGUF yükleme (`-00001-of-0000N.gguf`), Ring-0 dilbilgisi FSM'li (`Ring0ToolGrammar`) çok adımlı ReAct `/agent` döngüsü, harici CJK yazı tipi gecikmeli yükleme (`\EFI\nanojsllm\font.bin`), Intel Gen9-Xe Ring-0 toplu hesaplama, evrensel çok üreticili bare-metal PCIe GPU desteği (NVIDIA, AMD, Intel, VirtIO-GPU, QEMU/Bochs, RedHat QXL, VMware SVGA, VirtualBox VMSVGA, Hyper-V, ASPEED, Matrox, Moore Threads, Qualcomm, ARM, Apple ve her türlü PCIe `0x03`/`0x12` GPU/hızlandırıcı) ve birleşik bare-metal Klavye (`SimpleTextInputEx` + `SimpleTextInput` + COM1 VT100 + PS/2 `i8042`), Fare/Dokunmatik Ekran (`SimplePointer` + `AbsolutePointer` + PS/2 IntelliMouse), USB (`EFI_USB_IO_PROTOCOL` canlı numaralandırma + önyükleme sonrası USB çalışırken tak-çıkar yeniden tarama), Ses ve GFX sürücüleri sunar.
 
 ## Hızlı Başlangıç: Önyüklemenin 3 Yolu
 
@@ -14,8 +14,8 @@ Seçenek A — Basit FAT32 Dosya Kopyalama (en kolay yöntem; mevcut herhangi bi
 1. Bir USB belleği `FAT32` olarak biçimlendirin.
 2. Önceden derlenmiş EFI ikili dosyasını tam olarak şu yola kopyalayın:
    `\EFI\BOOT\BOOTX64.EFI` (`dist/uefi/EFI/BOOT/BOOTX64.EFI` konumundan).
-3. USB sürücüsünün kök dizininde `\models\` klasörü oluşturun ve `.gguf` veya `.photon` model dosyalarını içine yerleştirin (FAT32 sınırı nedeniyle dosya başına en fazla 4 GiB - 1).
-4. İsteğe bağlı: Varsayılan ayarlar için `\EFI\nanojsllm\config.ini` dosyasını kopyalayın veya düzenleyin.
+3. USB sürücüsünün kök dizininde `\models\` klasörü oluşturun ve `.gguf` (tek dosya veya FAT32 4 GiB sınırını aşan çok parçalı `-00001-of-0000N.gguf`) ya da `.photon` model dosyalarını içine yerleştirin.
+4. İsteğe bağlı: Varsayılan ayarlar için `\EFI\nanojsllm\config.ini` dosyasını kopyalayın veya düzenleyin ve harici CJK yazı tipini gecikmeli yüklemek için `\EFI\nanojsllm\font.bin` dosyasını yerleştirin.
 5. Bilgisayarınızı yeniden başlatın, UEFI Önyükleme Menüsünü (`F12` / `F8` / `Esc` / `Del`) açın ve USB sürücünüzü seçin.
 
 Seçenek B — Doğrudan Ham Disk İmajı (`dist/uefi/nanojsllm-uefi.img`):
@@ -28,7 +28,7 @@ Seçenek B — Doğrudan Ham Disk İmajı (`dist/uefi/nanojsllm-uefi.img`):
 
 ### 2. QEMU + OVMF Sanal Makine (Windows / Linux / macOS)
 
-Önceden derlenmiş GPT+FAT32 ESP imajını (`dist/uefi/nanojsllm-uefi.img`) AVX2+FMA+F16C ve SMP etkinleştirilmiş gerçek OVMF UEFI donanım yazılımında önyükleyin:
+Önceden derlenmiş ve doğrulanmış `34.04 MB` boyutundaki GPT+FAT32 ESP imajını (`dist/uefi/nanojsllm-uefi.img`) AVX2+FMA+F16C ve SMP etkinleştirilmiş gerçek OVMF UEFI donanım yazılımında önyükleyin:
 
 ```bash
 # Linux (Debian / Ubuntu: sudo apt install qemu-system-x86 ovmf)
@@ -59,7 +59,7 @@ docker run --rm -it -v "$(pwd)/dist/uefi:/uefi:ro" debian:bookworm-slim bash -c 
 
 ## Kendi Modellerinizi Derleme ve Paketleme (%100 Zero-Node Pure-Rust)
 
-`BOOTX64.EFI` dosyasını `x86_64-unknown-uefi` hedefi için derlemek, PE32+ başlıklarını doğrulamak (0 işletim sistemi içe aktarımı, geçerli `.reloc`), Protective MBR + Birincil/Yedek GPT + FAT32 ESP imajı oluşturmak ve CRC32, FAT1==FAT2, LFN ile SHA-256 özetlerini akış halinde doğrulamak için `nanojsllm-shell --build-uefi` kullanın:
+`BOOTX64.EFI` (`700 KB` Linux `x86_64-unknown-uefi` / `901 KB` Windows PE32+) dosyasını `x86_64-unknown-uefi` hedefi için derlemek, PE32+ başlıklarını doğrulamak (0 işletim sistemi içe aktarımı, geçerli `.reloc`), doğrulanmış `34.04 MB` boyutunda Protective MBR + Birincil/Yedek GPT + FAT32 ESP imajı (`nanojsllm-uefi.img`) oluşturmak ve CRC32, FAT1==FAT2, LFN ile SHA-256 özetlerini akış halinde doğrulamak için `nanojsllm-shell --build-uefi` kullanın:
 
 ```bash
 # 1. UEFI Rust hedefini bir kez kurun (rustup gerektirir)
@@ -78,7 +78,7 @@ rustup target add x86_64-unknown-uefi
 #    nano://uefi
 ```
 
-`#![no_std]` birim test paketini çalıştırın (matematik, 17-dtype AVX2+FMA+F16C SIMD, 2 satırlı mikro çekirdekler, FlashAttention-2, kendi kendine uyarlanan DeviceHub/GFX/Audio sürücüleri, NVRAM/RAMFS ve gerçek GGUF çıkarımı):
+`12` bare-metal UEFI `#![no_std]` birim test paketini çalıştırın (Windows ve Linux `rustc 1.100.1` üzerinde `RUSTFLAGS="-D warnings"` ile `0` uyarı). Matematik, `21` bare-metal `#![no_std]` nicemleme veri tipi (`F32`, `F16`, `BF16`, `Q8_0`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `IQ4_NL`, `IQ4_XS`, `MXFP4`, `NVFP4`, ayrıca AVX2/F16C + sınır korumalı ve `d == 0.0` NaN güvenli skaler çekirdeklerle `Q1_0` dtype 41, `Q2_0` dtype 42, `F8_E4M3` dtype 43 ve `FQ4_G256` dtype 44), `M=8` döşemeli Q8xQ8 Batched GEMM Prefill, 2 satırlı mikro çekirdekler, FlashAttention-2, Intel Gen9-Xe Ring-0 toplu hesaplama, kendi kendine uyarlanan DeviceHub/GFX/Audio sürücüleri, NVRAM/RAMFS, gerçek GGUF çıkarımı ve 3 katmanlı Golden Logits eşliğini (`js_vs_uefi=4.53e-6`, `rust_vs_uefi=2.90e-6`) doğrular:
 
 ```bash
 cargo test --manifest-path uefi/Cargo.toml
@@ -119,7 +119,7 @@ Sohbet etmek için doğrudan `nano-uefi> ` istemine herhangi bir metin yazın ve
 | `/bench` | Bare-metal SIMD/bellek mikro kıyaslamasını çalıştır |
 | `/ls` / `/cat F` / `/write F TXT` / `/rm F` | Bellek içi RAMFS dosyalarını yönet (`/save` ile kalıcı hale getirilir) |
 | `/eval EXPR` / `/run F` | Ring-0 mikro sanal makinesinde NanoScript ifadelerini veya RAMFS betiklerini çalıştır |
-| `/agent <goal>` | `[TOOL:...]` donanım/RAMFS eylemleriyle otonom bare-metal LLM döngüsünü çalıştır |
+| `/agent <goal>` | Ring-0 dilbilgisi FSM (`Ring0ToolGrammar`, 6 adıma kadar, kalıcı KV, anında `]` durdurma) ve `[TOOL:...]` donanım/RAMFS eylemleriyle otonom çok adımlı ReAct bare-metal LLM döngüsünü çalıştır |
 | `/config` | Etkin yapılandırmayı (`INI` biçimi ve kaynağı) yazdır |
 | `/save` | Ayarları hem ESP `\EFI\nanojsllm\config.ini` + UEFI NVRAM üzerine kaydet hem de RAMFS'yi `\EFI\nanojsllm\ramfs.pak` konumuna yaz |
 | `/reload` | Ayarları ESP / NVRAM'den yeniden yükle (`gfx_mode`, tema, ölçek, ses ve KV nicemlemesini uygular) |
@@ -154,4 +154,4 @@ gpu_mode=auto
 - Secure Boot: İmzalanmamış özel `BOOTX64.EFI` ikili dosyaları, UEFI kurulumunda Secure Boot'un devre dışı bırakılmasını (veya kendi MOK / db anahtarınızla imzalanmasını) gerektirir.
 - Çift Çıktı: GOP çerçeve arabelleğine sahip makinelerde çıktı, başsız hata ayıklama için aynı anda hem ekranda (HUD RAM/KV çubuklarıyla) hem de COM1 seri portunda (`0x3F8`, 115200 8N1) görüntülenir.
 - Büyük Modeller ve RAM: Makinenizin veya sanal makinenizin model dosyası artı KV önbelleği için yeterli RAM'e sahip olduğundan emin olun. Bir model KV ayırma işleminde başarısız olursa, yüklemeden önce `/kv q8` moduna geçin.
-- FAT32 4 GiB Dosya Sınırı: FAT32 ESP üzerindeki tekil dosyalar kesinlikle `4 GiB - 1` (`4,294,967,295` bayt) boyutunun altında olmalıdır.
+- FAT32 4 GiB Dosya Sınırı: FAT32 ESP üzerindeki tekil dosyalar kesinlikle `4 GiB - 1` (`4,294,967,295` bayt) boyutunun altında olmalıdır; daha büyük modeller çok parçalı GGUF dosyaları (`-00001-of-0000N.gguf`) ile bu sınırı sorunsuzca aşar.

@@ -2,7 +2,7 @@
 
 ภาษา: [English](../../uefi/README.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [한국어](README.ko.md) | [Español](README.es.md) | [Français](README.fr.md) | [Deutsch](README.de.md) | [Italiano](README.it.md) | [Português](README.pt.md) | [Русский](README.ru.md) | [العربية](README.ar.md) | [हिन्दी](README.hi.md) | [Bahasa Indonesia](README.id.md) | [Tiếng Việt](README.vi.md) | ไทย | [Türkçe](README.tr.md) | [Nederlands](README.nl.md) | [Polski](README.pl.md) | [Українська](README.uk.md) | [Svenska](README.sv.md) | [Dansk](README.da.md) | [Suomi](README.fi.md) | [Norsk](README.nb.md) | [Čeština](README.cs.md) | [Ελληνικά](README.el.md) | [עברית](README.he.md) | [فارسی](README.fa.md) | [Română](README.ro.md) | [Magyar](README.hu.md)
 
-NanoJSLLM-UEFI (`uefi/`) คือแอปพลิเคชัน UEFI PE32+ แบบสแตนด์อโลน `#![no_std]` `#![no_main]` เขียนด้วย Pure-Rust ไร้ crate ภายนอก (`BOOTX64.EFI`, ขนาด 748.0 KB, `Subsystem=10 EFI_APPLICATION`, 0 การนำเข้า DLL ของระบบปฏิบัติการ) ที่เปลี่ยนพีซีหรือเครื่องเสมือน UEFI x86_64 ให้เป็นคอมพิวเตอร์ AI ในเครื่องได้ทันที — โดยไม่ต้องมี Linux, Windows, libc, Chrome หรือ Node.js พร้อมรองรับ PCIe GPU แบบ bare-metal หลากหลายผู้ผลิตอย่างครอบคลุม (NVIDIA, AMD, Intel, VirtIO-GPU, QEMU/Bochs, RedHat QXL, VMware SVGA, VirtualBox VMSVGA, Hyper-V, ASPEED, Matrox, Moore Threads, Qualcomm, ARM, Apple และ GPU/ตัวเร่งความเร็ว PCIe `0x03`/`0x12` ใดๆ) และรองรับแบบ bare-metal แบบรวมศูนย์สำหรับคีย์บอร์ด (`SimpleTextInputEx` + `SimpleTextInput` + COM1 VT100 + PS/2 `i8042`), เมาส์/หน้าจอสัมผัส (`SimplePointer` + `AbsolutePointer` + PS/2 IntelliMouse), และ USB (การตรวจนับแบบเรียลไทม์ผ่าน `EFI_USB_IO_PROTOCOL` + การสแกน USB hot-plug ใหม่หลังบูต)
+NanoJSLLM-UEFI v2.0.0 (`uefi/`) คือแอปพลิเคชัน UEFI PE32+ แบบสแตนด์อโลน `#![no_std]` `#![no_main]` เขียนด้วย Pure-Rust ไร้ crate ภายนอก (`BOOTX64.EFI`, ขนาด `700 KB` บน Linux `x86_64-unknown-uefi` / `901 KB` บน Windows PE32+, `Subsystem=10 EFI_APPLICATION`, 0 การนำเข้า DLL ของระบบปฏิบัติการ) ที่เปลี่ยนพีซีหรือเครื่องเสมือน UEFI x86_64 ให้เป็นคอมพิวเตอร์ AI ในเครื่องได้ทันที — โดยไม่ต้องมี Linux, Windows, libc, Chrome หรือ Node.js มาพร้อมความเข้ากันได้ของการควอนไทซ์ที่ขยายเป็น `21` ชนิดข้อมูล bare-metal `#![no_std]` (`F32`, `F16`, `BF16`, `Q8_0`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `IQ4_NL`, `IQ4_XS`, `MXFP4`, `NVFP4` รวมถึงชนิดใหม่ `Q1_0` dtype 41, `Q2_0` dtype 42, `F8_E4M3` dtype 43 และ `FQ4_G256` dtype 44 พร้อมเคอร์เนล AVX2/F16C + สเกลาร์ที่เสริมการตรวจสอบขอบเขตและปลอดภัยต่อ NaN เมื่อ `d == 0.0`), `M=8` Tiled Q8xQ8 Batched GEMM Prefill, การโหลด GGUF แบบหลายชาร์ด (`-00001-of-0000N.gguf`) เพื่อก้าวข้ามขีดจำกัด 4 GiB ของ FAT32, ลูป ReAct หลายขั้นตอน `/agent` พร้อมเครื่องสถานะไวยากรณ์ Ring-0 (`Ring0ToolGrammar`), การโหลดฟอนต์ CJK ภายนอกแบบ Lazy Loading (`\EFI\nanojsllm\font.bin`), การคำนวณแบบแบตช์ Ring-0 Intel Gen9-Xe และการรองรับ PCIe GPU แบบ bare-metal หลากหลายผู้ผลิตอย่างครอบคลุม (NVIDIA, AMD, Intel, VirtIO-GPU, QEMU/Bochs, RedHat QXL, VMware SVGA, VirtualBox VMSVGA, Hyper-V, ASPEED, Matrox, Moore Threads, Qualcomm, ARM, Apple และ GPU/ตัวเร่งความเร็ว PCIe `0x03`/`0x12` ใดๆ) พร้อมไดรเวอร์ bare-metal แบบรวมศูนย์สำหรับคีย์บอร์ด (`SimpleTextInputEx` + `SimpleTextInput` + COM1 VT100 + PS/2 `i8042`), เมาส์/หน้าจอสัมผัส (`SimplePointer` + `AbsolutePointer` + PS/2 IntelliMouse), USB (การตรวจนับแบบเรียลไทม์ผ่าน `EFI_USB_IO_PROTOCOL` + การสแกน USB hot-plug ใหม่หลังบูต), เสียง และ GFX
 
 ## เริ่มต้นอย่างรวดเร็ว: 3 วิธีในการบูต
 
@@ -14,8 +14,8 @@ NanoJSLLM-UEFI (`uefi/`) คือแอปพลิเคชัน UEFI PE32+ �
 1. ฟอร์แมตแฟลชไดรฟ์ USB เป็น `FAT32`
 2. คัดลอกไฟล์ไบนารี EFI ที่คอมไพล์ไว้แล้วไปยังเส้นทางที่กำหนดอย่างแม่นยำ:
    `\EFI\BOOT\BOOTX64.EFI` (จาก `dist/uefi/EFI/BOOT/BOOTX64.EFI`)
-3. สร้างโฟลเดอร์ `\models\` ที่รูทของไดรฟ์ USB แล้ววางไฟล์โมเดล `.gguf` หรือ `.photon` ไว้ข้างใน (ขนาดต่อไฟล์ไม่เกิน 4 GiB - 1 ตามข้อจำกัดของ FAT32)
-4. ตัวเลือกเสริม: คัดลอกหรือแก้ไข `\EFI\nanojsllm\config.ini` สำหรับการตั้งค่าเริ่มต้น
+3. สร้างโฟลเดอร์ `\models\` ที่รูทของไดรฟ์ USB แล้ววางไฟล์โมเดล `.gguf` (ไฟล์เดี่ยวหรือแบบหลายชาร์ด `-00001-of-0000N.gguf` เพื่อก้าวข้ามขีดจำกัด 4 GiB ของ FAT32) หรือ `.photon` ไว้ข้างใน
+4. ตัวเลือกเสริม: คัดลอกหรือแก้ไข `\EFI\nanojsllm\config.ini` สำหรับการตั้งค่าเริ่มต้น และวาง `\EFI\nanojsllm\font.bin` สำหรับการโหลดฟอนต์ CJK ภายนอกแบบ Lazy Loading
 5. รีบูตพีซีของคุณ เปิดเมนูบูต UEFI (`F12` / `F8` / `Esc` / `Del`) แล้วเลือกไดรฟ์ USB ของคุณ
 
 ตัวเลือก B — เขียนอิมเมจดิสก์แบบดิบโดยตรง (`dist/uefi/nanojsllm-uefi.img`):
@@ -28,7 +28,7 @@ NanoJSLLM-UEFI (`uefi/`) คือแอปพลิเคชัน UEFI PE32+ �
 
 ### 2. เครื่องเสมือน QEMU + OVMF (Windows / Linux / macOS)
 
-บูตอิมเมจ ESP GPT+FAT32 ที่สร้างไว้ล่วงหน้า (`dist/uefi/nanojsllm-uefi.img`) บนเฟิร์มแวร์ UEFI OVMF จริงพร้อมเปิดใช้งาน AVX2+FMA+F16C และ SMP:
+บูตอิมเมจ ESP GPT+FAT32 ขนาด `34.04 MB` ที่สร้างและตรวจสอบแล้ว (`dist/uefi/nanojsllm-uefi.img`) บนเฟิร์มแวร์ UEFI OVMF จริงพร้อมเปิดใช้งาน AVX2+FMA+F16C และ SMP:
 
 ```bash
 # Linux (Debian / Ubuntu: sudo apt install qemu-system-x86 ovmf)
@@ -59,7 +59,7 @@ docker run --rm -it -v "$(pwd)/dist/uefi:/uefi:ro" debian:bookworm-slim bash -c 
 
 ## การคอมไพล์และรวมโมเดลของคุณเอง (100% Pure-Rust Zero-Node)
 
-ใช้ `nanojsllm-shell --build-uefi` เพื่อคอมไพล์ `BOOTX64.EFI` สำหรับ `x86_64-unknown-uefi`, ตรวจสอบส่วนหัว PE32+ (0 การนำเข้าจาก OS, `.reloc` ถูกต้อง), สร้างอิมเมจ ESP แบบ Protective MBR + Primary/Backup GPT + FAT32 และตรวจสอบแบบสตรีมมิ่งทั้ง CRC32, FAT1==FAT2, LFN และค่าแฮช SHA-256:
+ใช้ `nanojsllm-shell --build-uefi` เพื่อคอมไพล์ `BOOTX64.EFI` (`700 KB` บน Linux `x86_64-unknown-uefi` / `901 KB` บน Windows PE32+) สำหรับ `x86_64-unknown-uefi`, ตรวจสอบส่วนหัว PE32+ (0 การนำเข้าจาก OS, `.reloc` ถูกต้อง), สร้างอิมเมจ ESP แบบ Protective MBR + Primary/Backup GPT + FAT32 ขนาด `34.04 MB` ที่ผ่านการตรวจสอบ (`nanojsllm-uefi.img`) และตรวจสอบแบบสตรีมมิ่งทั้ง CRC32, FAT1==FAT2, LFN และค่าแฮช SHA-256:
 
 ```bash
 # 1. ติดตั้งทาร์เก็ต Rust UEFI เพียงครั้งเดียว (ต้องใช้ rustup)
@@ -78,7 +78,7 @@ rustup target add x86_64-unknown-uefi
 #    nano://uefi
 ```
 
-รันชุดทดสอบยูนิต `#![no_std]` (คณิตศาสตร์, SIMD AVX2+FMA+F16C 17 ชนิดข้อมูล, ไมโครเคอร์เนล 2 แถว, FlashAttention-2, ไดรเวอร์ DeviceHub/GFX/Audio แบบปรับตัวอัตโนมัติ, NVRAM/RAMFS และการอนุมาน GGUF จริง):
+รันชุดทดสอบยูนิต bare-metal UEFI `#![no_std]` จำนวน `12` รายการ (`0` คำเตือนภายใต้ `RUSTFLAGS="-D warnings"` บน Windows และ Linux `rustc 1.100.1`) ครอบคลุมคณิตศาสตร์, ชนิดข้อมูลควอนไทซ์ `#![no_std]` ทั้ง `21` ชนิด (`F32`, `F16`, `BF16`, `Q8_0`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `IQ4_NL`, `IQ4_XS`, `MXFP4`, `NVFP4` รวมถึง `Q1_0` dtype 41, `Q2_0` dtype 42, `F8_E4M3` dtype 43 และ `FQ4_G256` dtype 44 พร้อมเคอร์เนล AVX2/F16C + สเกลาร์ที่เสริมการตรวจสอบขอบเขตและปลอดภัยต่อ NaN เมื่อ `d == 0.0`), `M=8` Tiled Q8xQ8 Batched GEMM Prefill, ไมโครเคอร์เนล 2 แถว, FlashAttention-2, การคำนวณแบบแบตช์ Ring-0 Intel Gen9-Xe, ไดรเวอร์ DeviceHub/GFX/Audio แบบปรับตัวอัตโนมัติ, NVRAM/RAMFS, การอนุมาน GGUF จริง และความเท่าเทียม Golden Logits 3 ชั้น (`js_vs_uefi=4.53e-6`, `rust_vs_uefi=2.90e-6`):
 
 ```bash
 cargo test --manifest-path uefi/Cargo.toml
@@ -119,7 +119,7 @@ cargo test --manifest-path uefi/Cargo.toml
 | `/bench` | รันไมโครเบนช์มาร์ก SIMD/หน่วยความจำแบบ bare-metal |
 | `/ls` / `/cat F` / `/write F TXT` / `/rm F` | จัดการไฟล์ RAMFS ในหน่วยความจำ (บันทึกถาวรเมื่อใช้ `/save`) |
 | `/eval EXPR` / `/run F` | รันนิพจน์ NanoScript หรือสคริปต์ใน RAMFS บนไมโคร VM ของ Ring-0 |
-| `/agent <goal>` | รันลูป LLM bare-metal อัตโนมัติพร้อมคำสั่งควบคุมฮาร์ดแวร์/RAMFS `[TOOL:...]` |
+| `/agent <goal>` | รันลูป ReAct LLM bare-metal อัตโนมัติหลายขั้นตอนพร้อมเครื่องสถานะไวยากรณ์ Ring-0 (`Ring0ToolGrammar`, สูงสุด 6 ขั้นตอน, KV ต่อเนื่อง, หยุดทันทีที่ `]`) และคำสั่งควบคุมฮาร์ดแวร์/RAMFS `[TOOL:...]` |
 | `/config` | แสดงการตั้งค่าที่ใช้งานอยู่ (รูปแบบ `INI` และแหล่งที่มา) |
 | `/save` | บันทึกการตั้งค่าลงทั้ง ESP `\EFI\nanojsllm\config.ini` + UEFI NVRAM และบันทึก RAMFS ลง `\EFI\nanojsllm\ramfs.pak` |
 | `/reload` | โหลดการตั้งค่าใหม่จาก ESP / NVRAM (ปรับใช้ `gfx_mode`, ธีม, สเกล, เสียง และการบีบอัด KV) |
@@ -154,4 +154,4 @@ gpu_mode=auto
 - Secure Boot: ไฟล์ไบนารี `BOOTX64.EFI` แบบกำหนดเองที่ไม่ได้ลงลายมือชื่อ จำเป็นต้องปิด Secure Boot ในการตั้งค่า UEFI (หรือลงลายมือชื่อด้วยคีย์ MOK / db ของคุณเอง)
 - เอาต์พุตคู่: บนเครื่องที่มี GOP framebuffer ระบบจะแสดงผลพร้อมกันทั้งบนหน้าจอ (พร้อมแถบ HUD แสดง RAM/KV) และทางพอร์ตซีเรียล COM1 (`0x3F8`, 115200 8N1) สำหรับการดีบักแบบไม่มีหน้าจอ
 - โมเดลขนาดใหญ่และ RAM: ตรวจสอบให้แน่ใจว่าเครื่องจริงหรือ VM มี RAM เพียงพอสำหรับไฟล์โมเดลรวมกับ KV cache หากจัดสรร KV ไม่สำเร็จ ให้สลับเป็น `/kv q8` ก่อนโหลดโมเดล
-- ข้อจำกัดขนาดไฟล์ 4 GiB ของ FAT32: ไฟล์แต่ละไฟล์บนพาร์ติชัน FAT32 ESP ต้องมีขนาดน้อยกว่า `4 GiB - 1` (`4,294,967,295` ไบต์) อย่างเคร่งครัด
+- ข้อจำกัดขนาดไฟล์ 4 GiB ของ FAT32: ไฟล์แต่ละไฟล์บนพาร์ติชัน FAT32 ESP ต้องมีขนาดน้อยกว่า `4 GiB - 1` (`4,294,967,295` ไบต์) อย่างเคร่งครัด แต่โมเดลขนาดใหญ่กว่านั้นสามารถก้าวข้ามขีดจำกัดนี้ได้อย่างราบรื่นผ่านไฟล์ GGUF แบบหลายชาร์ด (`-00001-of-0000N.gguf`)

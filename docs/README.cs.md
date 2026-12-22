@@ -12,14 +12,14 @@ Běží v prohlížečích, WebWorkers, Node.js (CJS/ESM), Bun, Deno a Cloudflar
 
 | Oblast | Podrobnosti |
 | --- | --- |
-| Architektury | Architektonicky nezávislá strukturální autodetekce pro dosud neznámé/budoucí Transformery a hybridy (LayerNorm/RMSNorm, Parallel Attn+FFN, Dual MoE+Dense FFN, NoPE po vrstvách, dělené 2D/3D MLA, svázané K=V, QK/V-Norm, vektorový LayerScale, biasy linear/FFN/router/head), plus ověřená podpora pro NVIDIA Nemotron-3.5 (`nemotron_h_moe`) a DFlash (`dflash`), Llama 2/3/4, Mistral/Ministral-3/Mixtral, Phi-3/4, Qwen 2/2.5/3/3.5/4 (`qwen4exp`), LLM-jp 4.1 Thinking, MiniCPM5 MoE, PLaMo-3, Inkling-2/Loop, Gemma 2/3/4, DeepSeek V2/V3/R1, LFM2/2.5/3, Granite 3/4/5, PrismML `Ternary-Bonsai` (`PTQ1_0` + FWHT), BitNet b1.58 (`I2_S`), GPT-2, BERT, RWKV (v Pure-JS i Pure-Rust) |
-| Kvantizace (34 spustitelných formátů) | `F32`, `F16`, `BF16`, `F8_E4M3`, `F8_E5M2`, `I8`, `Q8_0`, `Q8_1`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `Q8_K`, `IQ4_NL`, `IQ4_XS`, `IQ3_XXS`, `IQ3_S`, `IQ2_XXS`, `IQ2_XS`, `IQ2_S`, `IQ1_S`, `IQ1_M`, `TQ1_0`, `TQ2_0`, `I2_S`, `PTQ1_0`, `MXFP4`, `NVFP4`, `Q2_0_g64` (15 kódovatelných datových typů + 9 receptů smíšené přesnosti `QUANT_RECIPES`; 17 nativních GGUF datových typů v Pure-Rust vč. `MXFP4`/`NVFP4`/`PTQ1_0`) |
+| Architektury | Architektonicky nezávislá strukturální autodetekce pro dosud neznámé/budoucí Transformery a hybridy (LayerNorm/RMSNorm, Parallel Attn+FFN, Dual MoE+Dense FFN, NoPE po vrstvách, dělené 2D/3D MLA, svázané K=V, QK/V-Norm, vektorový LayerScale, biasy linear/FFN/router/head), plus nativní podpora pro `qwen4exp` (Hyper-Connections, QSA `kpool=4`, GDN `sigmoid`, PLE N-Gram), Muse-Glimmer ATEM (`--reasoning off` + UTF-8 bezpečný `ReasoningBudgetGuard`), sdílenou latentní KV pozornost `INK2LAT2`/`CISA` + `Ink2RoutingConveyor` a ověřená podpora pro NVIDIA Nemotron-3.5 (`nemotron_h_moe`) a DFlash (`dflash`), Llama 2/3/4, Mistral/Ministral-3/Mixtral, Phi-3/4, Qwen 2/2.5/3/3.5/4, LLM-jp 4.1 Thinking, MiniCPM5 MoE, PLaMo-3, Inkling-2/Loop, Gemma 2/3/4, DeepSeek V2/V3/R1, LFM2/2.5/3, Granite 3/4/5, PrismML `Ternary-Bonsai` (`PTQ1_0` + FWHT), BitNet b1.58 (`I2_S`), GPT-2, BERT, RWKV (v Pure-JS i Pure-Rust) |
+| Kvantizace (39 GGUF formátů) | 39 kvantizačních formátů GGUF včetně `F32`, `F16`, `BF16`, `F8_E4M3`, `F8_E5M2`, `I8`, `Q8_0`, `Q8_1`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q1_0`, `Q2_0`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `Q8_K`, `IQ4_NL`, `IQ4_XS`, `IQ3_XXS`, `IQ3_S`, `IQ2_XXS`, `IQ2_XS`, `IQ2_S`, `IQ1_S`, `IQ1_M`, `TQ1_0`, `TQ2_0`, `I2_S`, `PTQ1_0`, `FQ4_G256`, `MXFP4`, `NVFP4` (s doprovodnými `.scale`/`.input_scale`) a `Q2_0_g64` (15 kódovatelných datových typů + 9 receptů smíšené přesnosti `QUANT_RECIPES`; 21 `#![no_std]` datových typů v UEFI) |
 | Formáty a úložiště | `.gguf` (včetně multi-shard `-NNNNN-of-NNNNN` streamování a OPFS), `.safetensors`, hierarchické kontejnery `.photon` v1, `llama2.c .bin`, Pure-JS a Pure-Rust GGUF `mmproj` Vision (`gemma4uv` / `qwen3vl_merger` / Pixtral / LFM3-VL, dekodér PNG/BMP/PPM bez crates), zvuk WAV/Log-Mel |
-| Akcelerace a KV | Pure-JS: 85 líně kompilovaných WebGPU WGSL pipeline, 42 inline WASM SIMD128 jader, neblokující `WorkerPool`; Pure-Rust Zero-Crate Multi-GPU: NVIDIA CUDA PTX 7.0 (`dp4a`, hardwarové Tensor Core MMA `m16n8k16`, CUDA Graph Capture), Vulkan 1.1+ SPIR-V 1.3 Compute (AMD/Intel/NVIDIA), Apple Metal MSL (macOS), AVX-512 VNNI / AVX2+FMA+F16C / NEON DotProd; KV-cache `f16`/`q8`/`k8v4` a SSD KV snapshoty `NJKV2` |
-| Vysokoúrovňová API, trénování a MCP | OpenAI-kompatibilní `createEngine` a `--serve` (Continuous Batching `GET /v1/batch/stats`, nativní `tools`/`tool_calls`, samostatné i Gemma-4 `nextn` MTP/DFlash spekulativní dekódování), MCP 2025-03-26 server a klient (`--mcp-server`, `POST /mcp`, `nanojsllm mcp-server`, `createMcpClient`), Pure-Rust trenér QLoRA/DoRA (`--train-lora`, AdamW + RSLoRA + LoRA+ + export PEFT/GGUF), Transformers.js `pipeline()`, trénování od nuly (`Value`, `createMicroGPT`) |
+| Akcelerace a KV | Pure-JS: 85 líně kompilovaných WebGPU WGSL pipeline, 42 inline WASM SIMD128 jader, neblokující `WorkerPool`; Pure-Rust Zero-Crate Multi-GPU: NVIDIA CUDA PTX 7.0 (`dp4a`, CUDA SM86+ INT8 Tensor Core `mma.sync.aligned.m16n8k32`, hardwarové Tensor Core MMA `m16n8k16`, asynchronní `copy_stream`, dělená VRAM banka MoE Permanent/Dynamic s 8 třídami `CRF-LRU`, mezivrstvový směrovací orákul Cross-Layer `Q4O3` Routing Oracle, CUDA Graph Capture), Vulkan 1.1+ SPIR-V 1.3 Compute (AMD/Intel/NVIDIA), Apple Metal MSL (macOS), AVX-512 VNNI / AVX2+FMA+F16C / NEON DotProd; vrstvená 4.5bitová KV-cache BasinKV `NVFP4` + indexování studených bloků `SPHERE_INT4` + líné desky CUDA `NVFP4`, dále KV-cache `f16`/`q8`/`k8v4` a SSD KV snapshoty `NJKV2` |
+| Vysokoúrovňová API, trénování a MCP | OpenAI-kompatibilní `createEngine` a `--serve` (Continuous Batching `GET /v1/batch/stats`, nativní `tools`/`tool_calls`, sada pro spekulativní dekódování: `NgramModPool` na slot, `NgramMapK4V`, `CodePhaseGate`, `DFlash-2` s dvoustupňovou konvolucí + bilineárním selektorem + prstencem 2304, `DSparkMarkovHead`, `SoloSpec` (`3D+2`), `ChainedSpecDrafter`, přesné pravděpodobnostní ověření i Gemma-4 `nextn` MTP), bezvýpadková 2s telemetrie NVML (`/v1/telemetry`, `/betelgeuse/telemetry`, autentizovaný `POST /v1/telemetry/profile`), MCP 2025-03-26 server a klient (`--mcp-server`, `POST /mcp`, `nanojsllm mcp-server`, `createMcpClient`), Pure-Rust trenér QLoRA/DoRA (`--train-lora`, AdamW + RSLoRA + LoRA+ + export PEFT/GGUF), Transformers.js `pipeline()`, trénování od nuly (`Value`, `createMicroGPT`) |
 | Editor modelů | Jednoprůchodový i streamovaný (>2 GB) export `.gguf` / `.safetensors` (`F32`/`F16`/`BF16`/`FP8` + shardování), zálohování v paměti a IndexedDB (CRC32/SHA-256), Zpět/Znovu, re-kvantizace (15 typů + 9 receptů) a imatrix, úprava vrstev a `frankenmerge`, slučování Linear/SLERP/TIES/DARE/Model Stock/DELLA, SVD `extractLoRA`, `abliterate`, `inspectLoRA`, `diffModels`, přenosná LoRA/DoRA (`finetuneLoRA`, `exportLoRA`, `applyLoRA`, `mergeLoRAs`, `resizeLoRA`) a nemutující běhové hot-stacking Multi-LoRA/DoRA |
 | Vícemodelový režim a živá média | Offline Hybrid RAG (BM25 + Dense + RRF + načítání složek), O(1) LRU sémantická cache, spekulativní dekódování, zavaděč více modelů, adaptivní pool replik, Model Council (`createModelCouncil`), hlasový vstup/nahrávání WAV/TTS/webkamera (`createLiveMedia`) |
-| Bezpečnost | Odmítá `.pt` / `.pkl` ještě před parsováním, šifrování modelů AES-256-GCM, 5vrstvá bariéra proti injekcím v promptech/RAG/nástrojích (`createInjectionBarrier`), izolovaný `runJsSandboxAsync`, PII firewall (`createPrivacyFirewall`), zabezpečený `nanojsllm serve` / MCP / pracovní prostor Pure-Rust (blokování symlinků, ADS a rezervovaných zařízení, ohraničený sandbox, ochrana proti loopback SSRF/CRLF, atomické aktualizace výhradně přes HTTPS) a ověření PE32+/GPT/FAT32/SHA-256 pro UEFI ([`SECURITY.md`](../SECURITY.md)) |
+| Bezpečnost | Odmítá `.pt` / `.pkl` ještě před parsováním, šifrování modelů AES-256-GCM, 5vrstvá bariéra proti injekcím v promptech/RAG/nástrojích (`createInjectionBarrier`), izolovaný `runJsSandboxAsync`, PII firewall (`createPrivacyFirewall`), proti symlinkům odolný per-user `EndpointRegistryGuard`, bezpečnostní zpevnění po red-team auditu 56 chyb, zabezpečený `nanojsllm serve` / MCP / pracovní prostor Pure-Rust (blokování symlinků, ADS a rezervovaných zařízení, ohraničený sandbox, ochrana proti loopback SSRF/CRLF, atomické aktualizace výhradně přes HTTPS) a ověření PE32+/GPT/FAT32/SHA-256 pro UEFI ([`SECURITY.md`](../SECURITY.md)) |
 
 ## Rychlý start
 
@@ -106,7 +106,7 @@ npm run build
 
 ## Zero-Node Pure-Rust Native a Bare-Metal UEFI (`nanojsllm-shell` / `BOOTX64.EFI`)
 
-Spusťte celý 7kartový desktopový prohlížečový engine, inferenční CLI, OpenAI server, MCP 2025-03-26 server, trenér QLoRA/DoRA, lokální RAG/Workspace/Editor/Council mesh a tvůrce `#![no_std]` bare-metal UEFI obrazů OS (`BOOTX64.EFI`, 748.0 KB, univerzální multi-vendor bare-metal PCIe GPU engine, sjednocená klávesnice `SimpleTextInputEx`+COM1 VT100+PS/2 `i8042`, myš/dotyk `SimplePointer`+`AbsolutePointer`+PS/2 IntelliMouse a živá enumerace `EFI_USB_IO_PROTOCOL` + opětovné skenování USB hot-plug po spuštění) s 0 Node.js, 0 Chrome a 0 externích Cargo crates (ověřeno na Windows, Linux x86_64 Dockeru bez `node` a při živém bootu firmwaru dual-GPU + xHCI USB/PS2 QEMU/OVMF UEFI — viz [`shell/README.md`](../shell/README.md) a [`uefi/README.cs.md`](uefi/README.cs.md) pro kompletní průvodce bootováním přes USB/QEMU/Docker a příkazy Ring-0):
+Spusťte celý 7kartový desktopový prohlížečový engine, inferenční CLI, OpenAI server, MCP 2025-03-26 server, trenér QLoRA/DoRA, lokální RAG/Workspace/Editor/Council mesh a tvůrce `#![no_std]` bare-metal UEFI obrazů OS (`BOOTX64.EFI`, `700 KB` Linux / `901 KB` Windows PE32+, 21 `#![no_std]` datových typů, univerzální multi-vendor bare-metal PCIe GPU engine, sjednocená klávesnice `SimpleTextInputEx`+COM1 VT100+PS/2 `i8042`, myš/dotyk `SimplePointer`+`AbsolutePointer`+PS/2 IntelliMouse a živá enumerace `EFI_USB_IO_PROTOCOL` + opětovné skenování USB hot-plug po spuštění) s 0 Node.js, 0 Chrome a 0 externích Cargo crates (ověřeno na Windows, Linux x86_64 Dockeru bez `node` a při živém bootu firmwaru dual-GPU + xHCI USB/PS2 QEMU/OVMF UEFI — viz [`shell/README.md`](../shell/README.md) a [`uefi/README.cs.md`](uefi/README.cs.md) pro kompletní průvodce bootováním přes USB/QEMU/Docker a příkazy Ring-0):
 
 ```bash
 ./nanojsllm-shell                                         # 7kartové 30jazyčné Win32 GUI / Unix TUI (0 Chrome, 0 Node)
@@ -121,14 +121,15 @@ Spusťte celý 7kartový desktopový prohlížečový engine, inferenční CLI, 
 ## Testy a benchmarky
 
 ```bash
-cargo test --manifest-path shell/Cargo.toml  # 65 Pure-Rust jednotkových a doc testů (55 lib + 9 bin + 1 doc, 0 varování na Windows a Linuxu, 0 Node)
-cargo test --manifest-path uefi/Cargo.toml   # 10 #![no_std] bare-metal UEFI SIMD/GPU/Input/USB/PS2/engine/driver testů (0 varování)
-npm test                                     # 129 JS testovacích sad + statická kontrola 126 exportů + MCP testy
+cargo test --manifest-path shell/Cargo.toml  # 109 Pure-Rust testů (97 lib + 11 bin + 1 doc, 0 varování s RUSTFLAGS="-D warnings", 0 Node)
+cargo test --manifest-path uefi/Cargo.toml   # 12 #![no_std] bare-metal UEFI testů (21 #![no_std] datových typů, 0 varování)
+npm test                                     # 129 JS testovacích sad + statická kontrola 126 exportů + 85 líně kompilovaných WGSL pipeline + MCP testy
+npm run test:diff                            # 3vrstvý diferenciální test Golden Logits napříč runtimy (js_vs_rust=3.13e-6, js_vs_uefi=4.53e-6, rust_vs_uefi=2.90e-6)
 npm run verify:bindings                      # Statická kontrola vazeb CJS/ESM/subpath/d.ts/WGSL
 npm run eval                                 # Dvojjazyčné hodnocení kvality JP/EN
 npm run bench                                # Rychlost inference a přesnost kvantizace
 npm run demo                                 # Volitelné Node.js demo
-npm run verify:watermark                     # Ověření původu Ed25519
+npm run verify:watermark                     # Ověření vodoznaků Ed25519 u 29 souborů (53 vrstev)
 ```
 
 Referenční propustnost CPU na přibalených modelech (`goldenMaxErr = 0`):
@@ -143,10 +144,10 @@ Referenční propustnost CPU na přibalených modelech (`goldenMaxErr = 0`):
 
 Všech 29 zdrojových/HTML souborů (53 vrstev) a 3 přibalené modely (9 vrstev) obsahují pasivní ASCII vodoznaky Ed25519 (`PROVENANCE.json`):
 
-- Verze: `2.0.0` (`2026-12-17`, viz [`RELEASE_NOTES.md`](../RELEASE_NOTES.md), [`CHANGELOG.md`](../CHANGELOG.md) a [`VERIFIED_MODELS.md`](../VERIFIED_MODELS.md))
+- Verze: `v2.0.0` (`2026-12-22`, viz [`RELEASE_NOTES.md`](../RELEASE_NOTES.md), [`CHANGELOG.md`](../CHANGELOG.md) a [`VERIFIED_MODELS.md`](../VERIFIED_MODELS.md))
 - Autor: `kk9287lo` (známý také jako `Phoenix_APT`)
-- Build ID: `8ecbf50f3ca26b5ee89e5a3c766ee0c8`
-- Veřejný klíč Ed25519: `024d01f208ea3360519264ba794a30956aec267212915c08118454664c5c528f`
+- Build ID: `a650428bdcc04aa44b93be76df2b7ccd`
+- Veřejný klíč Ed25519: `1c658d7c9ecc62ed248903ce8c2c10cf2fd7444d4a50567a93ed46db3c0bf5a5`
 
 ## Podpora
 
@@ -154,4 +155,4 @@ Pokud je pro vás NanoJSLLM užitečný, zvažte podporu dalšího vývoje na Ko
 
 ## Licence
 
-MPL-2.0 © 2026 kk9287lo (Phoenix_APT)
+MPL-2.0 Copyright 2026 kk9287lo (Phoenix_APT)

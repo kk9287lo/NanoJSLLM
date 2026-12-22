@@ -12,14 +12,14 @@
 
 | حوزه | جزئیات |
 | --- | --- |
-| معماری‌ها | کشف خودکار ساختاری مستقل از معماری برای Transformerها و مدل‌های ترکیبی جدید/آینده (LayerNorm/RMSNorm، Parallel Attn+FFN، Dual MoE+Dense FFN، NoPE به‌ازای هر لایه، MLA تفکیک‌شده 2D/3D، K=V مشترک، QK/V-Norm، LayerScale برداری، بایاس‌های linear/FFN/router/head)، به همراه پشتیبانی تاییدشده برای NVIDIA Nemotron-3.5 (`nemotron_h_moe`) و DFlash (`dflash`)، Llama 2/3/4، Mistral/Ministral-3/Mixtral، Phi-3/4، Qwen 2/2.5/3/3.5/4 (`qwen4exp`)، LLM-jp 4.1 Thinking، MiniCPM5 MoE، PLaMo-3، Inkling-2/Loop، Gemma 2/3/4، DeepSeek V2/V3/R1، LFM2/2.5/3، Granite 3/4/5، PrismML `Ternary-Bonsai` (`PTQ1_0` + FWHT)، BitNet b1.58 (`I2_S`)، GPT-2، BERT، RWKV (هم در Pure-JS و هم در Pure-Rust) |
-| کوانتیزاسیون (34 فرمت قابل اجرا) | `F32`، `F16`، `BF16`، `F8_E4M3`، `F8_E5M2`، `I8`، `Q8_0`، `Q8_1`، `Q4_0`، `Q4_1`، `Q5_0`، `Q5_1`، `Q2_K`، `Q3_K`، `Q4_K`، `Q5_K`، `Q6_K`، `Q8_K`، `IQ4_NL`، `IQ4_XS`، `IQ3_XXS`، `IQ3_S`، `IQ2_XXS`، `IQ2_XS`، `IQ2_S`، `IQ1_S`، `IQ1_M`، `TQ1_0`، `TQ2_0`، `I2_S`، `PTQ1_0`، `MXFP4`، `NVFP4`، `Q2_0_g64` (15 نوع قابل رمزگذاری + 9 دستورالعمل دقت ترکیبی `QUANT_RECIPES`؛ 17 نوع بومی GGUF در Pure-Rust شامل `MXFP4`/`NVFP4`/`PTQ1_0`) |
+| معماری‌ها | کشف خودکار ساختاری مستقل از معماری برای Transformerها و مدل‌های ترکیبی جدید/آینده (LayerNorm/RMSNorm، Parallel Attn+FFN، Dual MoE+Dense FFN، NoPE به‌ازای هر لایه، MLA تفکیک‌شده 2D/3D، K=V مشترک، QK/V-Norm، LayerScale برداری، بایاس‌های linear/FFN/router/head)، به همراه پشتیبانی بومی از `qwen4exp` (Hyper-Connections، QSA `kpool=4`، GDN `sigmoid`، PLE N-Gram)، Muse-Glimmer ATEM (`--reasoning off` + محافظ بودجه استدلال ایمن برای UTF-8 `ReasoningBudgetGuard`)، توجه پنهان مشترک KV با `INK2LAT2`/`CISA` + `Ink2RoutingConveyor` و پشتیبانی تاییدشده برای NVIDIA Nemotron-3.5 (`nemotron_h_moe`) و DFlash (`dflash`)، Llama 2/3/4، Mistral/Ministral-3/Mixtral، Phi-3/4، Qwen 2/2.5/3/3.5/4، LLM-jp 4.1 Thinking، MiniCPM5 MoE، PLaMo-3، Inkling-2/Loop، Gemma 2/3/4، DeepSeek V2/V3/R1، LFM2/2.5/3، Granite 3/4/5، PrismML `Ternary-Bonsai` (`PTQ1_0` + FWHT)، BitNet b1.58 (`I2_S`)، GPT-2، BERT، RWKV (هم در Pure-JS و هم در Pure-Rust) |
+| کوانتیزاسیون (39 فرمت GGUF) | 39 فرمت کوانتیزاسیون GGUF شامل `F32`، `F16`، `BF16`، `F8_E4M3`، `F8_E5M2`، `I8`، `Q8_0`، `Q8_1`، `Q4_0`، `Q4_1`، `Q5_0`، `Q5_1`، `Q1_0`، `Q2_0`، `Q2_K`، `Q3_K`، `Q4_K`، `Q5_K`، `Q6_K`، `Q8_K`، `IQ4_NL`، `IQ4_XS`، `IQ3_XXS`، `IQ3_S`، `IQ2_XXS`، `IQ2_XS`، `IQ2_S`، `IQ1_S`، `IQ1_M`، `TQ1_0`، `TQ2_0`، `I2_S`، `PTQ1_0`، `FQ4_G256`، `MXFP4`، `NVFP4` (با مقیاس‌های همراه `.scale`/`.input_scale`) و `Q2_0_g64` (15 نوع قابل رمزگذاری + 9 دستورالعمل دقت ترکیبی `QUANT_RECIPES`؛ 21 نوع `#![no_std]` در UEFI) |
 | فرمت‌ها و ذخیره‌سازی | `.gguf` (شامل جریان چندتکه‌ای `-NNNNN-of-NNNNN` و OPFS)، `.safetensors`، کانتینرهای سلسله‌مراتبی `.photon` v1، `llama2.c .bin`، بینایی GGUF `mmproj` در Pure-JS و Pure-Rust (`gemma4uv` / `qwen3vl_merger` / Pixtral / LFM3-VL، رمزگشای PNG/BMP/PPM بدون crate)، صدای WAV/Log-Mel |
-| شتاب‌دهی و KV | Pure-JS: 85 خط لوله WebGPU WGSL با کامپایل تنبل، 42 هسته درون‌خطی WASM SIMD128، `WorkerPool` بدون قفل؛ Pure-Rust Zero-Crate Multi-GPU: NVIDIA CUDA PTX 7.0 (`dp4a`، سخت‌افزار Tensor Core MMA `m16n8k16`، CUDA Graph Capture)، Vulkan 1.1+ SPIR-V 1.3 Compute (AMD/Intel/NVIDIA)، Apple Metal MSL (macOS)، AVX-512 VNNI / AVX2+FMA+F16C / NEON DotProd؛ کش KV از نوع `f16`/`q8`/`k8v4` و اسنپ‌شات‌های KV روی SSD با فرمت `NJKV2` |
-| APIهای سطح بالا، آموزش و MCP | `createEngine` و `--serve` سازگار با OpenAI (دسته‌بندی پیوسته `GET /v1/batch/stats`، پشتیبانی بومی از `tools`/`tool_calls`، رمزگشایی حدسی مستقل و Gemma-4 `nextn` MTP/DFlash)، سرور و کلاینت MCP 2025-03-26 (`--mcp-server`، `POST /mcp`، `nanojsllm mcp-server`، `createMcpClient`)، آموزش‌دهنده QLoRA/DoRA با Pure-Rust (`--train-lora`، AdamW + RSLoRA + LoRA+ + خروجی PEFT/GGUF)، `pipeline()` سازگار با Transformers.js، آموزش از صفر (`Value`، `createMicroGPT`) |
+| شتاب‌دهی و KV | Pure-JS: 85 خط لوله WebGPU WGSL با کامپایل تنبل، 42 هسته درون‌خطی WASM SIMD128، `WorkerPool` بدون قفل؛ Pure-Rust Zero-Crate Multi-GPU: NVIDIA CUDA PTX 7.0 (`dp4a`، هسته تانسوری INT8 برای CUDA SM86+ با `mma.sync.aligned.m16n8k32`، سخت‌افزار Tensor Core MMA `m16n8k16`، جریان ناهمزمان `copy_stream`، بانک VRAM تفکیک‌شده Permanent/Dynamic برای MoE با 8 کلاس `CRF-LRU`، اوراکل مسیریابی بین‌لایه‌ای Cross-Layer `Q4O3` Routing Oracle، CUDA Graph Capture)، Vulkan 1.1+ SPIR-V 1.3 Compute (AMD/Intel/NVIDIA)، Apple Metal MSL (macOS)، AVX-512 VNNI / AVX2+FMA+F16C / NEON DotProd؛ کش KV لایه‌بندی‌شده 4.5 بیتی BasinKV `NVFP4` + نمایه‌سازی بلوک سرد `SPHERE_INT4` + اسلب‌های تنبل CUDA `NVFP4`، همراه با کش KV از نوع `f16`/`q8`/`k8v4` و اسنپ‌شات‌های KV روی SSD با فرمت `NJKV2` |
+| APIهای سطح بالا، آموزش و MCP | `createEngine` و `--serve` سازگار با OpenAI (دسته‌بندی پیوسته `GET /v1/batch/stats`، پشتیبانی بومی از `tools`/`tool_calls`، مجموعه رمزگشایی حدسی: `NgramModPool` به‌ازای هر اسلات، `NgramMapK4V`، `CodePhaseGate`، `DFlash-2` با کانولوشن دو‌مرحله‌ای + انتخابگر دوخطی + حلقه 2304، `DSparkMarkovHead`، `SoloSpec` (`3D+2`)، `ChainedSpecDrafter`، راستی‌آزمایی احتمالاتی دقیق و Gemma-4 `nextn` MTP)، تله‌متری بدون توقف 2 ثانیه‌ای NVML (`/v1/telemetry`، `/betelgeuse/telemetry`، نقطه پایانی احراز هویت‌شده `POST /v1/telemetry/profile`)، سرور و کلاینت MCP 2025-03-26 (`--mcp-server`، `POST /mcp`، `nanojsllm mcp-server`، `createMcpClient`)، آموزش‌دهنده QLoRA/DoRA با Pure-Rust (`--train-lora`، AdamW + RSLoRA + LoRA+ + خروجی PEFT/GGUF)، `pipeline()` سازگار با Transformers.js، آموزش از صفر (`Value`، `createMicroGPT`) |
 | ویرایشگر مدل | خروجی `.gguf` / `.safetensors` (`F32`/`F16`/`BF16`/`FP8` + تکه‌بندی‌شده) تک‌گذره و جریانی بیش از 2 GB، پشتیبان‌گیری در حافظه و IndexedDB (CRC32/SHA-256)، واگرد/انجام مجدد (Undo/Redo)، بازکوانتیزاسیون 15 نوع + 9 دستورالعمل و imatrix، ویرایش لایه‌ها و `frankenmerge`، ادغام Linear/SLERP/TIES/DARE/Model Stock/DELLA، SVD `extractLoRA`، `abliterate`، `inspectLoRA`، `diffModels`، LoRA/DoRA قابل حمل (`finetuneLoRA`، `exportLoRA`، `applyLoRA`، `mergeLoRAs`، `resizeLoRA`) و پشته‌سازی پویا در زمان اجرا برای Multi-LoRA/DoRA بدون تغییر مدل پایه |
 | چندمدلی و رسانه زنده | RAG ترکیبی آفلاین (BM25 + Dense + RRF + بارگذار پوشه)، کش معنایی LRU با پیچیدگی O(1)، Speculative Decoding، بارگذار چندمدلی، Adaptive Replica Pool، Model Council (`createModelCouncil`)، ورودی صوتی/ضبط WAV/TTS/وب‌کم (`createLiveMedia`) |
-| امنیت | رد فایل‌های `.pt` / `.pkl` پیش از تحلیل، رمزنگاری مدل AES-256-GCM، سد 5 لایه در برابر تزریق prompt/RAG/tool (`createInjectionBarrier`)، اجرای ایزوله realm در `runJsSandboxAsync`، دیواره آتش حریم خصوصی PII (`createPrivacyFirewall`)، فضای کاری مقاوم‌سازی‌شده برای `nanojsllm serve` / MCP / Pure-Rust (مسدودسازی symlink، ADS و دستگاه‌های رزروشده، سندباکس محدود، محافظ loopback SSRF/CRLF، به‌روزرسانی‌های اتمی صرفاً روی HTTPS) و راستی‌آزمایی UEFI از نوع PE32+/GPT/FAT32/SHA-256 ([`SECURITY.md`](../SECURITY.md)) |
+| امنیت | رد فایل‌های `.pt` / `.pkl` پیش از تحلیل، رمزنگاری مدل AES-256-GCM، سد 5 لایه در برابر تزریق prompt/RAG/tool (`createInjectionBarrier`)، اجرای ایزوله realm در `runJsSandboxAsync`، دیواره آتش حریم خصوصی PII (`createPrivacyFirewall`)، محافظ رجیستری نقطه پایانی ایمن در برابر symlink برای هر کاربر `EndpointRegistryGuard`، گذر مقاوم‌سازی تیم قرمز با رفع 56 آسیب‌پذیری، فضای کاری مقاوم‌سازی‌شده برای `nanojsllm serve` / MCP / Pure-Rust (مسدودسازی symlink، ADS و دستگاه‌های رزروشده، سندباکس محدود، محافظ loopback SSRF/CRLF، به‌روزرسانی‌های اتمی صرفاً روی HTTPS) و راستی‌آزمایی UEFI از نوع PE32+/GPT/FAT32/SHA-256 ([`SECURITY.md`](../SECURITY.md)) |
 
 ## شروع سریع
 
@@ -106,7 +106,7 @@ npm run build
 
 ## اجرای بومی Pure-Rust بدون Node و Bare-Metal UEFI (`nanojsllm-shell` / `BOOTX64.EFI`)
 
-کل موتور مرورگر دسکتاپ 7 زبانه‌ای، خط فرمان استنتاج، سرور OpenAI، سرور MCP 2025-03-26، آموزش‌دهنده QLoRA/DoRA، مش محلی RAG/Workspace/Editor/Council و سازنده ایمیج سیستم‌عامل `#![no_std]` bare-metal UEFI (`BOOTX64.EFI`، 748.0 KB، موتور همگانی bare-metal PCIe GPU چندفروشنده، صفحه‌کلید یکپارچه `SimpleTextInputEx`+COM1 VT100+PS/2 `i8042`، ماوس/لمس `SimplePointer`+`AbsolutePointer`+PS/2 IntelliMouse و شمارش زنده `EFI_USB_IO_PROTOCOL` + اسکن مجدد USB hot-plug پس از بوت) را با 0 Node.js، 0 Chrome و 0 Cargo crate خارجی اجرا کنید (آزموده‌شده روی Windows، Linux x86_64 Docker بدون `node` و بوت زنده روی میان‌افزار dual-GPU + xHCI USB/PS2 QEMU/OVMF UEFI — برای راهنمای کامل بوت USB/QEMU/Docker و دستورهای Ring-0، فایل‌های [`shell/README.md`](../shell/README.md) و [`uefi/README.fa.md`](uefi/README.fa.md) را ببینید):
+کل موتور مرورگر دسکتاپ 7 زبانه‌ای، خط فرمان استنتاج، سرور OpenAI، سرور MCP 2025-03-26، آموزش‌دهنده QLoRA/DoRA، مش محلی RAG/Workspace/Editor/Council و سازنده ایمیج سیستم‌عامل `#![no_std]` bare-metal UEFI (`BOOTX64.EFI`، `700 KB` لینوکس / `901 KB` ویندوز PE32+، 21 نوع `#![no_std]`، موتور همگانی bare-metal PCIe GPU چندفروشنده، صفحه‌کلید یکپارچه `SimpleTextInputEx`+COM1 VT100+PS/2 `i8042`، ماوس/لمس `SimplePointer`+`AbsolutePointer`+PS/2 IntelliMouse و شمارش زنده `EFI_USB_IO_PROTOCOL` + اسکن مجدد USB hot-plug پس از بوت) را با 0 Node.js، 0 Chrome و 0 Cargo crate خارجی اجرا کنید (آزموده‌شده روی Windows، Linux x86_64 Docker بدون `node` و بوت زنده روی میان‌افزار dual-GPU + xHCI USB/PS2 QEMU/OVMF UEFI — برای راهنمای کامل بوت USB/QEMU/Docker و دستورهای Ring-0، فایل‌های [`shell/README.md`](../shell/README.md) و [`uefi/README.fa.md`](uefi/README.fa.md) را ببینید):
 
 ```bash
 ./nanojsllm-shell                                         # رابط Win32 GUI / Unix TUI با 7 زبانه و 30 زبان (0 Chrome, 0 Node)
@@ -121,14 +121,15 @@ npm run build
 ## آزمون‌ها و محک‌ها
 
 ```bash
-cargo test --manifest-path shell/Cargo.toml  # 65 آزمون واحد و مستندات Pure-Rust (55 lib + 9 bin + 1 doc، 0 هشدار روی Windows و Linux، 0 Node)
-cargo test --manifest-path uefi/Cargo.toml   # 10 آزمون #![no_std] bare-metal UEFI برای SIMD/GPU/Input/USB/PS2/موتور/درایور (0 هشدار)
-npm test                                     # 129 مجموعه آزمون JS + بررسی استاتیک 126 خروجی + آزمون‌های MCP
+cargo test --manifest-path shell/Cargo.toml  # 109 آزمون Pure-Rust (97 lib + 11 bin + 1 doc، 0 هشدار با RUSTFLAGS="-D warnings"، 0 Node)
+cargo test --manifest-path uefi/Cargo.toml   # 12 آزمون #![no_std] bare-metal UEFI (21 نوع #![no_std]، 0 هشدار)
+npm test                                     # 129 مجموعه آزمون JS + 126 خروجی استاتیک + 85 خط لوله WGSL با کامپایل تنبل + آزمون‌های MCP
+npm run test:diff                            # آزمون تفاضلی 3 لایه Golden Logits در محیط‌های اجرا (js_vs_rust=3.13e-6، js_vs_uefi=4.53e-6، rust_vs_uefi=2.90e-6)
 npm run verify:bindings                      # بررسی استاتیک اتصالات CJS/ESM/subpath/d.ts/WGSL
 npm run eval                                 # ارزیابی کیفیت دوزبانه JP/EN
 npm run bench                                # سرعت استنتاج و دقت کوانتیزاسیون
 npm run demo                                 # دموی اختیاری Node.js
-npm run verify:watermark                     # راستی‌آزمایی اصالت Ed25519
+npm run verify:watermark                     # راستی‌آزمایی واترمارک Ed25519 برای 29 فایل (53 لایه)
 ```
 
 توان عملیاتی مرجع CPU روی مدل‌های همراه (`goldenMaxErr = 0`):
@@ -143,10 +144,10 @@ npm run verify:watermark                     # راستی‌آزمایی اصا�
 
 هر 29 فایل منبع/HTML (53 لایه) و 3 مدل همراه (9 لایه) دارای واترمارک غیرفعال ASCII Ed25519 هستند (`PROVENANCE.json`):
 
-- نسخه: `2.0.0` (`2026-12-17`، ببینید [`RELEASE_NOTES.md`](../RELEASE_NOTES.md)، [`CHANGELOG.md`](../CHANGELOG.md) و [`VERIFIED_MODELS.md`](../VERIFIED_MODELS.md))
+- نسخه: `v2.0.0` (`2026-12-22`، ببینید [`RELEASE_NOTES.md`](../RELEASE_NOTES.md)، [`CHANGELOG.md`](../CHANGELOG.md) و [`VERIFIED_MODELS.md`](../VERIFIED_MODELS.md))
 - نویسنده: `kk9287lo` (معروف به `Phoenix_APT`)
-- شناسه ساخت (Build ID): `8ecbf50f3ca26b5ee89e5a3c766ee0c8`
-- کلید عمومی Ed25519: `024d01f208ea3360519264ba794a30956aec267212915c08118454664c5c528f`
+- شناسه ساخت (Build ID): `a650428bdcc04aa44b93be76df2b7ccd`
+- کلید عمومی Ed25519: `1c658d7c9ecc62ed248903ce8c2c10cf2fd7444d4a50567a93ed46db3c0bf5a5`
 
 ## حمایت
 
@@ -154,4 +155,4 @@ npm run verify:watermark                     # راستی‌آزمایی اصا�
 
 ## مجوز
 
-MPL-2.0 © 2026 kk9287lo (Phoenix_APT)
+MPL-2.0 Copyright 2026 kk9287lo (Phoenix_APT)

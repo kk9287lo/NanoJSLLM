@@ -5,19 +5,20 @@
 Run these before opening a pull request:
 
 ```bash
-# Pure-Rust shell & library (65 tests, 0 warnings on Windows & Linux)
+# Pure-Rust shell & library (109 tests: 97 lib + 11 bin + 1 doc, 0 warnings on Windows & Linux rustc 1.100.1)
 RUSTFLAGS="-D warnings" cargo check --all-targets --manifest-path shell/Cargo.toml
 cargo test --manifest-path shell/Cargo.toml
 
-# Bare-metal #![no_std] UEFI engine, GPU & Input/USB/PS2 drivers (10 tests, 0 warnings)
+# Bare-metal #![no_std] UEFI engine, 21 dtypes, GPU & Input/USB/PS2 drivers (12 tests, 0 warnings)
 cargo test --manifest-path uefi/Cargo.toml
 
-# Pure-Rust Zero-Node UEFI PE32+ & GPT/FAT32 ESP verification
+# Pure-Rust Zero-Node UEFI PE32+ (700 KB Linux / 901 KB Windows) & 34.04 MB GPT/FAT32 ESP verification
 ./nanojsllm-shell --smoke-test
 ./nanojsllm-shell --build-uefi
 
-# Pure-JS runtime, 126-export static binding check, 129 test suites & MCP tests
+# Pure-JS runtime (129 test suites, 126 static exports / 85 lazy WGSL pipelines, MCP tests), 3-layer Golden Logits diff & Ed25519 watermarks (29 files / 53 layers)
 npm test
+npm run test:diff
 npm run verify:watermark
 ```
 

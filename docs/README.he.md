@@ -12,14 +12,14 @@
 
 | תחום | פרטים |
 | --- | --- |
-| ארכיטקטורות | גילוי מבני אוטומטי שאינו תלוי ארכיטקטורה עבור מודלי Transformer והיברידיים חדשים/עתידיים (LayerNorm/RMSNorm, Parallel Attn+FFN, Dual MoE+Dense FFN, NoPE לכל שכבה, MLA מפוצל 2D/3D, K=V קשורים, QK/V-Norm, LayerScale וקטורי, הטיות linear/FFN/router/head), בנוסף לתמיכה מאומתת ב-NVIDIA Nemotron-3.5 (`nemotron_h_moe`) ו-DFlash (`dflash`), Llama 2/3/4, Mistral/Ministral-3/Mixtral, Phi-3/4, Qwen 2/2.5/3/3.5/4 (`qwen4exp`), LLM-jp 4.1 Thinking, MiniCPM5 MoE, PLaMo-3, Inkling-2/Loop, Gemma 2/3/4, DeepSeek V2/V3/R1, LFM2/2.5/3, Granite 3/4/5, PrismML `Ternary-Bonsai` (`PTQ1_0` + FWHT), BitNet b1.58 (`I2_S`), GPT-2, BERT, RWKV (גם ב-Pure-JS וגם ב-Pure-Rust) |
-| קוונטיזציה (34 פורמטים להרצה) | `F32`, `F16`, `BF16`, `F8_E4M3`, `F8_E5M2`, `I8`, `Q8_0`, `Q8_1`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `Q8_K`, `IQ4_NL`, `IQ4_XS`, `IQ3_XXS`, `IQ3_S`, `IQ2_XXS`, `IQ2_XS`, `IQ2_S`, `IQ1_S`, `IQ1_M`, `TQ1_0`, `TQ2_0`, `I2_S`, `PTQ1_0`, `MXFP4`, `NVFP4`, `Q2_0_g64` (15 טיפוסי קידוד + 9 מתכוני דיוק מעורב `QUANT_RECIPES`; 17 טיפוסי GGUF מקוריים ב-Pure-Rust כולל `MXFP4`/`NVFP4`/`PTQ1_0`) |
+| ארכיטקטורות | גילוי מבני אוטומטי שאינו תלוי ארכיטקטורה עבור מודלי Transformer והיברידיים חדשים/עתידיים (LayerNorm/RMSNorm, Parallel Attn+FFN, Dual MoE+Dense FFN, NoPE לכל שכבה, MLA מפוצל 2D/3D, K=V קשורים, QK/V-Norm, LayerScale וקטורי, הטיות linear/FFN/router/head), בנוסף לתמיכה מקורית ב-`qwen4exp` (Hyper-Connections, QSA `kpool=4`, GDN `sigmoid`, PLE N-Gram), Muse-Glimmer ATEM (`--reasoning off` + שומר תקציב הנמקה בטוח ל-UTF-8 `ReasoningBudgetGuard`), קשב לטנטי משותף ל-KV מסוג `INK2LAT2`/`CISA` + `Ink2RoutingConveyor` ותמיכה מאומתת ב-NVIDIA Nemotron-3.5 (`nemotron_h_moe`) ו-DFlash (`dflash`), Llama 2/3/4, Mistral/Ministral-3/Mixtral, Phi-3/4, Qwen 2/2.5/3/3.5/4, LLM-jp 4.1 Thinking, MiniCPM5 MoE, PLaMo-3, Inkling-2/Loop, Gemma 2/3/4, DeepSeek V2/V3/R1, LFM2/2.5/3, Granite 3/4/5, PrismML `Ternary-Bonsai` (`PTQ1_0` + FWHT), BitNet b1.58 (`I2_S`), GPT-2, BERT, RWKV (גם ב-Pure-JS וגם ב-Pure-Rust) |
+| קוונטיזציה (39 פורמטי GGUF) | 39 פורמטי קוונטיזציה של GGUF כולל `F32`, `F16`, `BF16`, `F8_E4M3`, `F8_E5M2`, `I8`, `Q8_0`, `Q8_1`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q1_0`, `Q2_0`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `Q8_K`, `IQ4_NL`, `IQ4_XS`, `IQ3_XXS`, `IQ3_S`, `IQ2_XXS`, `IQ2_XS`, `IQ2_S`, `IQ1_S`, `IQ1_M`, `TQ1_0`, `TQ2_0`, `I2_S`, `PTQ1_0`, `FQ4_G256`, `MXFP4`, `NVFP4` (עם שדות נלווים `.scale`/`.input_scale`) ו-`Q2_0_g64` (15 טיפוסי קידוד + 9 מתכוני דיוק מעורב `QUANT_RECIPES`; 21 טיפוסי `#![no_std]` ב-UEFI) |
 | פורמטים ואחסון | `.gguf` (כולל הזרמה מרובת-חלקים `-NNNNN-of-NNNNN` ו-OPFS), `.safetensors`, מכולות היררכיות `.photon` v1, `llama2.c .bin`, ראייה ממוחשבת GGUF `mmproj` ב-Pure-JS וב-Pure-Rust (`gemma4uv` / `qwen3vl_merger` / Pixtral / LFM3-VL, מפענח PNG/BMP/PPM ללא crates), אודיו WAV/Log-Mel |
-| האצה ו-KV | Pure-JS: 85 צינורות WebGPU WGSL בהידור עצל, 42 גרעיני WASM SIMD128 מוטמעים, `WorkerPool` ללא נעילות; Pure-Rust Zero-Crate Multi-GPU: NVIDIA CUDA PTX 7.0 (`dp4a`, חומרת Tensor Core MMA `m16n8k16`, CUDA Graph Capture), Vulkan 1.1+ SPIR-V 1.3 Compute (AMD/Intel/NVIDIA), Apple Metal MSL (macOS), AVX-512 VNNI / AVX2+FMA+F16C / NEON DotProd; מטמון KV מסוג `f16`/`q8`/`k8v4` ותמונות מצב KV ב-SSD מסוג `NJKV2` |
-| ממשקי API ברמה גבוהה, אימון ו-MCP | `createEngine` ו-`--serve` תואמי OpenAI (Continuous Batching `GET /v1/batch/stats`, תמיכה מקורית ב-`tools`/`tool_calls`, פענוח ספקולטיבי עצמאי ו-Gemma-4 `nextn` MTP/DFlash), שרת ולקוח MCP 2025-03-26 (`--mcp-server`, `POST /mcp`, `nanojsllm mcp-server`, `createMcpClient`), מאמן QLoRA/DoRA ב-Pure-Rust (`--train-lora`, AdamW + RSLoRA + LoRA+ + ייצוא PEFT/GGUF), `pipeline()` תואם Transformers.js, אימון מאפס (`Value`, `createMicroGPT`) |
+| האצה ו-KV | Pure-JS: 85 צינורות WebGPU WGSL בהידור עצל, 42 גרעיני WASM SIMD128 מוטמעים, `WorkerPool` ללא נעילות; Pure-Rust Zero-Crate Multi-GPU: NVIDIA CUDA PTX 7.0 (`dp4a`, ליבות CUDA SM86+ INT8 Tensor Core `mma.sync.aligned.m16n8k32`, חומרת Tensor Core MMA `m16n8k16`, זרם `copy_stream` אסינכרוני, בנק VRAM ל-MoE מפוצל Permanent/Dynamic ב-8 מחלקות `CRF-LRU`, אורקל ניתוב בין-שכבתי Cross-Layer `Q4O3` Routing Oracle, CUDA Graph Capture), Vulkan 1.1+ SPIR-V 1.3 Compute (AMD/Intel/NVIDIA), Apple Metal MSL (macOS), AVX-512 VNNI / AVX2+FMA+F16C / NEON DotProd; מטמון KV מדורג BasinKV 4.5-bit `NVFP4` + אינדוקס בלוקים קרים `SPHERE_INT4` + לוחות עצלים CUDA `NVFP4`, וכן מטמון KV מסוג `f16`/`q8`/`k8v4` ותמונות מצב KV ב-SSD מסוג `NJKV2` |
+| ממשקי API ברמה גבוהה, אימון ו-MCP | `createEngine` ו-`--serve` תואמי OpenAI (Continuous Batching `GET /v1/batch/stats`, תמיכה מקורית ב-`tools`/`tool_calls`, חבילת פענוח ספקולטיבי: `NgramModPool` לכל חריץ, `NgramMapK4V`, `CodePhaseGate`, `DFlash-2` עם קונבולוציה דו-שלבית + בורר דו-ליניארי + טבעת 2304, `DSparkMarkovHead`, `SoloSpec` (`3D+2`), `ChainedSpecDrafter`, אימות הסתברותי מדויק ו-Gemma-4 `nextn` MTP), טלמטריית NVML ללא השהיה כל 2 שניות (`/v1/telemetry`, `/betelgeuse/telemetry`, נקודת קצה מאומתת `POST /v1/telemetry/profile`), שרת ולקוח MCP 2025-03-26 (`--mcp-server`, `POST /mcp`, `nanojsllm mcp-server`, `createMcpClient`), מאמן QLoRA/DoRA ב-Pure-Rust (`--train-lora`, AdamW + RSLoRA + LoRA+ + ייצוא PEFT/GGUF), `pipeline()` תואם Transformers.js, אימון מאפס (`Value`, `createMicroGPT`) |
 | עורך מודלים | ייצוא `.gguf` / `.safetensors` (`F32`/`F16`/`BF16`/`FP8` + מפוצל לחלקים) במעבר יחיד ובהזרמה מעל 2 GB, גיבוי בזיכרון וב-IndexedDB (CRC32/SHA-256), ביטול/ביצוע מחדש (Undo/Redo), קוונטיזציה מחדש ל-15 טיפוסים + 9 מתכונים ו-imatrix, עריכת שכבות ו-`frankenmerge`, מיזוג Linear/SLERP/TIES/DARE/Model Stock/DELLA, SVD `extractLoRA`, `abliterate`, `inspectLoRA`, `diffModels`, LoRA/DoRA נייד (`finetuneLoRA`, `exportLoRA`, `applyLoRA`, `mergeLoRAs`, `resizeLoRA`) וערמה דינמית בזמן ריצה של Multi-LoRA/DoRA ללא שינוי המודל |
 | ריבוי מודלים ומדיה חיה | RAG היברידי לא מקוון (BM25 + Dense + RRF + טוען תיקיות), מטמון סמנטי LRU בזמן O(1), Speculative Decoding, טוען מרובה-מודלים, Adaptive Replica Pool, Model Council (`createModelCouncil`), קלט קולי/הקלטת WAV/TTS/מצלמת רשת (`createLiveMedia`) |
-| אבטחה | דחיית `.pt` / `.pkl` לפני הפענוח, הצפנת מודלים AES-256-GCM, מחסום 5 שכבות נגד הזרקות prompt/RAG/tool (`createInjectionBarrier`), הרצה מבודדת realm ב-`runJsSandboxAsync`, חומת אש למידע אישי PII (`createPrivacyFirewall`), סביבת עבודה מוקשחת עבור `nanojsllm serve` / MCP / Pure-Rust (חסימת קישורים סמליים, ADS והתקנים שמורים, ארגז חול תחום, הגנת loopback SSRF/CRLF, עדכונים אטומיים ב-HTTPS בלבד) ואימות UEFI מסוג PE32+/GPT/FAT32/SHA-256 ([`SECURITY.md`](../SECURITY.md)) |
+| אבטחה | דחיית `.pt` / `.pkl` לפני הפענוח, הצפנת מודלים AES-256-GCM, מחסום 5 שכבות נגד הזרקות prompt/RAG/tool (`createInjectionBarrier`), הרצה מבודדת realm ב-`runJsSandboxAsync`, חומת אש למידע אישי PII (`createPrivacyFirewall`), שומר רישום נקודות קצה לכל משתמש בטוח נגד קישורים סמליים `EndpointRegistryGuard`, סבב הקשחה אדברסריאלי של צוות אדום ל-56 באגים, סביבת עבודה מוקשחת עבור `nanojsllm serve` / MCP / Pure-Rust (חסימת קישורים סמליים, ADS והתקנים שמורים, ארגז חול תחום, הגנת loopback SSRF/CRLF, עדכונים אטומיים ב-HTTPS בלבד) ואימות UEFI מסוג PE32+/GPT/FAT32/SHA-256 ([`SECURITY.md`](../SECURITY.md)) |
 
 ## התחלה מהירה
 
@@ -106,7 +106,7 @@ npm run build
 
 ## הרצה מקומית Pure-Rust ללא Node ו-Bare-Metal UEFI (`nanojsllm-shell` / `BOOTX64.EFI`)
 
-הריצו את כל מנוע הדפדפן השולחני בעל 7 הכרטיסיות, ממשק שורת הפקודה להסקה, שרת OpenAI, שרת MCP 2025-03-26, מאמן QLoRA/DoRA, רשת RAG/Workspace/Editor/Council המקומית ובונה תמונת מערכת ההפעלה `#![no_std]` bare-metal UEFI (`BOOTX64.EFI`, 748.0 KB, מנוע PCIe GPU אוניברסלי bare-metal מרובה יצרנים, מקלדת מאוחדת `SimpleTextInputEx`+COM1 VT100+PS/2 `i8042`, עכבר/מגע `SimplePointer`+`AbsolutePointer`+PS/2 IntelliMouse ומיפוי חי `EFI_USB_IO_PROTOCOL` + סריקת USB hot-plug חוזרת לאחר האתחול) עם 0 Node.js, 0 Chrome ו-0 Cargo crates חיצוניים (מאומת על Windows, Linux x86_64 Docker ללא `node`, ואתחול חי בקושחת QEMU/OVMF UEFI עם dual-GPU + xHCI USB/PS2 — ראו [`shell/README.md`](../shell/README.md) ו-[`uefi/README.he.md`](uefi/README.he.md) למדריכי אתחול מלאים ב-USB/QEMU/Docker ופקודות Ring-0):
+הריצו את כל מנוע הדפדפן השולחני בעל 7 הכרטיסיות, ממשק שורת הפקודה להסקה, שרת OpenAI, שרת MCP 2025-03-26, מאמן QLoRA/DoRA, רשת RAG/Workspace/Editor/Council המקומית ובונה תמונת מערכת ההפעלה `#![no_std]` bare-metal UEFI (`BOOTX64.EFI`, `700 KB` Linux / `901 KB` Windows PE32+, 21 טיפוסי `#![no_std]`, מנוע PCIe GPU אוניברסלי bare-metal מרובה יצרנים, מקלדת מאוחדת `SimpleTextInputEx`+COM1 VT100+PS/2 `i8042`, עכבר/מגע `SimplePointer`+`AbsolutePointer`+PS/2 IntelliMouse ומיפוי חי `EFI_USB_IO_PROTOCOL` + סריקת USB hot-plug חוזרת לאחר האתחול) עם 0 Node.js, 0 Chrome ו-0 Cargo crates חיצוניים (מאומת על Windows, Linux x86_64 Docker ללא `node`, ואתחול חי בקושחת QEMU/OVMF UEFI עם dual-GPU + xHCI USB/PS2 — ראו [`shell/README.md`](../shell/README.md) ו-[`uefi/README.he.md`](uefi/README.he.md) למדריכי אתחול מלאים ב-USB/QEMU/Docker ופקודות Ring-0):
 
 ```bash
 ./nanojsllm-shell                                         # ממשק Win32 GUI / Unix TUI עם 7 כרטיסיות ו-30 שפות (0 Chrome, 0 Node)
@@ -121,14 +121,15 @@ npm run build
 ## בדיקות ומדדי ביצועים
 
 ```bash
-cargo test --manifest-path shell/Cargo.toml  # 65 בדיקות יחידה ותיעוד ב-Pure-Rust (55 lib + 9 bin + 1 doc, 0 אזהרות ב-Windows וב-Linux, 0 Node)
-cargo test --manifest-path uefi/Cargo.toml   # 10 בדיקות #![no_std] bare-metal UEFI ל-SIMD/GPU/Input/USB/PS2/מנוע/דרייבר (0 אזהרות)
-npm test                                     # 129 חבילות בדיקות JS + בדיקת קישורים סטטית ל-126 ייצואים + בדיקות MCP
+cargo test --manifest-path shell/Cargo.toml  # 109 בדיקות Pure-Rust (97 lib + 11 bin + 1 doc, 0 אזהרות עם RUSTFLAGS="-D warnings", 0 Node)
+cargo test --manifest-path uefi/Cargo.toml   # 12 בדיקות #![no_std] bare-metal UEFI (21 טיפוסי #![no_std], 0 אזהרות)
+npm test                                     # 129 חבילות בדיקות JS + 126 ייצואים סטטיים + 85 צינורות WGSL בהידור עצל + בדיקות MCP
+npm run test:diff                            # בדיקה דיפרנציאלית תלת-שכבתית של Golden Logits בין סביבות ריצה (js_vs_rust=3.13e-6, js_vs_uefi=4.53e-6, rust_vs_uefi=2.90e-6)
 npm run verify:bindings                      # בדיקת קישורים סטטית עבור CJS/ESM/subpath/d.ts/WGSL
 npm run eval                                 # הערכת איכות דו-לשונית JP/EN
 npm run bench                                # מהירות הסקה ודיוק קוונטיזציה
 npm run demo                                 # הדגמת Node.js אופציונלית
-npm run verify:watermark                     # אימות מקוריות Ed25519
+npm run verify:watermark                     # אימות סימני מים Ed25519 עבור 29 קבצים (53 שכבות)
 ```
 
 תפוקת CPU ייחוס על המודלים המובנים (`goldenMaxErr = 0`):
@@ -143,10 +144,10 @@ npm run verify:watermark                     # אימות מקוריות Ed25519
 
 כל 29 קובצי המקור/HTML (53 שכבות) ו-3 המודלים המובנים (9 שכבות) נושאים סימני מים פסיביים של ASCII Ed25519 (`PROVENANCE.json`):
 
-- גרסה: `2.0.0` (`2026-12-17`, ראו [`RELEASE_NOTES.md`](../RELEASE_NOTES.md), [`CHANGELOG.md`](../CHANGELOG.md) ו-[`VERIFIED_MODELS.md`](../VERIFIED_MODELS.md))
+- גרסה: `v2.0.0` (`2026-12-22`, ראו [`RELEASE_NOTES.md`](../RELEASE_NOTES.md), [`CHANGELOG.md`](../CHANGELOG.md) ו-[`VERIFIED_MODELS.md`](../VERIFIED_MODELS.md))
 - מחבר: `kk9287lo` (הידוע גם כ-`Phoenix_APT`)
-- Build ID: `8ecbf50f3ca26b5ee89e5a3c766ee0c8`
-- מפתח ציבורי Ed25519: `024d01f208ea3360519264ba794a30956aec267212915c08118454664c5c528f`
+- Build ID: `a650428bdcc04aa44b93be76df2b7ccd`
+- מפתח ציבורי Ed25519: `1c658d7c9ecc62ed248903ce8c2c10cf2fd7444d4a50567a93ed46db3c0bf5a5`
 
 ## תמיכה
 
@@ -154,4 +155,4 @@ npm run verify:watermark                     # אימות מקוריות Ed25519
 
 ## רישיון
 
-MPL-2.0 © 2026 kk9287lo (Phoenix_APT)
+MPL-2.0 Copyright 2026 kk9287lo (Phoenix_APT)
