@@ -28251,7 +28251,16 @@
   };
 
   /* ---- AES-256-GCM 暗号化モデル (Web Crypto API: PBKDF2-SHA256 + AES-256-GCM, Header 'NJENC1') ---- */
-  const _getCrypto = () => (typeof globalThis !== 'undefined' && globalThis.crypto && globalThis.crypto.subtle) ? globalThis.crypto : null;
+  const _getCrypto = () => {
+    if (typeof globalThis !== 'undefined' && globalThis.crypto && globalThis.crypto.subtle) return globalThis.crypto;
+    if (typeof require === 'function') {
+      try {
+        const nc = require('node:crypto');
+        if (nc && nc.webcrypto && nc.webcrypto.subtle) return nc.webcrypto;
+      } catch (_) {}
+    }
+    return null;
+  };
   const encryptModel = async (src, passphrase, opt) => {
     opt = opt || {};
     const cr = _getCrypto();
@@ -41240,4 +41249,4 @@
   if (typeof module !== 'undefined' && module.exports) module.exports = CN;
 })(typeof self !== 'undefined' ? self : typeof window !== 'undefined' ? window : typeof globalThis !== 'undefined' ? globalThis : this);
 
-/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiI0OTdlZDNkODgxYmVmYmUyNmI1NDA5OGNiMWE5MzI5ZiIsImNvbnRlbnRfc2hhMjU2IjoiZDgxM2RmYjg2MzZjMjAxZTVkODgyNzBkZTY5NDJlMjJhZDdhMWE2YmZlOThlZWY3OTJlM2YzNmQxODQ0NDdjZSIsImZpbGUiOiJuYW5vanNsbG0uanMiLCJmb3JtYXQiOiJuYW5vanNsbG0tcHJvdmVuYW5jZS12MSIsInB1YmxpY19rZXkiOiI5OGQ4MTk1Y2VkM2QxNDExNTdmZTg4ZjgzMzc3ZTU3OGU5YmRjNDg0ODkyNTRhNGM4YmJmMDVjZjUyNDcyMmJhIiwic2lnbmF0dXJlIjoiZTdmM2M5MTMyZDZkYzEwMTk4ODgwZmQ3MjM0YjYxYTgxMmRkNzVlMDY2YTI1YmM2Y2IxNmJjZDE2OTNkNGU3MDc1MDU3NTNmNmE2NzI4YmI2N2RlYWE4OWU0M2Y2MDUxZTRmNGZlN2FhN2U0MTgzODJiNjFmNzIxZWUyZTJhMGEifQ */
+/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJkYWE3Y2Q5YTcwNTlhYTYyZWJmM2Y0M2EwN2U4NzZjZSIsImNvbnRlbnRfc2hhMjU2IjoiZmRjZTM4ZDEwMzE5MDc1ZGU2MGU4YmRlYmUyYWI0MDgzOGEyYmNiOGMzOGIzMzUwM2FkZDdhMmVmN2FiYTI0ZCIsImZpbGUiOiJuYW5vanNsbG0uanMiLCJmb3JtYXQiOiJuYW5vanNsbG0tcHJvdmVuYW5jZS12MSIsInB1YmxpY19rZXkiOiJhY2UwN2FjN2UzNGE4NTcyNmUxZTg5ODZjMjYzYmNhOWJlYTMwYTY4ODUzMWM5M2QzODM2MjFmZDcyZWFhOThhIiwic2lnbmF0dXJlIjoiZDdiOWJlOThjNjY1NWNmMjk1MDBlYjg4ZjQ4YzA0MmM3OGUxY2JjMjRkOWQwNWVmNWY5OWYxOWRiZmZjYTM0M2Q0MDdmYmNlNjJlOWExYTdmZTg5Zjc2ZTcwNGM2MWFlZjE1ZGM4NzA5NzQ2Y2U1NWY5OTM1ZDU5YzI5NzhhMGUifQ */

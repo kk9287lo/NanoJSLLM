@@ -24988,7 +24988,16 @@
   };
 
   /* ---- AES-256-GCM 暗号化モデル (Web Crypto API: PBKDF2-SHA256 + AES-256-GCM, Header 'NJENC1') ---- */
-  const _getCrypto = () => (typeof globalThis !== 'undefined' && globalThis.crypto && globalThis.crypto.subtle) ? globalThis.crypto : null;
+  const _getCrypto = () => {
+    if (typeof globalThis !== 'undefined' && globalThis.crypto && globalThis.crypto.subtle) return globalThis.crypto;
+    if (typeof require === 'function') {
+      try {
+        const nc = require('node:crypto');
+        if (nc && nc.webcrypto && nc.webcrypto.subtle) return nc.webcrypto;
+      } catch (_) {}
+    }
+    return null;
+  };
   const encryptModel = async (src, passphrase, opt) => {
     opt = opt || {};
     const cr = _getCrypto();
@@ -27927,4 +27936,4 @@
   };
 
 
-/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiI0OTdlZDNkODgxYmVmYmUyNmI1NDA5OGNiMWE5MzI5ZiIsImNvbnRlbnRfc2hhMjU2IjoiYTZmNmUzZjJiNTgxZmJiMTBiYTNhMTNhNjVjMmNjNGNkZWU5ZTQ1NjI3OWZjZjZiZWRmODBlMmFjNjkyNzRmZCIsImZpbGUiOiJzcmMvZW5naW5lLmpzIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiOThkODE5NWNlZDNkMTQxMTU3ZmU4OGY4MzM3N2U1NzhlOWJkYzQ4NDg5MjU0YTRjOGJiZjA1Y2Y1MjQ3MjJiYSIsInNpZ25hdHVyZSI6ImZkZDIyMjlkMTI5NzQwMmFlMDkyODBjNjZmZDZkZjYzNDdiM2JkMTJlNzg1M2UzMzQ4YmJmODAxNTgyN2UzYzZhZjdjMzE5ZGMyZDczM2NhNDc1NDQxODgxZmY4NDQ3OWJmYTVkZmM4OTRhMzZmOGEwNGNiY2QxMDIyMDAzMzA3In0 */
+/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJkYWE3Y2Q5YTcwNTlhYTYyZWJmM2Y0M2EwN2U4NzZjZSIsImNvbnRlbnRfc2hhMjU2IjoiNDYwYmNkNDgyMGFiYzZkOGYwN2YxYWYxZjBhMTJiMDA4YWQ5ZGQ1YzkwMjZjM2Y2Zjk0YzEzM2ZiZTY5ZTAxMSIsImZpbGUiOiJzcmMvZW5naW5lLmpzIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiYWNlMDdhYzdlMzRhODU3MjZlMWU4OTg2YzI2M2JjYTliZWEzMGE2ODg1MzFjOTNkMzgzNjIxZmQ3MmVhYTk4YSIsInNpZ25hdHVyZSI6ImU4NzM5NDIyYmNhNDc5NDE2YTRkMmNjYmNmNzE5ZGJmNTM0OTZiMTYyZjI0OTg4NDg1ZWZlY2VmOGZmMzk2Mjg0YzcyZjc4OWE5OWY5ZmM0M2YxZTk5Y2MzNzVhZmUyOWM5YjNlMzU2ODcwOWU4ZjQzNmVhY2IxNjE0OTY3YjBhIn0 */

@@ -146,8 +146,8 @@ All 29 source/HTML files (53 layers) and 3 bundled models (9 layers) carry passi
 
 - Version: `2.0.0` (`2026-12-22`, see [`RELEASE_NOTES.md`](RELEASE_NOTES.md), [`CHANGELOG.md`](CHANGELOG.md), and [`VERIFIED_MODELS.md`](VERIFIED_MODELS.md))
 - Author: `kk9287lo` (a.k.a. `Phoenix_APT`)
-- Build ID: `497ed3d881befbe26b54098cb1a9329f`
-- Ed25519 Public Key: `98d8195ced3d141157fe88f83377e578e9bdc48489254a4c8bbf05cf524722ba`
+- Build ID: `daa7cd9a7059aa62ebf3f43a07e876ce`
+- Ed25519 Public Key: `ace07ac7e34a85726e1e8986c263bca9bea30a688531c93d383621fd72eaa98a`
 
 ## Support
 

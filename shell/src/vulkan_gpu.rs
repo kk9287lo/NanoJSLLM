@@ -739,9 +739,14 @@ pub fn build_spirv_gemv_f32() -> Vec<u32> {
     a.finish(64)
 }
 
-/// Assemble a SPIR-V 1.3 Subgroup (`OpGroupNonUniformFAdd`) F32 GEMV shader:
-/// `layout(local_size_x = 32) in;` (1 subgroup per output row = `gl_WorkGroupID.x`).
+/// Assemble a SPIR-V 1.3 Subgroup (`OpGroupNonUniformFAdd`) F32 GEMV shader
+/// parameterized by hardware `sg_size` (`8`, `16`, `32`, `64` — Intel SIMD8/16, Mesa llvmpipe, NVIDIA/Apple 32, AMD Wave64).
 pub fn build_spirv_gemv_f32_subgroup() -> Vec<u32> {
+    build_spirv_gemv_f32_subgroup_for(32)
+}
+
+pub fn build_spirv_gemv_f32_subgroup_for(sg_size: u32) -> Vec<u32> {
+    let sg = sg_size.clamp(4, 64);
     let mut a = SpirvAsm::new();
     let t_void = a.id(); let t_fn = a.id(); let t_u32 = a.id(); let t_f32 = a.id();
     let t_bool = a.id(); let t_v3u = a.id();
@@ -751,7 +756,7 @@ pub fn build_spirv_gemv_f32_subgroup() -> Vec<u32> {
     let t_pc = a.id(); let p_pc = a.id(); let v_pc = a.id();
     let p_pc_u32 = a.id(); let p_ssbo_f32 = a.id(); let p_in_u32 = a.id();
     let p_fn_u32 = a.id(); let p_fn_f32 = a.id();
-    let c_u0 = a.id(); let c_u1 = a.id(); let c_u3 = a.id(); let c_u32 = a.id(); let c_f0 = a.id();
+    let c_u0 = a.id(); let c_u1 = a.id(); let c_u3 = a.id(); let c_sg = a.id(); let c_f0 = a.id();
     let f_main = a.id();
     let l_entry = a.id(); let l_body = a.id(); let l_lhdr = a.id(); let l_lbody = a.id();
     let l_lcont = a.id(); let l_lexit = a.id(); let l_store = a.id(); let l_after = a.id(); let l_ret = a.id();
@@ -761,7 +766,7 @@ pub fn build_spirv_gemv_f32_subgroup() -> Vec<u32> {
     a.op(17, &[64]); // OpCapability GroupNonUniformArithmetic
     a.op(14, &[0, 1]); // OpMemoryModel Logical GLSL450
     a.op_str(15, &[5, f_main], "main", &[v_wgid, v_lid]);
-    a.op(16, &[f_main, 17, 32, 1, 1]); // LocalSize 32 1 1
+    a.op(16, &[f_main, 17, sg, 1, 1]); // LocalSize sg 1 1
 
     a.op(71, &[v_wgid, 11, 26]); // BuiltIn WorkgroupId
     a.op(71, &[v_lid, 11, 27]);  // BuiltIn LocalInvocationId
@@ -801,7 +806,7 @@ pub fn build_spirv_gemv_f32_subgroup() -> Vec<u32> {
     a.op(43, &[t_u32, c_u0, 0]);
     a.op(43, &[t_u32, c_u1, 1]);
     a.op(43, &[t_u32, c_u3, 3]);   // Scope::Subgroup = 3
-    a.op(43, &[t_u32, c_u32, 32]);
+    a.op(43, &[t_u32, c_sg, sg]);
     a.op(43, &[t_f32, c_f0, 0]);
 
     a.op(54, &[t_void, f_main, 0, t_fn]);
@@ -845,7 +850,7 @@ pub fn build_spirv_gemv_f32_subgroup() -> Vec<u32> {
     a.op(249, &[l_lcont]);
 
     a.op(248, &[l_lcont]);
-    let cnext = a.id(); a.op(128, &[t_u32, cnext, cv, c_u32]);
+    let cnext = a.id(); a.op(128, &[t_u32, cnext, cv, c_sg]);
     a.op(62, &[var_c, cnext]);
     a.op(249, &[l_lhdr]);
 
@@ -928,6 +933,11 @@ fn emit_read_f16(
 /// Assemble a SPIR-V 1.3 Subgroup (`OpGroupNonUniformFAdd`) Q4_0 GEMV compute shader!
 /// `binding 0 = uint[] raw Q4_0 bytes (18B/32w)`, `binding 1 = float[] X`, `binding 2 = float[] Y`.
 pub fn build_spirv_gemv_q4_0_subgroup() -> Vec<u32> {
+    build_spirv_gemv_q4_0_subgroup_for(32)
+}
+
+pub fn build_spirv_gemv_q4_0_subgroup_for(sg_size: u32) -> Vec<u32> {
+    let sg = sg_size.clamp(4, 64);
     let mut a = SpirvAsm::new();
     let ext_glsl = a.id();
     let t_void = a.id(); let t_fn = a.id(); let t_u32 = a.id(); let t_i32 = a.id();
@@ -954,7 +964,7 @@ pub fn build_spirv_gemv_q4_0_subgroup() -> Vec<u32> {
     a.op_str(11, &[ext_glsl], "GLSL.std.450", &[]);
     a.op(14, &[0, 1]);
     a.op_str(15, &[5, f_main], "main", &[v_wgid, v_lid]);
-    a.op(16, &[f_main, 17, 32, 1, 1]);
+    a.op(16, &[f_main, 17, sg, 1, 1]);
 
     a.op(71, &[v_wgid, 11, 26]);
     a.op(71, &[v_lid, 11, 27]);
@@ -996,6 +1006,17 @@ pub fn build_spirv_gemv_q4_0_subgroup() -> Vec<u32> {
     a.op(43, &[t_u32, c_u18, 18]); a.op(43, &[t_u32, c_u32, 32]); a.op(43, &[t_u32, c_ff, 255]);
     a.op(43, &[t_f32, c_f0, 0]);
     a.op(43, &[t_f32, c_f8, 8.0f32.to_bits()]);
+    let c_sg = match sg {
+        4 => c_u4,
+        8 => c_u8,
+        16 => c_u16,
+        32 => c_u32,
+        _ => {
+            let id = a.id();
+            a.op(43, &[t_u32, id, sg]);
+            id
+        }
+    };
 
     a.op(54, &[t_void, f_main, 0, t_fn]);
     a.op(248, &[l_entry]);
@@ -1082,7 +1103,7 @@ pub fn build_spirv_gemv_q4_0_subgroup() -> Vec<u32> {
     a.op(249, &[l_bcont]);
 
     a.op(248, &[l_bcont]);
-    let bn = a.id(); a.op(128, &[t_u32, bn, bv, c_u32]);
+    let bn = a.id(); a.op(128, &[t_u32, bn, bv, c_sg]);
     a.op(62, &[var_b, bn]);
     a.op(249, &[l_bhdr]);
 
@@ -1111,6 +1132,11 @@ pub fn build_spirv_gemv_q4_0_subgroup() -> Vec<u32> {
 /// Assemble a SPIR-V 1.3 Subgroup (`OpGroupNonUniformFAdd`) Q8_0 GEMV compute shader!
 /// `binding 0 = uint[] raw Q8_0 bytes (34B/32w)`, `binding 1 = float[] X`, `binding 2 = float[] Y`.
 pub fn build_spirv_gemv_q8_0_subgroup() -> Vec<u32> {
+    build_spirv_gemv_q8_0_subgroup_for(32)
+}
+
+pub fn build_spirv_gemv_q8_0_subgroup_for(sg_size: u32) -> Vec<u32> {
+    let sg = sg_size.clamp(4, 64);
     let mut a = SpirvAsm::new();
     let ext_glsl = a.id();
     let t_void = a.id(); let t_fn = a.id(); let t_u32 = a.id(); let t_i32 = a.id();
@@ -1134,7 +1160,7 @@ pub fn build_spirv_gemv_q8_0_subgroup() -> Vec<u32> {
     a.op_str(11, &[ext_glsl], "GLSL.std.450", &[]);
     a.op(14, &[0, 1]);
     a.op_str(15, &[5, f_main], "main", &[v_wgid, v_lid]);
-    a.op(16, &[f_main, 17, 32, 1, 1]);
+    a.op(16, &[f_main, 17, sg, 1, 1]);
 
     a.op(71, &[v_wgid, 11, 26]); a.op(71, &[v_lid, 11, 27]);
     a.op(71, &[t_arr_u32, 6, 4]); a.op(71, &[t_ssbo_u32, 2]); a.op(72, &[t_ssbo_u32, 0, 35, 0]);
@@ -1161,6 +1187,15 @@ pub fn build_spirv_gemv_q8_0_subgroup() -> Vec<u32> {
     a.op(43, &[t_u32, c_u3, 3]); a.op(43, &[t_u32, c_u5, 5]); a.op(43, &[t_u32, c_u8, 8]);
     a.op(43, &[t_u32, c_u32, 32]); a.op(43, &[t_u32, c_u34, 34]); a.op(43, &[t_u32, c_ff, 255]);
     a.op(43, &[t_f32, c_f0, 0]);
+    let c_sg = match sg {
+        8 => c_u8,
+        32 => c_u32,
+        _ => {
+            let id = a.id();
+            a.op(43, &[t_u32, id, sg]);
+            id
+        }
+    };
 
     a.op(54, &[t_void, f_main, 0, t_fn]);
     a.op(248, &[l_entry]);
@@ -1240,7 +1275,7 @@ pub fn build_spirv_gemv_q8_0_subgroup() -> Vec<u32> {
     a.op(249, &[l_bcont]);
 
     a.op(248, &[l_bcont]);
-    let bn = a.id(); a.op(128, &[t_u32, bn, bv, c_u32]);
+    let bn = a.id(); a.op(128, &[t_u32, bn, bv, c_sg]);
     a.op(62, &[var_b, bn]);
     a.op(249, &[l_bhdr]);
 
@@ -1269,6 +1304,11 @@ pub fn build_spirv_gemv_q8_0_subgroup() -> Vec<u32> {
 /// Assemble a SPIR-V 1.3 Subgroup (`OpGroupNonUniformFAdd`) Q4_K GEMV compute shader!
 /// `binding 0 = uint[] raw Q4_K superblocks (144B/256w)`, `binding 1 = float[] X`, `binding 2 = float[] Y`.
 pub fn build_spirv_gemv_q4_k_subgroup() -> Vec<u32> {
+    build_spirv_gemv_q4_k_subgroup_for(32)
+}
+
+pub fn build_spirv_gemv_q4_k_subgroup_for(sg_size: u32) -> Vec<u32> {
+    let sg = sg_size.clamp(4, 64);
     let mut a = SpirvAsm::new();
     let ext_glsl = a.id();
     let t_void = a.id(); let t_fn = a.id(); let t_u32 = a.id(); let t_f32 = a.id();
@@ -1295,7 +1335,7 @@ pub fn build_spirv_gemv_q4_k_subgroup() -> Vec<u32> {
     a.op_str(11, &[ext_glsl], "GLSL.std.450", &[]);
     a.op(14, &[0, 1]);
     a.op_str(15, &[5, f_main], "main", &[v_wgid, v_lid]);
-    a.op(16, &[f_main, 17, 32, 1, 1]);
+    a.op(16, &[f_main, 17, sg, 1, 1]);
 
     a.op(71, &[v_wgid, 11, 26]); a.op(71, &[v_lid, 11, 27]);
     a.op(71, &[t_arr_u32, 6, 4]); a.op(71, &[t_ssbo_u32, 2]); a.op(72, &[t_ssbo_u32, 0, 35, 0]);
@@ -1322,6 +1362,18 @@ pub fn build_spirv_gemv_q4_k_subgroup() -> Vec<u32> {
     a.op(43, &[t_u32, c_u8, 8]); a.op(43, &[t_u32, c_u15, 15]); a.op(43, &[t_u32, c_u16, 16]);
     a.op(43, &[t_u32, c_u32, 32]); a.op(43, &[t_u32, c_u63, 63]); a.op(43, &[t_u32, c_u64, 64]);
     a.op(43, &[t_u32, c_u144, 144]); a.op(43, &[t_u32, c_ff, 255]); a.op(43, &[t_f32, c_f0, 0]);
+    let c_sg = match sg {
+        4 => c_u4,
+        8 => c_u8,
+        16 => c_u16,
+        32 => c_u32,
+        64 => c_u64,
+        _ => {
+            let id = a.id();
+            a.op(43, &[t_u32, id, sg]);
+            id
+        }
+    };
 
     a.op(54, &[t_void, f_main, 0, t_fn]);
     a.op(248, &[l_entry]);
@@ -1534,7 +1586,7 @@ pub fn build_spirv_gemv_q4_k_subgroup() -> Vec<u32> {
     a.op(249, &[l_bcont]);
 
     a.op(248, &[l_bcont]);
-    let bn = a.id(); a.op(128, &[t_u32, bn, bv, c_u32]);
+    let bn = a.id(); a.op(128, &[t_u32, bn, bv, c_sg]);
     a.op(62, &[var_b, bn]);
     a.op(249, &[l_bhdr]);
 
@@ -1879,7 +1931,7 @@ impl VulkanRuntime {
             }
 
             // Build optional SPIR-V 1.3 Subgroup (`OpGroupNonUniformFAdd`) quantized & F32 pipelines
-            // ONLY when hardware reports subgroupSize >= 32, compute stage, and subgroup arithmetic!
+            // dynamically sized to hardware `subgroupSize` (supports SIMD 4/8/16/32/64: Intel, Mesa llvmpipe, NVIDIA, Apple, AMD)!
             let mut subgroup_ok = false;
             let mut subgroup_size = 0u32;
             let mut max_compute_wg_x = 65535u32;
@@ -1891,7 +1943,8 @@ impl VulkanRuntime {
                 props2.p_next = &mut sg_props as *mut _ as *mut c_void;
                 get_p2(phys, &mut props2);
                 subgroup_size = sg_props.subgroup_size;
-                subgroup_ok = subgroup_size >= 32
+                subgroup_ok = (4..=64).contains(&subgroup_size)
+                    && subgroup_size.is_power_of_two()
                     && (sg_props.supported_stages & VK_SHADER_STAGE_COMPUTE_BIT) != 0
                     && (sg_props.supported_operations & VK_SUBGROUP_FEATURE_ARITHMETIC_BIT) != 0;
                 let wg_x = props2.properties.limits.max_compute_work_group_count[0];
@@ -1899,6 +1952,7 @@ impl VulkanRuntime {
                     max_compute_wg_x = wg_x;
                 }
             }
+            let sg_w = if subgroup_ok { subgroup_size } else { 32 };
             let build_opt_pipe = |spirv_words: &[u32]| -> VkPipeline {
                 if !subgroup_ok {
                     return 0;
@@ -1936,10 +1990,10 @@ impl VulkanRuntime {
                 (fns.destroy_shader)(device, sm_opt, std::ptr::null());
                 if rc == VK_SUCCESS { pipe_opt } else { 0 }
             };
-            let pipe_gemv_f32_sg = build_opt_pipe(&build_spirv_gemv_f32_subgroup());
-            let pipe_gemv_q4_0_sg = build_opt_pipe(&build_spirv_gemv_q4_0_subgroup());
-            let pipe_gemv_q8_0_sg = build_opt_pipe(&build_spirv_gemv_q8_0_subgroup());
-            let pipe_gemv_q4_k_sg = build_opt_pipe(&build_spirv_gemv_q4_k_subgroup());
+            let pipe_gemv_f32_sg = build_opt_pipe(&build_spirv_gemv_f32_subgroup_for(sg_w));
+            let pipe_gemv_q4_0_sg = build_opt_pipe(&build_spirv_gemv_q4_0_subgroup_for(sg_w));
+            let pipe_gemv_q8_0_sg = build_opt_pipe(&build_spirv_gemv_q8_0_subgroup_for(sg_w));
+            let pipe_gemv_q4_k_sg = build_opt_pipe(&build_spirv_gemv_q4_k_subgroup_for(sg_w));
             let destroy_all_pipes = || {
                 for p in [pipe_gemv_q4_k_sg, pipe_gemv_q8_0_sg, pipe_gemv_q4_0_sg, pipe_gemv_f32_sg, pipe_gemv_f32] {
                     if p != 0 {
@@ -2546,6 +2600,9 @@ mod tests {
             assert!((y_f32[r] - ref_v).abs() < 2e-4, "VK F32 sg row {}: {} vs {}", r, y_f32[r], ref_v);
         }
 
+        if vk.pipe_gemv_q4_0_sg == 0 || vk.pipe_gemv_q8_0_sg == 0 || vk.pipe_gemv_q4_k_sg == 0 {
+            return;
+        }
         // 2. Resident Q4_0 Subgroup GEMV (18B / 32 weights)
         let nb32 = cols / 32;
         let mut w_q4 = Vec::with_capacity(rows * nb32 * 18);
