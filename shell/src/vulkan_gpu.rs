@@ -763,7 +763,7 @@ pub fn build_spirv_gemv_f32_subgroup_for(sg_size: u32) -> Vec<u32> {
 
     a.op(17, &[1]);  // OpCapability Shader
     a.op(17, &[61]); // OpCapability GroupNonUniform
-    a.op(17, &[64]); // OpCapability GroupNonUniformArithmetic
+    a.op(17, &[63]); // OpCapability GroupNonUniformArithmetic
     a.op(14, &[0, 1]); // OpMemoryModel Logical GLSL450
     a.op_str(15, &[5, f_main], "main", &[v_wgid, v_lid]);
     a.op(16, &[f_main, 17, sg, 1, 1]); // LocalSize sg 1 1
@@ -960,7 +960,7 @@ pub fn build_spirv_gemv_q4_0_subgroup_for(sg_size: u32) -> Vec<u32> {
 
     a.op(17, &[1]);  // Shader
     a.op(17, &[61]); // GroupNonUniform
-    a.op(17, &[64]); // GroupNonUniformArithmetic
+    a.op(17, &[63]); // GroupNonUniformArithmetic
     a.op_str(11, &[ext_glsl], "GLSL.std.450", &[]);
     a.op(14, &[0, 1]);
     a.op_str(15, &[5, f_main], "main", &[v_wgid, v_lid]);
@@ -1156,7 +1156,7 @@ pub fn build_spirv_gemv_q8_0_subgroup_for(sg_size: u32) -> Vec<u32> {
     let l_jhdr = a.id(); let l_jbody = a.id(); let l_jcont = a.id(); let l_jexit = a.id();
     let l_bcont = a.id(); let l_bexit = a.id(); let l_store = a.id(); let l_after = a.id(); let l_ret = a.id();
 
-    a.op(17, &[1]); a.op(17, &[61]); a.op(17, &[64]);
+    a.op(17, &[1]); a.op(17, &[61]); a.op(17, &[63]);
     a.op_str(11, &[ext_glsl], "GLSL.std.450", &[]);
     a.op(14, &[0, 1]);
     a.op_str(15, &[5, f_main], "main", &[v_wgid, v_lid]);
@@ -1331,7 +1331,7 @@ pub fn build_spirv_gemv_q4_k_subgroup_for(sg_size: u32) -> Vec<u32> {
     let l_jcont = a.id(); let l_jexit = a.id();
     let l_bcont = a.id(); let l_bexit = a.id(); let l_store = a.id(); let l_after = a.id(); let l_ret = a.id();
 
-    a.op(17, &[1]); a.op(17, &[61]); a.op(17, &[64]);
+    a.op(17, &[1]); a.op(17, &[61]); a.op(17, &[63]);
     a.op_str(11, &[ext_glsl], "GLSL.std.450", &[]);
     a.op(14, &[0, 1]);
     a.op_str(15, &[5, f_main], "main", &[v_wgid, v_lid]);
@@ -1749,8 +1749,17 @@ impl VulkanRuntime {
             }
             devs.truncate(dev_cnt as usize);
 
-            // Pick discrete GPU first, else first Vulkan >= 1.1 device with a compute queue
-            let mut chosen: Option<(VkPhysicalDevice, u32, VulkanDeviceInfo, u32)> = None;
+            // Rank physical devices: Discrete(2) > Integrated(1) > Virtual(3) > Other(0) > CPU(4)
+            let rank_dev = |dt: u32| -> u32 {
+                match dt {
+                    2 => 5,
+                    1 => 4,
+                    3 => 3,
+                    0 => 2,
+                    _ => 1,
+                }
+            };
+            let mut chosen: Option<(VkPhysicalDevice, u32, VulkanDeviceInfo, u32, u32)> = None;
             let min_vk11 = (1u32 << 22) | (1u32 << 12);
             for &pd in &devs {
                 if pd.is_null() {
@@ -1801,15 +1810,15 @@ impl VulkanRuntime {
                     api_major: (props.api_version >> 22) & 0x7f,
                     api_minor: (props.api_version >> 12) & 0x3ff,
                 };
-                let is_discrete = props.device_type == 2;
-                if chosen.is_none() || is_discrete {
-                    chosen = Some((pd, qfam_idx as u32, info, host_mask));
-                    if is_discrete {
+                let rnk = rank_dev(props.device_type);
+                if chosen.as_ref().map_or(true, |c| rnk > c.4) {
+                    chosen = Some((pd, qfam_idx as u32, info, host_mask, rnk));
+                    if rnk == 5 {
                         break;
                     }
                 }
             }
-            let Some((phys, qfam, info, host_mem_type_mask)) = chosen else {
+            let Some((phys, qfam, info, host_mem_type_mask, _)) = chosen else {
                 (fns.destroy_instance)(instance, std::ptr::null());
                 return Err("No Vulkan 1.1+ compute-capable device".to_string());
             };

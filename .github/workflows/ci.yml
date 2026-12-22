@@ -109,9 +109,15 @@ jobs:
         with:
           targets: x86_64-unknown-uefi
       - name: Test Pure-Rust shell (zero warnings)
+        shell: bash
         env:
           RUSTFLAGS: "-D warnings"
-        run: cargo test --manifest-path shell/Cargo.toml
+        run: |
+          set -o pipefail
+          if ! cargo test --manifest-path shell/Cargo.toml 2>&1 | tee /tmp/rust-shell-test.log; then
+            grep -E '(^error|FAILED|panicked at|assertion|thread .* panicked)' /tmp/rust-shell-test.log | tail -n 25 | sed 's/^/::error::/' || true
+            exit 1
+          fi
       - name: Build Pure-Rust shell release
         env:
           RUSTFLAGS: "-D warnings"

@@ -833,7 +833,7 @@ fn q4k_scale_min(j: usize, sc: &[u8]) -> (u8, u8) {
 
 // ── Bare-Metal AVX2+FMA+F16C Hot Dot-Product Microkernels ──
 
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 #[target_feature(enable = "avx2", enable = "fma")]
 unsafe fn hsum256_ps(v: core::arch::x86_64::__m256) -> f32 {
     use core::arch::x86_64::*;
@@ -846,7 +846,7 @@ unsafe fn hsum256_ps(v: core::arch::x86_64::__m256) -> f32 {
     _mm_cvtss_f32(_mm_add_ss(s2, shuf2))
 }
 
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 #[target_feature(enable = "avx2", enable = "fma")]
 unsafe fn dot_f32_avx2(raw: &[u8], x: &[f32]) -> f32 {
     use core::arch::x86_64::*;
@@ -871,7 +871,7 @@ unsafe fn dot_f32_avx2(raw: &[u8], x: &[f32]) -> f32 {
     sum
 }
 
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 #[target_feature(enable = "avx2", enable = "fma", enable = "f16c")]
 unsafe fn dot_f16_avx2(raw: &[u8], x: &[f32]) -> f32 {
     use core::arch::x86_64::*;
@@ -898,7 +898,7 @@ unsafe fn dot_f16_avx2(raw: &[u8], x: &[f32]) -> f32 {
     sum
 }
 
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 #[target_feature(enable = "avx2", enable = "fma")]
 unsafe fn dot_bf16_avx2(raw: &[u8], x: &[f32]) -> f32 {
     use core::arch::x86_64::*;
@@ -923,7 +923,7 @@ unsafe fn dot_bf16_avx2(raw: &[u8], x: &[f32]) -> f32 {
     sum
 }
 
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 #[target_feature(enable = "avx2", enable = "fma")]
 unsafe fn dot_q4_0_q8_0_avx2(raw: &[u8], act: &[ActQ8_0]) -> f32 {
     use core::arch::x86_64::*;
@@ -955,7 +955,7 @@ unsafe fn dot_q4_0_q8_0_avx2(raw: &[u8], act: &[ActQ8_0]) -> f32 {
     unsafe { hsum256_ps(acc) }
 }
 
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 #[target_feature(enable = "avx2", enable = "fma")]
 unsafe fn dot_q8_0_q8_0_avx2(raw: &[u8], act: &[ActQ8_0]) -> f32 {
     use core::arch::x86_64::*;
@@ -983,7 +983,7 @@ unsafe fn dot_q8_0_q8_0_avx2(raw: &[u8], act: &[ActQ8_0]) -> f32 {
     unsafe { hsum256_ps(acc) }
 }
 
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 #[target_feature(enable = "avx2", enable = "fma")]
 unsafe fn dot_q4_k_q8_k_avx2(raw: &[u8], act: &[ActQ8K]) -> f32 {
     use core::arch::x86_64::*;
@@ -1026,7 +1026,7 @@ unsafe fn dot_q4_k_q8_k_avx2(raw: &[u8], act: &[ActQ8K]) -> f32 {
 }
 
 /// 2-row register-blocked AVX2+FMA F32 dot product (halves activation L1 reads).
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 #[target_feature(enable = "avx2", enable = "fma")]
 unsafe fn dot_f32_2row_avx2(r0: &[u8], r1: &[u8], x: &[f32]) -> (f32, f32) {
     use core::arch::x86_64::*;
@@ -1057,7 +1057,7 @@ unsafe fn dot_f32_2row_avx2(r0: &[u8], r1: &[u8], x: &[f32]) -> (f32, f32) {
 }
 
 /// 2-row register-blocked AVX2+FMA Q4_0 x Q8_0 dot product.
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 #[target_feature(enable = "avx2", enable = "fma")]
 unsafe fn dot_q4_0_q8_0_2row_avx2(r0: &[u8], r1: &[u8], act: &[ActQ8_0]) -> (f32, f32) {
     use core::arch::x86_64::*;
@@ -1090,7 +1090,7 @@ unsafe fn dot_q4_0_q8_0_2row_avx2(r0: &[u8], r1: &[u8], act: &[ActQ8_0]) -> (f32
 }
 
 /// 2-row register-blocked AVX2+FMA Q8_0 x Q8_0 dot product.
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 #[target_feature(enable = "avx2", enable = "fma")]
 unsafe fn dot_q8_0_q8_0_2row_avx2(r0: &[u8], r1: &[u8], act: &[ActQ8_0]) -> (f32, f32) {
     use core::arch::x86_64::*;
@@ -1119,7 +1119,7 @@ unsafe fn dot_q8_0_q8_0_2row_avx2(r0: &[u8], r1: &[u8], act: &[ActQ8_0]) -> (f32
 }
 
 /// 2-row register-blocked AVX2+FMA Q4_K x Q8_K dot product.
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 #[target_feature(enable = "avx2", enable = "fma")]
 unsafe fn dot_q4_k_q8_k_2row_avx2(r0: &[u8], r1: &[u8], act: &[ActQ8K]) -> (f32, f32) {
     use core::arch::x86_64::*;
@@ -1182,7 +1182,7 @@ unsafe fn dot_q4_k_q8_k_2row_avx2(r0: &[u8], r1: &[u8], act: &[ActQ8K]) -> (f32,
 }
 
 /// Dedicated AVX2+FMA Q5_K x Q8_K integer dot product (unlocks Q5_K_M / Q4_K_M hot layers!).
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 #[target_feature(enable = "avx2", enable = "fma")]
 unsafe fn dot_q5_k_q8_k_avx2(raw: &[u8], act: &[ActQ8K]) -> f32 {
     use core::arch::x86_64::*;
@@ -1231,7 +1231,7 @@ unsafe fn dot_q5_k_q8_k_avx2(raw: &[u8], act: &[ActQ8K]) -> f32 {
 }
 
 /// Dedicated AVX2+FMA Q6_K x Q8_K integer dot product (6x-10x faster Q6_K LM-Heads on bare metal!).
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 #[target_feature(enable = "avx2", enable = "fma")]
 unsafe fn dot_q6_k_q8_k_avx2(raw: &[u8], act: &[ActQ8K]) -> f32 {
     use core::arch::x86_64::*;
@@ -1284,7 +1284,7 @@ unsafe fn dot_q6_k_q8_k_avx2(raw: &[u8], act: &[ActQ8K]) -> f32 {
 }
 
 /// Dedicated AVX2+FMA Q8_K x Q8_K and TQ1_0 x Q8_K bare-metal integer dot products.
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 #[target_feature(enable = "avx2", enable = "fma")]
 unsafe fn dot_q8_k_q8_k_avx2(raw: &[u8], act: &[ActQ8K]) -> f32 {
     use core::arch::x86_64::*;
@@ -1310,7 +1310,7 @@ unsafe fn dot_q8_k_q8_k_avx2(raw: &[u8], act: &[ActQ8K]) -> f32 {
     unsafe { hsum256_ps(acc) }
 }
 
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 #[target_feature(enable = "avx2", enable = "fma")]
 #[inline]
 unsafe fn bare_tq1_utrit_32(
@@ -1326,7 +1326,7 @@ unsafe fn bare_tq1_utrit_32(
     _mm256_sub_epi8(_mm256_setzero_si256(), _mm256_add_epi8(c1, c2))
 }
 
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 #[target_feature(enable = "avx2", enable = "fma")]
 unsafe fn dot_tq1_0_q8_k_avx2(raw: &[u8], act: &[ActQ8K]) -> f32 {
     use core::arch::x86_64::*;
@@ -1403,7 +1403,7 @@ unsafe fn dot_tq1_0_q8_k_avx2(raw: &[u8], act: &[ActQ8K]) -> f32 {
 
 // ── AVX2 Vectorized Attention & Norm Primitives (Zero-Alloc Bare-Metal Hot Paths) ──
 
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 #[target_feature(enable = "avx2", enable = "fma")]
 unsafe fn dot_f32_slice_avx2(a: &[f32], b: &[f32]) -> f32 {
     use core::arch::x86_64::*;
@@ -1424,7 +1424,7 @@ unsafe fn dot_f32_slice_avx2(a: &[f32], b: &[f32]) -> f32 {
     s
 }
 
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 #[target_feature(enable = "avx2", enable = "fma")]
 unsafe fn axpy_alpha_f32_avx2(out: &mut [f32], alpha: f32, p: f32, v: &[f32]) {
     use core::arch::x86_64::*;
@@ -1447,7 +1447,7 @@ unsafe fn axpy_alpha_f32_avx2(out: &mut [f32], alpha: f32, p: f32, v: &[f32]) {
     }
 }
 
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 #[target_feature(enable = "avx2", enable = "fma")]
 unsafe fn dot_f32_i8_slice_avx2(a: &[f32], b: &[i8]) -> f32 {
     use core::arch::x86_64::*;
@@ -1470,7 +1470,7 @@ unsafe fn dot_f32_i8_slice_avx2(a: &[f32], b: &[i8]) -> f32 {
     s
 }
 
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 #[target_feature(enable = "avx2", enable = "fma")]
 unsafe fn axpy_alpha_i8_avx2(out: &mut [f32], alpha: f32, ps: f32, v: &[i8]) {
     use core::arch::x86_64::*;
@@ -1496,7 +1496,7 @@ unsafe fn axpy_alpha_i8_avx2(out: &mut [f32], alpha: f32, ps: f32, v: &[i8]) {
 
 #[inline(always)]
 pub fn dot_f32_fast(a: &[f32], b: &[f32], use_avx2: bool) -> f32 {
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
     if use_avx2 && a.len() >= 16 {
         return unsafe { dot_f32_slice_avx2(a, b) };
     }
@@ -1511,7 +1511,7 @@ pub fn dot_f32_fast(a: &[f32], b: &[f32], use_avx2: bool) -> f32 {
 
 #[inline(always)]
 pub fn axpy_alpha_f32_fast(out: &mut [f32], alpha: f32, p: f32, v: &[f32], use_avx2: bool) {
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
     if use_avx2 && out.len() >= 16 {
         unsafe { axpy_alpha_f32_avx2(out, alpha, p, v) };
         return;
@@ -1525,7 +1525,7 @@ pub fn axpy_alpha_f32_fast(out: &mut [f32], alpha: f32, p: f32, v: &[f32], use_a
 
 #[inline(always)]
 pub fn dot_f32_i8_fast(a: &[f32], b: &[i8], use_avx2: bool) -> f32 {
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
     if use_avx2 && a.len() >= 16 {
         return unsafe { dot_f32_i8_slice_avx2(a, b) };
     }
@@ -1540,7 +1540,7 @@ pub fn dot_f32_i8_fast(a: &[f32], b: &[i8], use_avx2: bool) -> f32 {
 
 #[inline(always)]
 pub fn axpy_alpha_i8_fast(out: &mut [f32], alpha: f32, ps: f32, v: &[i8], use_avx2: bool) {
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
     if use_avx2 && out.len() >= 16 {
         unsafe { axpy_alpha_i8_avx2(out, alpha, ps, v) };
         return;
@@ -1647,7 +1647,7 @@ pub fn dot_row_fast(
     if need == 0 || raw.len() < need {
         return 0.0;
     }
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
     if use_avx2 {
         unsafe {
             match dtype {
@@ -1704,7 +1704,7 @@ fn matvec_worker(start: usize, end: usize, ctx_ptr: *const c_void) {
     let mut r = start;
 
     // Hoisted 2-row register-blocked AVX2+FMA fast paths (halves L1 activation traffic!)
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
     if ctx.use_avx2 {
         match ctx.dtype {
             0 => {
@@ -1838,7 +1838,7 @@ struct MatmulBatchCtx {
 }
 
 /// Cache-tiled M=8 AVX2+FMA F32 GEMM micro-kernel: loads each weight vector ONCE per 8-token tile.
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 #[target_feature(enable = "avx2", enable = "fma")]
 unsafe fn dot_f32_tile8_avx2(
     row: &[u8],
@@ -1875,7 +1875,7 @@ unsafe fn dot_f32_tile8_avx2(
 }
 
 /// Cache-tiled M=8 AVX2+FMA Q4_0 x Q8_0 GEMM micro-kernel: decodes each Q4_0 weight block ONCE for all `m <= 8` tokens.
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 #[target_feature(enable = "avx2", enable = "fma")]
 unsafe fn dot_q4_0_q8_0_tile8_avx2(
     row: &[u8],
@@ -1917,7 +1917,7 @@ unsafe fn dot_q4_0_q8_0_tile8_avx2(
 }
 
 /// Cache-tiled M=8 AVX2+FMA Q8_0 x Q8_0 GEMM micro-kernel: loads each Q8_0 weight block ONCE for all `m <= 8` tokens.
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 #[target_feature(enable = "avx2", enable = "fma")]
 unsafe fn dot_q8_0_q8_0_tile8_avx2(
     row: &[u8],
@@ -1953,7 +1953,7 @@ unsafe fn dot_q8_0_q8_0_tile8_avx2(
 }
 
 /// Cache-tiled M=8 AVX2+FMA Q4_K x Q8_K GEMM micro-kernel: decodes each 256-weight Q4_K superblock ONCE for `m <= 8` tokens.
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 #[target_feature(enable = "avx2", enable = "fma")]
 unsafe fn dot_q4_k_q8_k_tile8_avx2(
     row: &[u8],
@@ -2028,7 +2028,7 @@ fn matmul_batch_worker(start: usize, end: usize, ctx_ptr: *const c_void) {
 
     // True M=8 cache-tiled AVX2+FMA Q8xQ8 / F32 Batched GEMM:
     // Decodes each weight block ONCE in YMM registers across up to 8 tokens simultaneously (4x-10x prefill speedup).
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
     if ctx.use_avx2 && batch >= 2 {
         match ctx.dtype {
             0 => {

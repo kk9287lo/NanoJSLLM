@@ -51,7 +51,7 @@ pub fn sqrt_f32(x: f32) -> f32 {
     if !x.is_finite() {
         return x;
     }
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
     unsafe {
         let out: f32;
         core::arch::asm!(
@@ -62,7 +62,7 @@ pub fn sqrt_f32(x: f32) -> f32 {
         );
         out
     }
-    #[cfg(not(target_arch = "x86_64"))]
+    #[cfg(not(all(target_arch = "x86_64", target_feature = "sse2")))]
     {
         let (xv, post) = if x < f32::MIN_POSITIVE {
             (x * 16777216.0_f32, 0.000244140625_f32) // * 2^24, then * 2^-12
@@ -86,7 +86,7 @@ pub fn sqrt_f64(x: f64) -> f64 {
     if !x.is_finite() {
         return x;
     }
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
     unsafe {
         let out: f64;
         core::arch::asm!(
@@ -97,7 +97,7 @@ pub fn sqrt_f64(x: f64) -> f64 {
         );
         out
     }
-    #[cfg(not(target_arch = "x86_64"))]
+    #[cfg(not(all(target_arch = "x86_64", target_feature = "sse2")))]
     {
         let (xv, post) = if x < f64::MIN_POSITIVE {
             (
