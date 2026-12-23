@@ -146,8 +146,8 @@ Všech 29 zdrojových/HTML souborů (53 vrstev) a 3 přibalené modely (9 vrstev
 
 - Verze: `v2.0.0` (`2026-12-23`, viz [`RELEASE_NOTES.md`](../RELEASE_NOTES.md), [`CHANGELOG.md`](../CHANGELOG.md) a [`VERIFIED_MODELS.md`](../VERIFIED_MODELS.md))
 - Autor: `kk9287lo` (známý také jako `Phoenix_APT`)
-- Build ID: `d83b45e1ef1eca22faf979f59a077805`
-- Veřejný klíč Ed25519: `0b4e7ca4873e22c3412e92d2cbb17ad16b5ce6459264b8c63a8d78b4722f6a00`
+- Build ID: `86369598481b55a14c43f55a78fed8cf`
+- Veřejný klíč Ed25519: `c0310734bb7b1169441626a43ceb17fa219552a24cddc61b559bedad08c3c61f`
 
 ## Podpora
 

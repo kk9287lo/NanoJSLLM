@@ -146,8 +146,8 @@ Alle 29 bron-/HTML-bestanden (53 lagen) en 3 meegeleverde modellen (9 lagen) bev
 
 - Versie: `v2.0.0` (`2026-12-23`, zie [`RELEASE_NOTES.md`](../RELEASE_NOTES.md), [`CHANGELOG.md`](../CHANGELOG.md) en [`VERIFIED_MODELS.md`](../VERIFIED_MODELS.md))
 - Auteur: `kk9287lo` (a.k.a. `Phoenix_APT`)
-- Build ID: `d83b45e1ef1eca22faf979f59a077805`
-- Ed25519 Publieke Sleutel: `0b4e7ca4873e22c3412e92d2cbb17ad16b5ce6459264b8c63a8d78b4722f6a00`
+- Build ID: `86369598481b55a14c43f55a78fed8cf`
+- Ed25519 Publieke Sleutel: `c0310734bb7b1169441626a43ceb17fa219552a24cddc61b559bedad08c3c61f`
 
 ## Steun
 

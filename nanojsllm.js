@@ -9338,7 +9338,7 @@
         const tt = m.tensors[ti];
         if (tt && tt.shape && tt.shape.length === 3 && tt.name.endsWith('_exps.weight')) totalExpBytes += (tt.nbytes || 0);
       }
-      const sparseExperts = !!(m.source && ((opts && opts.sparseExperts === true) || (cfg.expertCount >= 32 && totalExpBytes > 256 * 1024 * 1024)) && !(opts && opts.eagerExperts === true));
+      const sparseExperts = !!(m.source && ((opts && opts.sparseExperts === true) || (cfg.expertCount >= 32 && totalExpBytes > 256 * 1024 * 1024) || (cfg.expertCount >= 4 && totalExpBytes > 1024 * 1024 * 1024)) && !(opts && opts.eagerExperts === true));
       /* Dense 量子化モデルの <=512MB token_embd は 1 回の一括シーケンシャル読込でパック保持し Prefill/Decode 中の I/O 往復を完全ゼロ化 */
       const packEmbInRam = !sparseExperts && !(opts && opts.lowMem) && emb.dtype !== 'F32' && emb.nbytes <= 536870912;
       const streamEmb = !!(m.source && hasSepOut && emb.nbytes > 32 * 1024 * 1024 && !packEmbInRam);
@@ -9350,8 +9350,13 @@
       }
       const lazyThreshold = devMemGB >= 8 ? 2560 * 1024 * 1024 : 1536 * 1024 * 1024;
       const streamGpu = (opts && opts.gpu && opts.gpu.kind === 'webgpu' && typeof opts.gpu.preuploadWeight === 'function') ? opts.gpu : null;
-      const gpuEstCap = streamGpu ? Math.floor((typeof streamGpu.vramCapBytes === 'function' ? streamGpu.vramCapBytes() : 8536247500) * 0.88) : 0;
-      const gpuOffloadLayers = !!(streamGpu && isBrowser && (effModelBytes > lazyThreshold || sparseExperts) && effModelBytes <= Math.max(gpuEstCap, sparseExperts ? 24 * 1024 * 1024 * 1024 : 0) && !(opts && opts.lazyLayers === true));
+      const gpuTotalCap = streamGpu ? (typeof streamGpu.totalCapBytes === 'function' ? streamGpu.totalCapBytes() : (typeof streamGpu.vramCapBytes === 'function' ? streamGpu.vramCapBytes() : 8536247500)) : 0;
+      const gpuEstCap = streamGpu ? Math.floor(gpuTotalCap * 0.88) : 0;
+      const streamPool = (opts && opts.pool && typeof opts.pool.threads === 'function' && opts.pool.threads() > 1) ? opts.pool : null;
+      const splitCpuTailCap = (!sparseExperts && streamGpu && isBrowser && streamPool && !(opts && opts.lowMem === true))
+        ? (streamPool.threads() >= 8 ? 10 * 1073741824 : 6 * 1073741824)
+        : 0;
+      const gpuOffloadLayers = !!(streamGpu && isBrowser && (effModelBytes > lazyThreshold || sparseExperts) && effModelBytes <= Math.max(gpuEstCap + splitCpuTailCap, sparseExperts ? 24 * 1024 * 1024 * 1024 : 0) && !(opts && opts.lazyLayers === true));
       const nodeNeedsLazy = !isBrowser && !sparseExperts && hostRamBytes > 0 && effModelBytes > hostRamBytes * 0.72;
       const lazyLayers = (opts && opts.lazyLayers !== undefined) ? !!opts.lazyLayers : ((!gpuOffloadLayers && isBrowser && effModelBytes > lazyThreshold) || nodeNeedsLazy);
       const hcDim = cfg.hcCount > 1 ? cfg.hcCount * D : 0;
@@ -10047,6 +10052,19 @@
           outM._gpuPinLayers = gpuPinLayers;
           outM._ramPinLayers = ramPinLayers;
           outM._pinnedLayers = pinnedLayers;
+          const _markCpuLayerMats = (b, regPool) => {
+            if (!b) return null;
+            const list = [];
+            const tag = (W) => { if (W && !W._gpuOnly) { W._noGpuUpload = true; list.push(W); } };
+            tag(b.qkv); tag(b.q); tag(b.k); tag(b.v); tag(b.o); tag(b.attnGate); tag(b.g); tag(b.u); tag(b.d); tag(b.pleGate); tag(b.pleProj);
+            if (b.deltanet) { tag(b.deltanet.qkv); tag(b.deltanet.qkvz); tag(b.deltanet.outProj); tag(b.deltanet.gate); }
+            if (b.shortconv) { tag(b.shortconv.inProj); tag(b.shortconv.outProj); }
+            if (b.mamba2) { tag(b.mamba2.inProj); tag(b.mamba2.outProj); }
+            if (b.mla) { tag(b.mla.qA); tag(b.mla.qB); tag(b.mla.kvA); tag(b.mla.kB); tag(b.mla.vB); }
+            return (regPool && list.length && streamPool && typeof streamPool.preRegisterResidentLayerAsync === 'function')
+              ? streamPool.preRegisterResidentLayerAsync(list, true)
+              : null;
+          };
           outM._loadLayer = async (li) => {
             if (li < pinnedLayers && pinCache[li]) return pinCache[li];
             const loadedL = await loadOneLayer(li);
@@ -10055,12 +10073,16 @@
               if (li < gpuPinLayers) {
                 loadedL._gpuPinned = _pinLayerToGpu(loadedL);
                 loadedL._tier = loadedL._gpuPinned ? 1 : 2;
+                if (!loadedL._gpuPinned) await _markCpuLayerMats(loadedL, true);
                 pinCache[li] = loadedL;
               } else if (li < pinnedLayers) {
                 loadedL._tier = 2;
+                await _markCpuLayerMats(loadedL, true);
+                if (loadedL._slabBufs) { for (let si = 0; si < loadedL._slabBufs.length; si++) _detachAb(loadedL._slabBufs[si]); loadedL._slabBufs = null; }
                 pinCache[li] = loadedL;
               } else {
                 loadedL._tier = 3;
+                _markCpuLayerMats(loadedL, false);
                 _strataStats.lazyLayerReads++;
                 _strataStats.ssdReadBytes += (layerByteSizes[li] > 1 ? layerByteSizes[li] : estPerLayer);
               }
@@ -10073,9 +10095,53 @@
       let lastYield = typeof performance !== 'undefined' ? performance.now() : 0;
       const _hasWPoolTop = !!(opts && opts.pool && typeof opts.pool.threads === 'function' && opts.pool.threads() > 1);
       const _effMemGBTop = Math.max(devMemGB, (opts && opts.deviceMemoryGB) || 0);
-      const _offloadLayerToGpu = (b, layerIdx) => {
+      const _estCtxForSplit = Math.min((opts && typeof opts.ctx === 'number' && opts.ctx >= 16) ? opts.ctx : limits().ctx, Math.max(16, cfg.ctx || 512));
+      const _wantSplitQ8Kv = !sparseExperts && gpuOffloadLayers && streamGpu && (effModelBytes > gpuEstCap * 0.85);
+      const _perLayerKvReserve = Math.ceil(_estCtxForSplit * Math.max(256, H_kv * hd) * (_wantSplitQ8Kv ? 2.2 : 4.0));
+      const _gpuLayerCeil = streamGpu ? Math.max(0, Math.floor(gpuTotalCap * 0.92) - 469762048) : 0;
+      let _gpuSplitLayer = -1;
+      const _collectLayerGpuMats = (b, minOps) => {
+        const list = [];
+        const add = (W) => { if (W && _isGpuMat(W) && W.r * W.c >= minOps) list.push(W); };
+        add(b.qkv); add(b.q); add(b.k); add(b.v); add(b.o); add(b.attnGate); add(b.g); add(b.u); add(b.d); add(b.pleGate); add(b.pleProj);
+        if (b.q4Ple) { add(b.q4Ple.key); add(b.q4Ple.val); }
+        if (b.deltanet) { add(b.deltanet.qkv); add(b.deltanet.qkvz); add(b.deltanet.outProj); add(b.deltanet.gate); add(b.deltanet.alpha); add(b.deltanet.beta); add(b.deltanet.betaAlpha); }
+        if (b.shortconv) { add(b.shortconv.inProj); add(b.shortconv.outProj); }
+        if (b.mamba2) { add(b.mamba2.inProj); add(b.mamba2.outProj); }
+        if (b.moe && b.moe.shared) { add(b.moe.shared.g); add(b.moe.shared.u); add(b.moe.shared.d); }
+        return list;
+      };
+      const _offloadLayerToGpuAsync = async (b, layerIdx) => {
         if (!gpuOffloadLayers || !streamGpu || !b) return;
         const detachSmall = (W) => { if (W && W.raw && W.raw.buffer && W.raw.buffer.byteLength > W.raw.byteLength * 4) W.raw = W.raw.slice(); };
+        if (!sparseExperts && !b.moe && !b.hcAttn && !b.hcFfn) {
+          /* Dense Split-Resident: 先頭 0..splitL-1 層は OOM スコープ付きで GPU 常駐化し、超過した splitL..L-1 層は WorkerPool 分散 WASM アリーナへ常駐転送 (File.slice ディスク再読込ゼロ) */
+          if (_gpuSplitLayer < 0) {
+            const curVram = typeof streamGpu.currentVramBytes === 'function' ? streamGpu.currentVramBytes() : 0;
+            const needVram = (layerByteSizes[layerIdx] || 0) + (layerIdx + 1) * _perLayerKvReserve;
+            if (curVram + needVram <= _gpuLayerCeil) {
+              const gMats = _collectLayerGpuMats(b, 32768);
+              const okUp = typeof streamGpu.preuploadLayerAsync === 'function'
+                ? await streamGpu.preuploadLayerAsync(gMats)
+                : gMats.every((W) => streamGpu.preuploadWeight(W));
+              if (okUp) {
+                for (let mi = 0; mi < gMats.length; mi++) {
+                  const W = gMats[mi];
+                  _detachMatAbs(W);
+                  W.raw = null; W.q = null; W.s = null; W.w = null; W._gpuOnly = true;
+                }
+                return;
+              }
+            }
+            _gpuSplitLayer = layerIdx;
+          }
+          const cMats = _collectLayerGpuMats(b, 32768);
+          for (let mi = 0; mi < cMats.length; mi++) { detachSmall(cMats[mi]); cMats[mi]._noGpuUpload = true; }
+          if (streamPool && typeof streamPool.preRegisterResidentLayerAsync === 'function') {
+            await streamPool.preRegisterResidentLayerAsync(cMats, true);
+          }
+          return;
+        }
         const up = (W) => {
           if (!W) return;
           if (_isGpuMat(W) && W.r * W.c >= 2097152 && streamGpu.preuploadWeight(W)) { W.raw = null; W.q = null; W.s = null; W.w = null; W._gpuOnly = true; }
@@ -10136,7 +10202,7 @@
         const b = await nextLayerP;
         nextLayerP = (i + 1 < L) ? loadOneLayer(i + 1) : null;
         if (!b || b.ok === false) return b || bad('weights:blk.' + i);
-        _offloadLayerToGpu(b, i);
+        await _offloadLayerToGpuAsync(b, i);
         FF = Math.max(FF, b._ff || 0);
         blk.push(b);
         if (onProg && loadEta) {
@@ -10159,12 +10225,20 @@
         }
       }
       const [ropeFreqs, pleProj, pleNorm, nfB, outB, posEmb, embNormW, embNormB] = await auxP;
-      if (gpuOffloadLayers && streamGpu && pleProj && _isGpuMat(pleProj) && streamGpu.preuploadWeight(pleProj)) {
+      if (gpuOffloadLayers && _gpuSplitLayer < 0 && streamGpu && pleProj && _isGpuMat(pleProj) && streamGpu.preuploadWeight(pleProj)) {
         pleProj.raw = null; pleProj.q = null; pleProj.s = null; pleProj.w = null; pleProj._gpuOnly = true;
       }
       const pleET = tens(m, 'per_layer_token_embd.weight');
       const pleReadRow = _createCachedPleReader(pleET);
-      return _finalizeModel(m, mt, cfg, opts, E, O, nf, blk, FF, ropeFreqs, { hcHead: hcHead, nfB: nfB, outB: outB, posEmb: posEmb, embNormW: embNormW, embNormB: embNormB, pleReadRow: pleReadRow, pleProj: pleProj, pleNorm: pleNorm, tokNorm: inkTokNorm, outResQuery: inkOutResQ });
+      const finalM = _finalizeModel(m, mt, cfg, opts, E, O, nf, blk, FF, ropeFreqs, { hcHead: hcHead, nfB: nfB, outB: outB, posEmb: posEmb, embNormW: embNormW, embNormB: embNormB, pleReadRow: pleReadRow, pleProj: pleProj, pleNorm: pleNorm, tokNorm: inkTokNorm, outResQuery: inkOutResQ });
+      if (finalM && finalM.ok) {
+        if (_gpuSplitLayer > 0 && _gpuSplitLayer < L) {
+          finalM._gpuSplitLayer = _gpuSplitLayer;
+          finalM._autoQ8Kv = true;
+        }
+        if (_wantSplitQ8Kv) finalM._autoQ8Kv = true;
+      }
+      return finalM;
     } catch (e) { return bad('error'); }
   };
 
@@ -14273,29 +14347,40 @@
         '@group(0) @binding(2) var<storage, read> grids: array<u32>;',
         '@group(0) @binding(3) var<storage, read> x: array<f32>;',
         '@group(0) @binding(4) var<storage, read_write> y: array<f32>;',
-        'var<workgroup> sh: array<f32, 64>;',
+        'var<workgroup> sh0: array<f32, 64>; var<workgroup> sh1: array<f32, 64>; var<workgroup> sh2: array<f32, 64>; var<workgroup> sh3: array<f32, 64>;',
         'fn r_u8(o: u32) -> u32 { return (raw[o >> 2u] >> ((o & 3u) * 8u)) & 255u; }',
         'fn g_u8(o: u32) -> u32 { return (grids[o >> 2u] >> ((o & 3u) * 8u)) & 255u; }',
         'fn r_f16(o: u32) -> f32 { return unpack2x16float(r_u8(o) | (r_u8(o + 1u) << 8u)).x; }',
+        'fn iq2xxs_g(bo: u32, ib: u32, l: u32, xa: vec4<f32>, xb: vec4<f32>) -> f32 {',
+        '  let d = r_f16(bo); let qo = bo + 2u + ib * 8u;',
+        '  let aux1 = r_u8(qo+4u) | (r_u8(qo+5u)<<8u) | (r_u8(qo+6u)<<16u) | (r_u8(qo+7u)<<24u);',
+        '  let db = d * (0.5 + f32(aux1 >> 28u)) * 0.25;',
+        '  let gi = r_u8(qo + l) * 2u; let w1 = grids[gi]; let w2 = grids[gi + 1u];',
+        '  let sg = g_u8(17408u + ((aux1 >> (7u * l)) & 127u));',
+        '  let s = f32(w1 & 255u) * select(xa.x, -xa.x, (sg & 1u) != 0u)',
+        '    + f32((w1 >> 8u) & 255u) * select(xa.y, -xa.y, (sg & 2u) != 0u)',
+        '    + f32((w1 >> 16u) & 255u) * select(xa.z, -xa.z, (sg & 4u) != 0u)',
+        '    + f32(w1 >> 24u) * select(xa.w, -xa.w, (sg & 8u) != 0u)',
+        '    + f32(w2 & 255u) * select(xb.x, -xb.x, (sg & 16u) != 0u)',
+        '    + f32((w2 >> 8u) & 255u) * select(xb.y, -xb.y, (sg & 32u) != 0u)',
+        '    + f32((w2 >> 16u) & 255u) * select(xb.z, -xb.z, (sg & 64u) != 0u)',
+        '    + f32(w2 >> 24u) * select(xb.w, -xb.w, (sg & 128u) != 0u);',
+        '  return db * s;',
+        '}',
         '@compute @workgroup_size(64) fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(num_workgroups) nwg: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>) {',
-        '  let i = wid.y * nwg.x + wid.x; let tid = lid.x; var acc: f32 = 0.0;',
-        '  if (i < dims.r) {',
-        '    let nbK = dims.c >> 8u; let rbo = i * nbK * 66u;',
-        '    for (var b: u32 = tid; b < nbK; b = b + 64u) {',
-        '      let bo = rbo + b * 66u; let d = r_f16(bo); var xo = b * 256u;',
-        '      for (var ib: u32 = 0u; ib < 8u; ib = ib + 1u) {',
-        '        let qo = bo + 2u + ib * 8u;',
-        '        let aux1 = r_u8(qo+4u) | (r_u8(qo+5u)<<8u) | (r_u8(qo+6u)<<16u) | (r_u8(qo+7u)<<24u);',
-        '        let db = d * (0.5 + f32(aux1 >> 28u)) * 0.25; var s: f32 = 0.0;',
-        '        for (var l: u32 = 0u; l < 4u; l = l + 1u) {',
-        '          let go = r_u8(qo + l) * 8u; let sg = g_u8(17408u + ((aux1 >> (7u * l)) & 127u));',
-        '          for (var j: u32 = 0u; j < 8u; j = j + 1u) { s += f32(g_u8(go + j)) * select(x[xo], -x[xo], (sg & (1u << j)) != 0u); xo = xo + 1u; }',
-        '        }',
-        '        acc += db * s;',
-        '      }',
+        '  let i0 = (wid.y * nwg.x + wid.x) * 4u; let tid = lid.x;',
+        '  var a0: f32 = 0.0; var a1: f32 = 0.0; var a2: f32 = 0.0; var a3: f32 = 0.0;',
+        '  if (i0 < dims.r) {',
+        '    let nbK = dims.c >> 8u; let totalG = nbK * 32u; let rm1 = dims.r - 1u; let rB = nbK * 66u;',
+        '    let rb0 = i0 * rB; let rb1 = min(i0 + 1u, rm1) * rB; let rb2 = min(i0 + 2u, rm1) * rB; let rb3 = min(i0 + 3u, rm1) * rB;',
+        '    for (var gIdx: u32 = tid; gIdx < totalG; gIdx = gIdx + 64u) {',
+        '      let b = gIdx >> 5u; let ib = (gIdx >> 2u) & 7u; let l = gIdx & 3u; let bo = b * 66u; let xo = gIdx * 8u;',
+        '      let xa = vec4<f32>(x[xo], x[xo+1u], x[xo+2u], x[xo+3u]); let xb = vec4<f32>(x[xo+4u], x[xo+5u], x[xo+6u], x[xo+7u]);',
+        '      a0 += iq2xxs_g(rb0 + bo, ib, l, xa, xb); a1 += iq2xxs_g(rb1 + bo, ib, l, xa, xb);',
+        '      a2 += iq2xxs_g(rb2 + bo, ib, l, xa, xb); a3 += iq2xxs_g(rb3 + bo, ib, l, xa, xb);',
         '    }',
         '  }',
-        wgslReduce
+        wgslReduce4
       ].join('\n');
 
       const wgslIQ2XS = [
@@ -14305,30 +14390,39 @@
         '@group(0) @binding(2) var<storage, read> grids: array<u32>;',
         '@group(0) @binding(3) var<storage, read> x: array<f32>;',
         '@group(0) @binding(4) var<storage, read_write> y: array<f32>;',
-        'var<workgroup> sh: array<f32, 64>;',
+        'var<workgroup> sh0: array<f32, 64>; var<workgroup> sh1: array<f32, 64>; var<workgroup> sh2: array<f32, 64>; var<workgroup> sh3: array<f32, 64>;',
         'fn r_u8(o: u32) -> u32 { return (raw[o >> 2u] >> ((o & 3u) * 8u)) & 255u; }',
         'fn g_u8(o: u32) -> u32 { return (grids[o >> 2u] >> ((o & 3u) * 8u)) & 255u; }',
         'fn r_f16(o: u32) -> f32 { return unpack2x16float(r_u8(o) | (r_u8(o + 1u) << 8u)).x; }',
+        'fn iq2xs_g(bo: u32, ib: u32, l: u32, xa: vec4<f32>, xb: vec4<f32>) -> f32 {',
+        '  let d = r_f16(bo); let sc = r_u8(bo + 66u + ib);',
+        '  let db = d * (0.5 + f32(select(sc >> 4u, sc & 15u, l < 2u))) * 0.25;',
+        '  let qo = bo + 2u + ib * 8u + l * 2u; let qv = r_u8(qo) | (r_u8(qo + 1u) << 8u);',
+        '  let gi = 512u + (qv & 511u) * 2u; let w1 = grids[gi]; let w2 = grids[gi + 1u]; let sg = g_u8(17408u + (qv >> 9u));',
+        '  let s = f32(w1 & 255u) * select(xa.x, -xa.x, (sg & 1u) != 0u)',
+        '    + f32((w1 >> 8u) & 255u) * select(xa.y, -xa.y, (sg & 2u) != 0u)',
+        '    + f32((w1 >> 16u) & 255u) * select(xa.z, -xa.z, (sg & 4u) != 0u)',
+        '    + f32(w1 >> 24u) * select(xa.w, -xa.w, (sg & 8u) != 0u)',
+        '    + f32(w2 & 255u) * select(xb.x, -xb.x, (sg & 16u) != 0u)',
+        '    + f32((w2 >> 8u) & 255u) * select(xb.y, -xb.y, (sg & 32u) != 0u)',
+        '    + f32((w2 >> 16u) & 255u) * select(xb.z, -xb.z, (sg & 64u) != 0u)',
+        '    + f32(w2 >> 24u) * select(xb.w, -xb.w, (sg & 128u) != 0u);',
+        '  return db * s;',
+        '}',
         '@compute @workgroup_size(64) fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(num_workgroups) nwg: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>) {',
-        '  let i = wid.y * nwg.x + wid.x; let tid = lid.x; var acc: f32 = 0.0;',
-        '  if (i < dims.r) {',
-        '    let nbK = dims.c >> 8u; let rbo = i * nbK * 74u;',
-        '    for (var b: u32 = tid; b < nbK; b = b + 64u) {',
-        '      let bo = rbo + b * 74u; let d = r_f16(bo); let so = bo + 66u; var xo = b * 256u;',
-        '      for (var ib: u32 = 0u; ib < 8u; ib = ib + 1u) {',
-        '        let sc = r_u8(so + ib); let db0 = d * (0.5 + f32(sc & 15u)) * 0.25; let db1 = d * (0.5 + f32(sc >> 4u)) * 0.25; let qo = bo + 2u + ib * 8u;',
-        '        var s0: f32 = 0.0; var s1: f32 = 0.0;',
-        '        for (var l: u32 = 0u; l < 4u; l = l + 1u) {',
-        '          let qv = r_u8(qo + l * 2u) | (r_u8(qo + l * 2u + 1u) << 8u);',
-        '          let go = 2048u + (qv & 511u) * 8u; let sg = g_u8(17408u + (qv >> 9u)); var s: f32 = 0.0;',
-        '          for (var j: u32 = 0u; j < 8u; j = j + 1u) { s += f32(g_u8(go + j)) * select(x[xo], -x[xo], (sg & (1u << j)) != 0u); xo = xo + 1u; }',
-        '          if (l < 2u) { s0 += s; } else { s1 += s; }',
-        '        }',
-        '        acc += db0 * s0 + db1 * s1;',
-        '      }',
+        '  let i0 = (wid.y * nwg.x + wid.x) * 4u; let tid = lid.x;',
+        '  var a0: f32 = 0.0; var a1: f32 = 0.0; var a2: f32 = 0.0; var a3: f32 = 0.0;',
+        '  if (i0 < dims.r) {',
+        '    let nbK = dims.c >> 8u; let totalG = nbK * 32u; let rm1 = dims.r - 1u; let rB = nbK * 74u;',
+        '    let rb0 = i0 * rB; let rb1 = min(i0 + 1u, rm1) * rB; let rb2 = min(i0 + 2u, rm1) * rB; let rb3 = min(i0 + 3u, rm1) * rB;',
+        '    for (var gIdx: u32 = tid; gIdx < totalG; gIdx = gIdx + 64u) {',
+        '      let b = gIdx >> 5u; let ib = (gIdx >> 2u) & 7u; let l = gIdx & 3u; let bo = b * 74u; let xo = gIdx * 8u;',
+        '      let xa = vec4<f32>(x[xo], x[xo+1u], x[xo+2u], x[xo+3u]); let xb = vec4<f32>(x[xo+4u], x[xo+5u], x[xo+6u], x[xo+7u]);',
+        '      a0 += iq2xs_g(rb0 + bo, ib, l, xa, xb); a1 += iq2xs_g(rb1 + bo, ib, l, xa, xb);',
+        '      a2 += iq2xs_g(rb2 + bo, ib, l, xa, xb); a3 += iq2xs_g(rb3 + bo, ib, l, xa, xb);',
         '    }',
         '  }',
-        wgslReduce
+        wgslReduce4
       ].join('\n');
 
       const wgslIQ2S = [
@@ -14338,30 +14432,38 @@
         '@group(0) @binding(2) var<storage, read> grids: array<u32>;',
         '@group(0) @binding(3) var<storage, read> x: array<f32>;',
         '@group(0) @binding(4) var<storage, read_write> y: array<f32>;',
-        'var<workgroup> sh: array<f32, 64>;',
+        'var<workgroup> sh0: array<f32, 64>; var<workgroup> sh1: array<f32, 64>; var<workgroup> sh2: array<f32, 64>; var<workgroup> sh3: array<f32, 64>;',
         'fn r_u8(o: u32) -> u32 { return (raw[o >> 2u] >> ((o & 3u) * 8u)) & 255u; }',
-        'fn g_u8(o: u32) -> u32 { return (grids[o >> 2u] >> ((o & 3u) * 8u)) & 255u; }',
         'fn r_f16(o: u32) -> f32 { return unpack2x16float(r_u8(o) | (r_u8(o + 1u) << 8u)).x; }',
+        'fn iq2s_g(bo: u32, ib: u32, l: u32, xa: vec4<f32>, xb: vec4<f32>) -> f32 {',
+        '  let d = r_f16(bo); let sc = r_u8(bo + 74u + ib); let qh = r_u8(bo + 66u + ib);',
+        '  let db = d * (0.5 + f32(select(sc >> 4u, sc & 15u, l < 2u))) * 0.25;',
+        '  let gi = 1536u + (r_u8(bo + 2u + ib * 4u + l) | ((qh << (8u - 2u * l)) & 0x300u)) * 2u;',
+        '  let w1 = grids[gi]; let w2 = grids[gi + 1u]; let sg = r_u8(bo + 34u + ib * 4u + l);',
+        '  let s = f32(w1 & 255u) * select(xa.x, -xa.x, (sg & 1u) != 0u)',
+        '    + f32((w1 >> 8u) & 255u) * select(xa.y, -xa.y, (sg & 2u) != 0u)',
+        '    + f32((w1 >> 16u) & 255u) * select(xa.z, -xa.z, (sg & 4u) != 0u)',
+        '    + f32(w1 >> 24u) * select(xa.w, -xa.w, (sg & 8u) != 0u)',
+        '    + f32(w2 & 255u) * select(xb.x, -xb.x, (sg & 16u) != 0u)',
+        '    + f32((w2 >> 8u) & 255u) * select(xb.y, -xb.y, (sg & 32u) != 0u)',
+        '    + f32((w2 >> 16u) & 255u) * select(xb.z, -xb.z, (sg & 64u) != 0u)',
+        '    + f32(w2 >> 24u) * select(xb.w, -xb.w, (sg & 128u) != 0u);',
+        '  return db * s;',
+        '}',
         '@compute @workgroup_size(64) fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(num_workgroups) nwg: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>) {',
-        '  let i = wid.y * nwg.x + wid.x; let tid = lid.x; var acc: f32 = 0.0;',
-        '  if (i < dims.r) {',
-        '    let nbK = dims.c >> 8u; let rbo = i * nbK * 82u;',
-        '    for (var b: u32 = tid; b < nbK; b = b + 64u) {',
-        '      let bo = rbo + b * 82u; let d = r_f16(bo); let qhO = bo + 66u; let so = bo + 74u; var xo = b * 256u;',
-        '      for (var ib: u32 = 0u; ib < 8u; ib = ib + 1u) {',
-        '        let sc = r_u8(so + ib); let db0 = d * (0.5 + f32(sc & 15u)) * 0.25; let db1 = d * (0.5 + f32(sc >> 4u)) * 0.25;',
-        '        let qh = r_u8(qhO + ib); let qo = bo + 2u + ib * 4u; let sgO = bo + 34u + ib * 4u;',
-        '        var s0: f32 = 0.0; var s1: f32 = 0.0;',
-        '        for (var l: u32 = 0u; l < 4u; l = l + 1u) {',
-        '          let go = 6144u + (r_u8(qo + l) | ((qh << (8u - 2u * l)) & 0x300u)) * 8u; let sg = r_u8(sgO + l); var s: f32 = 0.0;',
-        '          for (var j: u32 = 0u; j < 8u; j = j + 1u) { s += f32(g_u8(go + j)) * select(x[xo], -x[xo], (sg & (1u << j)) != 0u); xo = xo + 1u; }',
-        '          if (l < 2u) { s0 += s; } else { s1 += s; }',
-        '        }',
-        '        acc += db0 * s0 + db1 * s1;',
-        '      }',
+        '  let i0 = (wid.y * nwg.x + wid.x) * 4u; let tid = lid.x;',
+        '  var a0: f32 = 0.0; var a1: f32 = 0.0; var a2: f32 = 0.0; var a3: f32 = 0.0;',
+        '  if (i0 < dims.r) {',
+        '    let nbK = dims.c >> 8u; let totalG = nbK * 32u; let rm1 = dims.r - 1u; let rB = nbK * 82u;',
+        '    let rb0 = i0 * rB; let rb1 = min(i0 + 1u, rm1) * rB; let rb2 = min(i0 + 2u, rm1) * rB; let rb3 = min(i0 + 3u, rm1) * rB;',
+        '    for (var gIdx: u32 = tid; gIdx < totalG; gIdx = gIdx + 64u) {',
+        '      let b = gIdx >> 5u; let ib = (gIdx >> 2u) & 7u; let l = gIdx & 3u; let bo = b * 82u; let xo = gIdx * 8u;',
+        '      let xa = vec4<f32>(x[xo], x[xo+1u], x[xo+2u], x[xo+3u]); let xb = vec4<f32>(x[xo+4u], x[xo+5u], x[xo+6u], x[xo+7u]);',
+        '      a0 += iq2s_g(rb0 + bo, ib, l, xa, xb); a1 += iq2s_g(rb1 + bo, ib, l, xa, xb);',
+        '      a2 += iq2s_g(rb2 + bo, ib, l, xa, xb); a3 += iq2s_g(rb3 + bo, ib, l, xa, xb);',
         '    }',
         '  }',
-        wgslReduce
+        wgslReduce4
       ].join('\n');
 
       const wgslIQ3XXS = [
@@ -14371,35 +14473,40 @@
         '@group(0) @binding(2) var<storage, read> grids: array<u32>;',
         '@group(0) @binding(3) var<storage, read> x: array<f32>;',
         '@group(0) @binding(4) var<storage, read_write> y: array<f32>;',
-        'var<workgroup> sh: array<f32, 64>;',
+        'var<workgroup> sh0: array<f32, 64>; var<workgroup> sh1: array<f32, 64>; var<workgroup> sh2: array<f32, 64>; var<workgroup> sh3: array<f32, 64>;',
         'fn r_u8(o: u32) -> u32 { return (raw[o >> 2u] >> ((o & 3u) * 8u)) & 255u; }',
         'fn g_u8(o: u32) -> u32 { return (grids[o >> 2u] >> ((o & 3u) * 8u)) & 255u; }',
         'fn r_f16(o: u32) -> f32 { return unpack2x16float(r_u8(o) | (r_u8(o + 1u) << 8u)).x; }',
+        'fn iq3xxs_g(bo: u32, ib: u32, l: u32, xa: vec4<f32>, xb: vec4<f32>) -> f32 {',
+        '  let d = r_f16(bo); let ao = bo + 66u + ib * 4u;',
+        '  let aux = r_u8(ao) | (r_u8(ao + 1u) << 8u) | (r_u8(ao + 2u) << 16u) | (r_u8(ao + 3u) << 24u);',
+        '  let db = d * (0.5 + f32(aux >> 28u)) * 0.5;',
+        '  let sg = g_u8(17408u + ((aux >> (7u * l)) & 127u)); let qo = bo + 2u + ib * 8u + l * 2u;',
+        '  let w1 = grids[3584u + r_u8(qo)]; let w2 = grids[3584u + r_u8(qo + 1u)];',
+        '  let s = f32(w1 & 255u) * select(xa.x, -xa.x, (sg & 1u) != 0u)',
+        '    + f32((w1 >> 8u) & 255u) * select(xa.y, -xa.y, (sg & 2u) != 0u)',
+        '    + f32((w1 >> 16u) & 255u) * select(xa.z, -xa.z, (sg & 4u) != 0u)',
+        '    + f32(w1 >> 24u) * select(xa.w, -xa.w, (sg & 8u) != 0u)',
+        '    + f32(w2 & 255u) * select(xb.x, -xb.x, (sg & 16u) != 0u)',
+        '    + f32((w2 >> 8u) & 255u) * select(xb.y, -xb.y, (sg & 32u) != 0u)',
+        '    + f32((w2 >> 16u) & 255u) * select(xb.z, -xb.z, (sg & 64u) != 0u)',
+        '    + f32(w2 >> 24u) * select(xb.w, -xb.w, (sg & 128u) != 0u);',
+        '  return db * s;',
+        '}',
         '@compute @workgroup_size(64) fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(num_workgroups) nwg: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>) {',
-        '  let i = wid.y * nwg.x + wid.x; let tid = lid.x; var acc: f32 = 0.0;',
-        '  if (i < dims.r) {',
-        '    let nbK = dims.c >> 8u; let totalG = nbK * 32u; let rbo = i * nbK * 98u;',
+        '  let i0 = (wid.y * nwg.x + wid.x) * 4u; let tid = lid.x;',
+        '  var a0: f32 = 0.0; var a1: f32 = 0.0; var a2: f32 = 0.0; var a3: f32 = 0.0;',
+        '  if (i0 < dims.r) {',
+        '    let nbK = dims.c >> 8u; let totalG = nbK * 32u; let rm1 = dims.r - 1u; let rB = nbK * 98u;',
+        '    let rb0 = i0 * rB; let rb1 = min(i0 + 1u, rm1) * rB; let rb2 = min(i0 + 2u, rm1) * rB; let rb3 = min(i0 + 3u, rm1) * rB;',
         '    for (var gIdx: u32 = tid; gIdx < totalG; gIdx = gIdx + 64u) {',
-        '      let b = gIdx >> 5u; let ib = (gIdx >> 2u) & 7u; let l = gIdx & 3u;',
-        '      let bo = rbo + b * 98u; let d = r_f16(bo); let ao = bo + 66u + ib * 4u;',
-        '      let aux = r_u8(ao) | (r_u8(ao + 1u) << 8u) | (r_u8(ao + 2u) << 16u) | (r_u8(ao + 3u) << 24u);',
-        '      let db = d * (0.5 + f32(aux >> 28u)) * 0.5;',
-        '      let sg = g_u8(17408u + ((aux >> (7u * l)) & 127u));',
-        '      let qo = bo + 2u + ib * 8u + l * 2u;',
-        '      let w1 = grids[3584u + r_u8(qo)]; let w2 = grids[3584u + r_u8(qo + 1u)];',
-        '      let xo = gIdx * 8u;',
-        '      var s: f32 = f32(w1 & 255u) * select(x[xo], -x[xo], (sg & 1u) != 0u)',
-        '        + f32((w1 >> 8u) & 255u) * select(x[xo + 1u], -x[xo + 1u], (sg & 2u) != 0u)',
-        '        + f32((w1 >> 16u) & 255u) * select(x[xo + 2u], -x[xo + 2u], (sg & 4u) != 0u)',
-        '        + f32(w1 >> 24u) * select(x[xo + 3u], -x[xo + 3u], (sg & 8u) != 0u)',
-        '        + f32(w2 & 255u) * select(x[xo + 4u], -x[xo + 4u], (sg & 16u) != 0u)',
-        '        + f32((w2 >> 8u) & 255u) * select(x[xo + 5u], -x[xo + 5u], (sg & 32u) != 0u)',
-        '        + f32((w2 >> 16u) & 255u) * select(x[xo + 6u], -x[xo + 6u], (sg & 64u) != 0u)',
-        '        + f32(w2 >> 24u) * select(x[xo + 7u], -x[xo + 7u], (sg & 128u) != 0u);',
-        '      acc += db * s;',
+        '      let b = gIdx >> 5u; let ib = (gIdx >> 2u) & 7u; let l = gIdx & 3u; let bo = b * 98u; let xo = gIdx * 8u;',
+        '      let xa = vec4<f32>(x[xo], x[xo+1u], x[xo+2u], x[xo+3u]); let xb = vec4<f32>(x[xo+4u], x[xo+5u], x[xo+6u], x[xo+7u]);',
+        '      a0 += iq3xxs_g(rb0 + bo, ib, l, xa, xb); a1 += iq3xxs_g(rb1 + bo, ib, l, xa, xb);',
+        '      a2 += iq3xxs_g(rb2 + bo, ib, l, xa, xb); a3 += iq3xxs_g(rb3 + bo, ib, l, xa, xb);',
         '    }',
         '  }',
-        wgslReduce
+        wgslReduce4
       ].join('\n');
 
       const wgslIQ3S = [
@@ -14409,34 +14516,40 @@
         '@group(0) @binding(2) var<storage, read> grids: array<u32>;',
         '@group(0) @binding(3) var<storage, read> x: array<f32>;',
         '@group(0) @binding(4) var<storage, read_write> y: array<f32>;',
-        'var<workgroup> sh: array<f32, 64>;',
+        'var<workgroup> sh0: array<f32, 64>; var<workgroup> sh1: array<f32, 64>; var<workgroup> sh2: array<f32, 64>; var<workgroup> sh3: array<f32, 64>;',
         'fn r_u8(o: u32) -> u32 { return (raw[o >> 2u] >> ((o & 3u) * 8u)) & 255u; }',
         'fn r_f16(o: u32) -> f32 { return unpack2x16float(r_u8(o) | (r_u8(o + 1u) << 8u)).x; }',
+        'fn iq3s_g(bo: u32, ib: u32, l: u32, xa: vec4<f32>, xb: vec4<f32>) -> f32 {',
+        '  let d = r_f16(bo); let scb = r_u8(bo + 106u + (ib >> 1u));',
+        '  let dl = d * f32(1u + 2u * ((scb >> (4u * (ib & 1u))) & 15u));',
+        '  let qh = r_u8(bo + 66u + ib); let qo = bo + 2u + ib * 8u + l * 2u;',
+        '  let w1 = grids[3840u + (r_u8(qo) | ((qh << (8u - 2u * l)) & 256u))];',
+        '  let w2 = grids[3840u + (r_u8(qo + 1u) | ((qh << (7u - 2u * l)) & 256u))];',
+        '  let sg = r_u8(bo + 74u + ib * 4u + l);',
+        '  let s = f32(w1 & 255u) * select(xa.x, -xa.x, (sg & 1u) != 0u)',
+        '    + f32((w1 >> 8u) & 255u) * select(xa.y, -xa.y, (sg & 2u) != 0u)',
+        '    + f32((w1 >> 16u) & 255u) * select(xa.z, -xa.z, (sg & 4u) != 0u)',
+        '    + f32(w1 >> 24u) * select(xa.w, -xa.w, (sg & 8u) != 0u)',
+        '    + f32(w2 & 255u) * select(xb.x, -xb.x, (sg & 16u) != 0u)',
+        '    + f32((w2 >> 8u) & 255u) * select(xb.y, -xb.y, (sg & 32u) != 0u)',
+        '    + f32((w2 >> 16u) & 255u) * select(xb.z, -xb.z, (sg & 64u) != 0u)',
+        '    + f32(w2 >> 24u) * select(xb.w, -xb.w, (sg & 128u) != 0u);',
+        '  return dl * s;',
+        '}',
         '@compute @workgroup_size(64) fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(num_workgroups) nwg: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>) {',
-        '  let i = wid.y * nwg.x + wid.x; let tid = lid.x; var acc: f32 = 0.0;',
-        '  if (i < dims.r) {',
-        '    let nbK = dims.c >> 8u; let totalG = nbK * 32u; let rbo = i * nbK * 110u;',
+        '  let i0 = (wid.y * nwg.x + wid.x) * 4u; let tid = lid.x;',
+        '  var a0: f32 = 0.0; var a1: f32 = 0.0; var a2: f32 = 0.0; var a3: f32 = 0.0;',
+        '  if (i0 < dims.r) {',
+        '    let nbK = dims.c >> 8u; let totalG = nbK * 32u; let rm1 = dims.r - 1u; let rB = nbK * 110u;',
+        '    let rb0 = i0 * rB; let rb1 = min(i0 + 1u, rm1) * rB; let rb2 = min(i0 + 2u, rm1) * rB; let rb3 = min(i0 + 3u, rm1) * rB;',
         '    for (var gIdx: u32 = tid; gIdx < totalG; gIdx = gIdx + 64u) {',
-        '      let b = gIdx >> 5u; let ib = (gIdx >> 2u) & 7u; let l = gIdx & 3u;',
-        '      let bo = rbo + b * 110u; let d = r_f16(bo);',
-        '      let scb = r_u8(bo + 106u + (ib >> 1u));',
-        '      let dl = d * f32(1u + 2u * ((scb >> (4u * (ib & 1u))) & 15u));',
-        '      let qh = r_u8(bo + 66u + ib); let qo = bo + 2u + ib * 8u + l * 2u;',
-        '      let w1 = grids[3840u + (r_u8(qo) | ((qh << (8u - 2u * l)) & 256u))];',
-        '      let w2 = grids[3840u + (r_u8(qo + 1u) | ((qh << (7u - 2u * l)) & 256u))];',
-        '      let sg = r_u8(bo + 74u + ib * 4u + l); let xo = gIdx * 8u;',
-        '      var s: f32 = f32(w1 & 255u) * select(x[xo], -x[xo], (sg & 1u) != 0u)',
-        '        + f32((w1 >> 8u) & 255u) * select(x[xo + 1u], -x[xo + 1u], (sg & 2u) != 0u)',
-        '        + f32((w1 >> 16u) & 255u) * select(x[xo + 2u], -x[xo + 2u], (sg & 4u) != 0u)',
-        '        + f32(w1 >> 24u) * select(x[xo + 3u], -x[xo + 3u], (sg & 8u) != 0u)',
-        '        + f32(w2 & 255u) * select(x[xo + 4u], -x[xo + 4u], (sg & 16u) != 0u)',
-        '        + f32((w2 >> 8u) & 255u) * select(x[xo + 5u], -x[xo + 5u], (sg & 32u) != 0u)',
-        '        + f32((w2 >> 16u) & 255u) * select(x[xo + 6u], -x[xo + 6u], (sg & 64u) != 0u)',
-        '        + f32(w2 >> 24u) * select(x[xo + 7u], -x[xo + 7u], (sg & 128u) != 0u);',
-        '      acc += dl * s;',
+        '      let b = gIdx >> 5u; let ib = (gIdx >> 2u) & 7u; let l = gIdx & 3u; let bo = b * 110u; let xo = gIdx * 8u;',
+        '      let xa = vec4<f32>(x[xo], x[xo+1u], x[xo+2u], x[xo+3u]); let xb = vec4<f32>(x[xo+4u], x[xo+5u], x[xo+6u], x[xo+7u]);',
+        '      a0 += iq3s_g(rb0 + bo, ib, l, xa, xb); a1 += iq3s_g(rb1 + bo, ib, l, xa, xb);',
+        '      a2 += iq3s_g(rb2 + bo, ib, l, xa, xb); a3 += iq3s_g(rb3 + bo, ib, l, xa, xb);',
         '    }',
         '  }',
-        wgslReduce
+        wgslReduce4
       ].join('\n');
 
       const wgslQ2K = [
@@ -14445,28 +14558,33 @@
         '@group(0) @binding(1) var<storage, read> raw: array<u32>;',
         '@group(0) @binding(2) var<storage, read> x: array<f32>;',
         '@group(0) @binding(3) var<storage, read_write> y: array<f32>;',
-        'var<workgroup> sh: array<f32, 64>;',
-        'fn r_u8(o: u32) -> u32 { return (raw[o >> 2u] >> ((o & 3u) * 8u)) & 255u; }',
-        'fn r_f16(o: u32) -> f32 { return unpack2x16float(r_u8(o) | (r_u8(o + 1u) << 8u)).x; }',
+        'var<workgroup> sh0: array<f32, 64>; var<workgroup> sh1: array<f32, 64>; var<workgroup> sh2: array<f32, 64>; var<workgroup> sh3: array<f32, 64>;',
+        'fn q2k_g(wb: u32, is: u32, qOff: u32, shift: u32, xa: vec4<f32>, xb: vec4<f32>, xSum: f32) -> f32 {',
+        '  let dp = unpack2x16float(raw[wb + 20u]);',
+        '  let scB = (raw[wb + (is >> 2u)] >> ((is & 3u) * 8u)) & 255u;',
+        '  let dSc = dp.x * f32(scB & 15u); let mSc = dp.y * f32(scB >> 4u);',
+        '  let sh4 = vec4<u32>(shift); let m3 = vec4<u32>(3u);',
+        '  let q0 = vec4<f32>((unpack4xU8(raw[wb + qOff]) >> sh4) & m3);',
+        '  let q1 = vec4<f32>((unpack4xU8(raw[wb + qOff + 1u]) >> sh4) & m3);',
+        '  return dSc * (dot(q0, xa) + dot(q1, xb)) - mSc * xSum;',
+        '}',
         '@compute @workgroup_size(64) fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(num_workgroups) nwg: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>) {',
-        '  let i = wid.y * nwg.x + wid.x; let tid = lid.x; var acc: f32 = 0.0;',
-        '  if (i < dims.r) {',
-        '    let nbK = dims.c >> 8u; let rbo = i * nbK * 84u;',
-        '    for (var b: u32 = tid; b < nbK; b = b + 64u) {',
-        '      let bo = rbo + b * 84u; let d = r_f16(bo + 80u); let dm = r_f16(bo + 82u);',
-        '      var is: u32 = 0u; var xo = b * 256u;',
-        '      for (var half: u32 = 0u; half < 2u; half = half + 1u) {',
-        '        let qo = bo + 16u + half * 32u;',
-        '        for (var shift: u32 = 0u; shift < 8u; shift = shift + 2u) {',
-        '          let sc0 = r_u8(bo + is); is = is + 1u; let d0 = d * f32(sc0 & 15u); let m0 = dm * f32(sc0 >> 4u);',
-        '          for (var l: u32 = 0u; l < 16u; l = l + 1u) { acc += (d0 * f32((r_u8(qo + l) >> shift) & 3u) - m0) * x[xo]; xo = xo + 1u; }',
-        '          let sc1 = r_u8(bo + is); is = is + 1u; let d1 = d * f32(sc1 & 15u); let m1 = dm * f32(sc1 >> 4u);',
-        '          for (var l: u32 = 0u; l < 16u; l = l + 1u) { acc += (d1 * f32((r_u8(qo + 16u + l) >> shift) & 3u) - m1) * x[xo]; xo = xo + 1u; }',
-        '        }',
-        '      }',
+        '  let i0 = (wid.y * nwg.x + wid.x) * 4u; let tid = lid.x;',
+        '  var a0: f32 = 0.0; var a1: f32 = 0.0; var a2: f32 = 0.0; var a3: f32 = 0.0;',
+        '  if (i0 < dims.r) {',
+        '    let nbK = dims.c >> 8u; let totalG = nbK * 32u; let rm1 = dims.r - 1u; let rW = nbK * 21u;',
+        '    let rw0 = i0 * rW; let rw1 = min(i0 + 1u, rm1) * rW; let rw2 = min(i0 + 2u, rm1) * rW; let rw3 = min(i0 + 3u, rm1) * rW;',
+        '    for (var gIdx: u32 = tid; gIdx < totalG; gIdx = gIdx + 64u) {',
+        '      let b = gIdx >> 5u; let sub = gIdx & 31u; let hlf = sub >> 4u; let rem = sub & 15u;',
+        '      let shift = (rem >> 2u) * 2u; let qOff = 4u + hlf * 8u + (rem & 3u) * 2u; let is = sub >> 1u;',
+        '      let bw = b * 21u; let xo = gIdx * 8u;',
+        '      let xa = vec4<f32>(x[xo], x[xo+1u], x[xo+2u], x[xo+3u]); let xb = vec4<f32>(x[xo+4u], x[xo+5u], x[xo+6u], x[xo+7u]);',
+        '      let xSum = xa.x + xa.y + xa.z + xa.w + xb.x + xb.y + xb.z + xb.w;',
+        '      a0 += q2k_g(rw0 + bw, is, qOff, shift, xa, xb, xSum); a1 += q2k_g(rw1 + bw, is, qOff, shift, xa, xb, xSum);',
+        '      a2 += q2k_g(rw2 + bw, is, qOff, shift, xa, xb, xSum); a3 += q2k_g(rw3 + bw, is, qOff, shift, xa, xb, xSum);',
         '    }',
         '  }',
-        wgslReduce
+        wgslReduce4
       ].join('\n');
 
       const wgslQ3K = [
@@ -14475,40 +14593,42 @@
         '@group(0) @binding(1) var<storage, read> raw: array<u32>;',
         '@group(0) @binding(2) var<storage, read> x: array<f32>;',
         '@group(0) @binding(3) var<storage, read_write> y: array<f32>;',
-        'var<workgroup> sh: array<f32, 64>;',
+        'var<workgroup> sh0: array<f32, 64>; var<workgroup> sh1: array<f32, 64>; var<workgroup> sh2: array<f32, 64>; var<workgroup> sh3: array<f32, 64>;',
         'fn r_u8(o: u32) -> u32 { return (raw[o >> 2u] >> ((o & 3u) * 8u)) & 255u; }',
-        'fn r_u32u(o: u32) -> u32 { return r_u8(o) | (r_u8(o+1u) << 8u) | (r_u8(o+2u) << 16u) | (r_u8(o+3u) << 24u); }',
         'fn r_f16(o: u32) -> f32 { return unpack2x16float(r_u8(o) | (r_u8(o + 1u) << 8u)).x; }',
+        'fn q3k_g(bo: u32, is: u32, hOff: u32, qOff: u32, shift: u32, hm: u32, xa: vec4<f32>, xb: vec4<f32>) -> f32 {',
+        '  let k = is & 3u; let grp = is >> 2u;',
+        '  let loB = r_u8(bo + 96u + select(0u, 4u, (grp & 1u) != 0u) + k); let hiB = r_u8(bo + 104u + k);',
+        '  let scU = ((loB >> select(0u, 4u, grp >= 2u)) & 15u) | (((hiB >> (grp * 2u)) & 3u) << 4u);',
+        '  let dl = r_f16(bo + 108u) * f32(i32(scU) - 32);',
+        '  let qo = bo + qOff; let ho = bo + hOff;',
+        '  let s = f32(i32((r_u8(qo) >> shift) & 3u) - select(4, 0, (r_u8(ho) & hm) != 0u)) * xa.x',
+        '    + f32(i32((r_u8(qo + 1u) >> shift) & 3u) - select(4, 0, (r_u8(ho + 1u) & hm) != 0u)) * xa.y',
+        '    + f32(i32((r_u8(qo + 2u) >> shift) & 3u) - select(4, 0, (r_u8(ho + 2u) & hm) != 0u)) * xa.z',
+        '    + f32(i32((r_u8(qo + 3u) >> shift) & 3u) - select(4, 0, (r_u8(ho + 3u) & hm) != 0u)) * xa.w',
+        '    + f32(i32((r_u8(qo + 4u) >> shift) & 3u) - select(4, 0, (r_u8(ho + 4u) & hm) != 0u)) * xb.x',
+        '    + f32(i32((r_u8(qo + 5u) >> shift) & 3u) - select(4, 0, (r_u8(ho + 5u) & hm) != 0u)) * xb.y',
+        '    + f32(i32((r_u8(qo + 6u) >> shift) & 3u) - select(4, 0, (r_u8(ho + 6u) & hm) != 0u)) * xb.z',
+        '    + f32(i32((r_u8(qo + 7u) >> shift) & 3u) - select(4, 0, (r_u8(ho + 7u) & hm) != 0u)) * xb.w;',
+        '  return dl * s;',
+        '}',
         '@compute @workgroup_size(64) fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(num_workgroups) nwg: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>) {',
-        '  let i = wid.y * nwg.x + wid.x; let tid = lid.x; var acc: f32 = 0.0;',
-        '  if (i < dims.r) {',
-        '    let nbK = dims.c >> 8u; let rbo = i * nbK * 110u;',
-        '    for (var b: u32 = tid; b < nbK; b = b + 64u) {',
-        '      let bo = rbo + b * 110u; let d = r_f16(bo + 108u);',
-        '      let a0 = r_u32u(bo + 96u); let a1 = r_u32u(bo + 100u); let a2 = r_u32u(bo + 104u);',
-        '      let p0 = (a0 & 0x0f0f0f0fu) | ((a2 & 0x03030303u) << 4u);',
-        '      let p1 = (a1 & 0x0f0f0f0fu) | (((a2 >> 2u) & 0x03030303u) << 4u);',
-        '      let p2 = ((a0 >> 4u) & 0x0f0f0f0fu) | (((a2 >> 4u) & 0x03030303u) << 4u);',
-        '      let p3 = ((a1 >> 4u) & 0x0f0f0f0fu) | (((a2 >> 6u) & 0x03030303u) << 4u);',
-        '      var sc: array<f32, 16>;',
-        '      for (var k: u32 = 0u; k < 4u; k = k + 1u) {',
-        '        sc[k] = f32(i32((p0 >> (k * 8u)) & 63u) - 32); sc[4u + k] = f32(i32((p1 >> (k * 8u)) & 63u) - 32);',
-        '        sc[8u + k] = f32(i32((p2 >> (k * 8u)) & 63u) - 32); sc[12u + k] = f32(i32((p3 >> (k * 8u)) & 63u) - 32);',
-        '      }',
-        '      var is: u32 = 0u; var xo = b * 256u; var m: u32 = 1u;',
-        '      for (var half: u32 = 0u; half < 2u; half = half + 1u) {',
-        '        let qo = bo + 32u + half * 32u;',
-        '        for (var shift: u32 = 0u; shift < 8u; shift = shift + 2u) {',
-        '          let dl0 = d * sc[is]; is = is + 1u;',
-        '          for (var l: u32 = 0u; l < 16u; l = l + 1u) { let qv = f32(i32((r_u8(qo + l) >> shift) & 3u) - select(4, 0, (r_u8(bo + l) & m) != 0u)); acc += dl0 * qv * x[xo]; xo = xo + 1u; }',
-        '          let dl1 = d * sc[is]; is = is + 1u;',
-        '          for (var l: u32 = 0u; l < 16u; l = l + 1u) { let qv = f32(i32((r_u8(qo + 16u + l) >> shift) & 3u) - select(4, 0, (r_u8(bo + 16u + l) & m) != 0u)); acc += dl1 * qv * x[xo]; xo = xo + 1u; }',
-        '          m = m << 1u;',
-        '        }',
-        '      }',
+        '  let i0 = (wid.y * nwg.x + wid.x) * 4u; let tid = lid.x;',
+        '  var a0: f32 = 0.0; var a1: f32 = 0.0; var a2: f32 = 0.0; var a3: f32 = 0.0;',
+        '  if (i0 < dims.r) {',
+        '    let nbK = dims.c >> 8u; let totalG = nbK * 32u; let rm1 = dims.r - 1u; let rB = nbK * 110u;',
+        '    let rb0 = i0 * rB; let rb1 = min(i0 + 1u, rm1) * rB; let rb2 = min(i0 + 2u, rm1) * rB; let rb3 = min(i0 + 3u, rm1) * rB;',
+        '    for (var gIdx: u32 = tid; gIdx < totalG; gIdx = gIdx + 64u) {',
+        '      let b = gIdx >> 5u; let sub = gIdx & 31u; let hlf = sub >> 4u; let rem = sub & 15u;',
+        '      let shIdx = rem >> 2u; let shift = shIdx * 2u; let wSub = rem & 3u; let is = sub >> 1u;',
+        '      let hOff = wSub * 8u; let qOff = 32u + hlf * 32u + hOff; let hm = 1u << (hlf * 4u + shIdx);',
+        '      let bo = b * 110u; let xo = gIdx * 8u;',
+        '      let xa = vec4<f32>(x[xo], x[xo+1u], x[xo+2u], x[xo+3u]); let xb = vec4<f32>(x[xo+4u], x[xo+5u], x[xo+6u], x[xo+7u]);',
+        '      a0 += q3k_g(rb0 + bo, is, hOff, qOff, shift, hm, xa, xb); a1 += q3k_g(rb1 + bo, is, hOff, qOff, shift, hm, xa, xb);',
+        '      a2 += q3k_g(rb2 + bo, is, hOff, qOff, shift, hm, xa, xb); a3 += q3k_g(rb3 + bo, is, hOff, qOff, shift, hm, xa, xb);',
         '    }',
         '  }',
-        wgslReduce
+        wgslReduce4
       ].join('\n');
 
       const wgslQ5K = [
@@ -14561,27 +14681,34 @@
         '@group(0) @binding(2) var<storage, read> lut: array<f32>;',
         '@group(0) @binding(3) var<storage, read> x: array<f32>;',
         '@group(0) @binding(4) var<storage, read_write> y: array<f32>;',
-        'var<workgroup> sh: array<f32, 64>;',
-        'fn r_u8(o: u32) -> u32 { return (raw[o >> 2u] >> ((o & 3u) * 8u)) & 255u; }',
-        'fn r_f16(o: u32) -> f32 { return unpack2x16float(r_u8(o) | (r_u8(o + 1u) << 8u)).x; }',
+        'var<workgroup> sh0: array<f32, 64>; var<workgroup> sh1: array<f32, 64>; var<workgroup> sh2: array<f32, 64>; var<workgroup> sh3: array<f32, 64>;',
+        'fn iq4xs_g(wb: u32, ib: u32, qWordOff: u32, xa: vec4<f32>, xb: vec4<f32>) -> f32 {',
+        '  let hdr = raw[wb]; let d = unpack2x16float(hdr).x; let sh2 = hdr >> 16u;',
+        '  let ls = ((raw[wb + 1u] >> (4u * ib)) & 15u) | (((sh2 >> (2u * ib)) & 3u) << 4u);',
+        '  let dl = d * f32(i32(ls) - 32); let qw = raw[wb + qWordOff];',
+        '  let v0 = qw & 255u; let v1 = (qw >> 8u) & 255u; let v2 = (qw >> 16u) & 255u; let v3 = qw >> 24u;',
+        '  let s = lut[v0 & 15u] * xa.x + lut[v0 >> 4u] * xb.x',
+        '    + lut[v1 & 15u] * xa.y + lut[v1 >> 4u] * xb.y',
+        '    + lut[v2 & 15u] * xa.z + lut[v2 >> 4u] * xb.z',
+        '    + lut[v3 & 15u] * xa.w + lut[v3 >> 4u] * xb.w;',
+        '  return dl * s;',
+        '}',
         '@compute @workgroup_size(64) fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(num_workgroups) nwg: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>) {',
-        '  let i = wid.y * nwg.x + wid.x; let tid = lid.x; var acc: f32 = 0.0;',
-        '  if (i < dims.r) {',
-        '    let nbK = dims.c >> 8u; let totalG = nbK * 32u; let rbo = i * nbK * 136u;',
+        '  let i0 = (wid.y * nwg.x + wid.x) * 4u; let tid = lid.x;',
+        '  var a0: f32 = 0.0; var a1: f32 = 0.0; var a2: f32 = 0.0; var a3: f32 = 0.0;',
+        '  if (i0 < dims.r) {',
+        '    let nbK = dims.c >> 8u; let totalG = nbK * 32u; let rm1 = dims.r - 1u; let rW = nbK * 34u;',
+        '    let rw0 = i0 * rW; let rw1 = min(i0 + 1u, rm1) * rW; let rw2 = min(i0 + 2u, rm1) * rW; let rw3 = min(i0 + 3u, rm1) * rW;',
         '    for (var gIdx: u32 = tid; gIdx < totalG; gIdx = gIdx + 64u) {',
-        '      let b = gIdx >> 5u; let ib = (gIdx >> 2u) & 7u; let q4 = (gIdx & 3u) * 4u;',
-        '      let bo = rbo + b * 136u; let d = r_f16(bo); let sh2 = r_u8(bo + 2u) | (r_u8(bo + 3u) << 8u);',
-        '      let ls = ((r_u8(bo + 4u + (ib >> 1u)) >> (4u * (ib & 1u))) & 15u) | (((sh2 >> (2u * ib)) & 3u) << 4u);',
-        '      let dl = d * f32(i32(ls) - 32); let qo = bo + 8u + ib * 16u + q4; let xo = b * 256u + ib * 32u + q4;',
-        '      let v0 = r_u8(qo); let v1 = r_u8(qo + 1u); let v2 = r_u8(qo + 2u); let v3 = r_u8(qo + 3u);',
-        '      let s = lut[v0 & 15u] * x[xo] + lut[v0 >> 4u] * x[xo + 16u]',
-        '        + lut[v1 & 15u] * x[xo + 1u] + lut[v1 >> 4u] * x[xo + 17u]',
-        '        + lut[v2 & 15u] * x[xo + 2u] + lut[v2 >> 4u] * x[xo + 18u]',
-        '        + lut[v3 & 15u] * x[xo + 3u] + lut[v3 >> 4u] * x[xo + 19u];',
-        '      acc += dl * s;',
+        '      let b = gIdx >> 5u; let ib = (gIdx >> 2u) & 7u; let q4 = gIdx & 3u;',
+        '      let bw = b * 34u; let qWordOff = 2u + ib * 4u + q4; let xo = b * 256u + ib * 32u + q4 * 4u;',
+        '      let xa = vec4<f32>(x[xo], x[xo + 1u], x[xo + 2u], x[xo + 3u]);',
+        '      let xb = vec4<f32>(x[xo + 16u], x[xo + 17u], x[xo + 18u], x[xo + 19u]);',
+        '      a0 += iq4xs_g(rw0 + bw, ib, qWordOff, xa, xb); a1 += iq4xs_g(rw1 + bw, ib, qWordOff, xa, xb);',
+        '      a2 += iq4xs_g(rw2 + bw, ib, qWordOff, xa, xb); a3 += iq4xs_g(rw3 + bw, ib, qWordOff, xa, xb);',
         '    }',
         '  }',
-        wgslReduce
+        wgslReduce4
       ].join('\n');
 
       const wgslTQ1 = [
@@ -16959,18 +17086,22 @@
           const ext = gl && gl.getExtension('WEBGL_debug_renderer_info');
           const ren = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || '') : '';
           if (ren && !/laptop|mobile|max-q/i.test(ren)) {
-            if (/(RTX\s*(3090|4090|5090)|A6000|L40|A100|H100|H200|RTX\s*6000)/i.test(ren)) _detectedVramCap = 19200 * 1048576;
-            else if (/(RTX\s*(4070\s*Ti\s*SUPER|4080|5070\s*Ti|5080)|RX\s*(7800|7900|9070))/i.test(ren)) _detectedVramCap = 12600 * 1048576;
-            else if (/(RTX\s*(3080\s*Ti|4070|5070)|RX\s*7700)/i.test(ren)) _detectedVramCap = 8600 * 1048576;
+            if (/(RTX\s*(3090|4090|5090)|RX\s*7900\s*XTX|A6000|L40|A100|H100|H200|RTX\s*6000|Apple\s+M\d+\s+(Max|Ultra))/i.test(ren)) _detectedVramCap = 19200 * 1048576;
+            else if (/(RTX\s*(4070\s*Ti\s*SUPER|4080|5070\s*Ti|5080|(4060|5060)\s*Ti\s*16G)|A4000|A4500|RX\s*(6800|6900|7800|7900|9070)|Arc\s*A770)/i.test(ren)) _detectedVramCap = 13200 * 1048576;
+            else if (/(RTX\s*(3080\s*(12G|Ti)|4070|5070|3060(?!\s*Ti))|RX\s*(6700|6750|7700)|Arc\s*B580)/i.test(ren)) _detectedVramCap = 10400 * 1048576;
+            else if (/(RTX\s*(3060\s*Ti|3070|3080|4060|5060)|RX\s*(6600|6650|7600|9060)|Arc\s*(B570|A750))/i.test(ren)) _detectedVramCap = 6800 * 1048576;
           }
           if (gl && gl.getExtension) { const lc = gl.getExtension('WEBGL_lose_context'); if (lc) lc.loseContext(); }
         }
       } catch (_) {}
-      const _getMaxExpVram = () => {
-        const nonExp = Math.max(0, totalVramBytes + resExtraVramBytes - expVramBytes - arenaSlackBytes);
+      const _getTotalVramCap = () => {
         const baseCap = maxBufBytes >= 2147483644 ? 8536247500 : (maxBufBytes >= 1073741824 ? 3758096384 : 1181116006);
         const cap = (maxBufBytes >= 2147483644 && _detectedVramCap > baseCap) ? _detectedVramCap : baseCap;
-        return Math.max(134217728, cap - nonExp - vramReserveBytes);
+        return Math.max(134217728, cap - vramReserveBytes);
+      };
+      const _getMaxExpVram = () => {
+        const nonExp = Math.max(0, totalVramBytes + resExtraVramBytes - expVramBytes - arenaSlackBytes);
+        return Math.max(134217728, _getTotalVramCap() - nonExp);
       };
       const setVramReserveMB = (mb) => {
         vramReserveBytes = Math.max(0, Math.floor((Number(mb) || 0) * 1048576));
@@ -17319,7 +17450,7 @@
           };
         }
         const pipe = _pipeForEnt(ent);
-        const r4 = (ent.k === 'f' || ent.k === 'f16' || ent.k === 'bf16' || ent.k === 'q' || ent.k === 'q8' || ent.k === 'q8_0' || ent.k === 'q4' || ent.k === 'q4_1' || ent.k === 'q5_0' || ent.k === 'q5_1' || ent.k === 'q4k' || ent.k === 'q5k' || ent.k === 'q6k' || ent.k === 'q2g64' || ent.k === 'ptq1' || ent.k === 'mxfp4' || ent.k === 'nvfp4');
+        const r4 = (ent.k === 'f' || ent.k === 'f16' || ent.k === 'bf16' || ent.k === 'q' || ent.k === 'q8' || ent.k === 'q8_0' || ent.k === 'q4' || ent.k === 'q4_1' || ent.k === 'q5_0' || ent.k === 'q5_1' || ent.k === 'q2k' || ent.k === 'q3k' || ent.k === 'q4k' || ent.k === 'q5k' || ent.k === 'q6k' || ent.k === 'iq4xs' || ent.k === 'iq3xxs' || ent.k === 'iq3s' || ent.k === 'iq2xxs' || ent.k === 'iq2xs' || ent.k === 'iq2s' || ent.k === 'q2g64' || ent.k === 'ptq1' || ent.k === 'mxfp4' || ent.k === 'nvfp4');
         const inRes = inBuf.buffer ? inBuf : { buffer: inBuf };
         const outRes = outBuf.buffer ? outBuf : { buffer: outBuf };
         let entries;
@@ -17424,13 +17555,29 @@
         const lowMem = !!resOpts.lowMem;
         const vramBudgetBytes = (!hasMoe && resOpts.vramBudgetMB > 0) ? resOpts.vramBudgetMB * 1024 * 1024 : ((!hasMoe && lowMem) ? Math.min(1536 * 1024 * 1024, Math.floor(maxBufBytes * 0.75)) : 0);
         const useK8V4 = allHd16 && resOpts.kvQuant === 'k8v4';
-        const useQ8Kv = useK8V4 || (allHd4 && (resOpts.kvQuant === 'q8' || lowMem || (resOpts.kvQuant !== 'f16' && hasMoe && f16KvTotal >= 268435456) || (vramBudgetBytes > 0 && f16KvTotal > vramBudgetBytes * 0.25)));
+        const useQ8Kv = useK8V4 || (allHd4 && (resOpts.kvQuant === 'q8' || lowMem || (resOpts.kvQuant !== 'f16' && (M._autoQ8Kv || (hasMoe && f16KvTotal >= 268435456))) || (vramBudgetBytes > 0 && f16KvTotal > vramBudgetBytes * 0.25)));
         const q8KvBit = useQ8Kv ? 64 : 0;
         const vKvBit = useK8V4 ? 128 : q8KvBit;
         const attnKvMode = useK8V4 ? 2 : (useQ8Kv ? 1 : 0);
         const estKvTotal = useK8V4 ? Math.ceil(f16KvTotal * 0.40) : (useQ8Kv ? Math.ceil(f16KvTotal * 0.55) : f16KvTotal);
         let hotL = L;
-        if (!hasMoe && vramBudgetBytes > 0 && (totalLayerWB + estKvTotal + _wB(O)) > vramBudgetBytes) {
+        let denseCpuTail = false;
+        const splitFromLoad = (!hasMoe && typeof M._gpuSplitLayer === 'number' && M._gpuSplitLayer > 0 && M._gpuSplitLayer < L) ? M._gpuSplitLayer : -1;
+        if (splitFromLoad > 0) {
+          let canDenseTail = true;
+          for (let l = splitFromLoad; l < L; l++) {
+            const b = M.blk[l];
+            if (!b || b.moe || b.deltanet || b.pleGate || b.pleProj || (!b.q && !b.qkv) || !b.o || !b.u || !b.d || (!b.g && !b.fusedSwiglu) || (b.q && b.q._gpuOnly) || (b.u && b.u._gpuOnly) || (b.kvSrc !== undefined && b.kvSrc >= 0 && b.kvSrc < splitFromLoad) || (b.qkv && b.qkv.hdmd) || (b.q && b.q.hdmd) || (b.k && b.k.hdmd) || (b.v && b.v.hdmd) || b.o.hdmd || (b.attnGate && b.attnGate.hdmd) || (b.g && b.g.hdmd) || b.u.hdmd || b.d.hdmd) {
+              canDenseTail = false;
+              break;
+            }
+          }
+          if (canDenseTail) {
+            hotL = splitFromLoad;
+            denseCpuTail = true;
+          }
+        }
+        if (!denseCpuTail && !hasMoe && vramBudgetBytes > 0 && (totalLayerWB + estKvTotal + _wB(O)) > vramBudgetBytes) {
           let accB = estKvTotal + _wB(O) + maxLayerWB * 2 + 32 * 1024 * 1024;
           hotL = 0;
           for (let l = 0; l < L; l++) {
@@ -17584,13 +17731,18 @@
         const bgResPleT = device.createBindGroup({ layout: _P.pipeResAdd.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uResPleOne } }, { binding: 1, resource: { buffer: gX } }, { binding: 2, resource: { buffer: gT } }, { binding: 3, resource: { buffer: gDummyRO } }] });
         const bgResPleT2 = device.createBindGroup({ layout: _P.pipeResAdd.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uResPleOne } }, { binding: 1, resource: { buffer: gX } }, { binding: 2, resource: { buffer: gT2 } }, { binding: 3, resource: { buffer: gDummyRO } }] });
         const gN1Arr = new Array(L), gN2Arr = new Array(L);
-        for (let l = 0; l < L; l++) {
+        for (let l = 0; l < (denseCpuTail ? hotL : L); l++) {
           gN1Arr[l] = mkStgF32(M.blk[l].n1);
           gN2Arr[l] = mkStgF32(M.blk[l].n2);
         }
+        const gSplitRead = denseCpuTail ? mkBuf(D * 4, GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST) : null;
         for (let l = 0; l < L; l++) {
           const b = M.blk[l];
           const isStreamL = l >= hotL;
+          if (denseCpuTail && isStreamL) {
+            layers[l] = { stream: true, cpuTail: true, _blk: b, kvStride: 0, vStride: 0 };
+            continue;
+          }
           const lhd = b.hd || M.hd, lHkv = b.H_kv || M.H_kv || H, lqD = b.qDim || D, lkvD = b.kvDim || M.kvDim || D;
           const isShared = b.kvSrc !== undefined && b.kvSrc >= 0;
           const hasDense = !!(b.u && b.d);
@@ -18138,9 +18290,17 @@
         };
         resExtraVramBytes += ownedBytes;
         const rsObj = {
-          resId: resId, M: M, D: D, L: L, H: H, V: V, FF: FF, pleDim: pleDim, hotL: hotL, streamingLayers: hotL < L, hasDn: hasDn, hasMoe: hasMoe, maxNExp: maxNExp, maxMoeFf: maxMoeFf, isGelu: M.act === 'gelu', resScBits: resScBits, oneBits: oneBits, uRmsD: uRmsD, uRmsPostD: uRmsPostD, gDummyRO: gDummyRO, gKCache: gKCache, gVCache: gVCache,
+          resId: resId, M: M, D: D, L: L, H: H, V: V, FF: FF, pleDim: pleDim, hotL: hotL, streamingLayers: !denseCpuTail && (hotL < L), _denseCpuTail: denseCpuTail, _cpuTailFrom: denseCpuTail ? hotL : -1, hasDn: hasDn, hasMoe: hasMoe, maxNExp: maxNExp, maxMoeFf: maxMoeFf, isGelu: M.act === 'gelu', resScBits: resScBits, oneBits: oneBits, uRmsD: uRmsD, uRmsPostD: uRmsPostD, gDummyRO: gDummyRO, gKCache: gKCache, gVCache: gVCache,
           kvQuant: useK8V4 ? 'k8v4' : (useQ8Kv ? 'q8' : 'f16'), vramBudgetMB: vramBudgetBytes ? Math.round(vramBudgetBytes / (1024 * 1024)) : (resOpts.vramBudgetMB > 0 ? Math.round(resOpts.vramBudgetMB) : 0), userVramBudgetB: resOpts.vramBudgetMB > 0 ? Math.floor(resOpts.vramBudgetMB * 1048576) : 0, hasGpuPle: !!(mPleModelProj && bgPleFinish), hasBatch4: !!b4, hasSpecB4: !!(b4 && b4.mHead4), hasTopK: !!bgTopK1, topKCap: topKCap, topKIds: bgTopK1 ? new Uint32Array(64) : null, topKVals: bgTopK1 ? new Float32Array(64) : null, b4: b4, owned: owned, _ownedBytes: ownedBytes, dynArr: new Uint32Array(4), pleF32: pleDim > 0 ? new Float32Array(L * pleDim) : null, _resObj: { ok: true, argmax: -1, topKCount: 0 },
-          gX: gX, gH: gH, gT: gT, gT2: gT2, gK: gK, gV: gV, gDenseOut: gDenseOut, gHMoe: gHMoe, gRLogits: gRLogits, gRRead: gRRead, gMoeGu: gMoeGu, gMoeU: gMoeU, gMoeMid: gMoeMid, gMoeTmp: gMoeTmp, gMoeOut: gMoeOut, gMoeGu8: gMoeGu8, gMoeU8: gMoeU8, gMoeMid8: gMoeMid8, gMoeTmp8: gMoeTmp8, gMoeRoute8: gMoeRoute8, uMoeAct8: uMoeAct8, uMoeRed8: uMoeRed8, bgMoeSw8: bgMoeSw8, bgMoeAct8: bgMoeAct8, bgMoeRed8: bgMoeRed8, route8U32: hasMoe ? new Uint32Array(32) : null, moeSlots: moeSlots, mpf: null, slabSc: null, _slabBufs: [], _totMoeSlabB: -1,
+          gX: gX, gH: gH, gT: gT, gT2: gT2, gK: gK, gV: gV, gSplitRead: gSplitRead, gSplitPrefillRead: null, capSplitPrefillRead: 0, _xCpuBuf: denseCpuTail ? new Float32Array(D) : null,
+          _cpuS: denseCpuTail ? {
+            M: M, kvQuant: 'q8',
+            q: new Float32Array(maxQDim), k: new Float32Array(maxKvDim), v: new Float32Array(maxKvDim), a: new Float32Array(maxQDim),
+            ag: new Float32Array(maxQDim), qg: new Float32Array(maxQDim * 2), qkv: maxQkvDim > 0 ? new Float32Array(maxQkvDim) : null,
+            h: new Float32Array(D), t: new Float32Array(D), g: new Float32Array(Math.max(4, FF)), u: new Float32Array(Math.max(4, hasFusedSwiglu ? 2 * FF : FF)),
+            sc: new Float64Array(ctx), K: new Array(L), Vc: new Array(L), Ks: new Array(L), Vs: new Array(L)
+          } : null,
+          gDenseOut: gDenseOut, gHMoe: gHMoe, gRLogits: gRLogits, gRRead: gRRead, gMoeGu: gMoeGu, gMoeU: gMoeU, gMoeMid: gMoeMid, gMoeTmp: gMoeTmp, gMoeOut: gMoeOut, gMoeGu8: gMoeGu8, gMoeU8: gMoeU8, gMoeMid8: gMoeMid8, gMoeTmp8: gMoeTmp8, gMoeRoute8: gMoeRoute8, uMoeAct8: uMoeAct8, uMoeRed8: uMoeRed8, bgMoeSw8: bgMoeSw8, bgMoeAct8: bgMoeAct8, bgMoeRed8: bgMoeRed8, route8U32: hasMoe ? new Uint32Array(32) : null, moeSlots: moeSlots, mpf: null, slabSc: null, _slabBufs: [], _totMoeSlabB: -1,
           gPle: gPle, gPleTok: gPleTok, mPleModelProj: mPleModelProj, bgPleFinish: bgPleFinish, gLogits: gLogits, gLogitsRead: gLogitsRead, gArgBest: gArgBest, gArgRead: gArgRead, gTopKBest: gTopKBest, gTopKRead: gTopKRead, uDyn: uDyn, gDynTable: gDynTable, gXPrefill: null, capXPrefill: 0, gPlePrefill: null, capPlePrefill: 0,
           bgActFfn: bgActFfn, layers: layers, bgNf: bgNf, mHead: mHead, bgLogitPost: bgLogitPost, bgArg1: bgArg1, bgArg2: bgArg2, bgTopK1: bgTopK1, bgTopK2A: bgTopK2A, bgTopK2B: bgTopK2B, bindStreamLayer: bindStreamLayer, unbindStreamLayer: unbindStreamLayer,
           trimScratch: (aggressive) => {
@@ -18151,6 +18311,13 @@
               resExtraVramBytes = Math.max(0, resExtraVramBytes - rsObj.capXPrefill);
               rsObj._ownedBytes = Math.max(0, rsObj._ownedBytes - rsObj.capXPrefill);
               rsObj.gXPrefill = null; rsObj.capXPrefill = 0;
+            }
+            if (rsObj.gSplitPrefillRead && (aggressive || rsObj.capSplitPrefillRead > 1048576)) {
+              try { rsObj.gSplitPrefillRead.destroy(); } catch (e) {}
+              fb += rsObj.capSplitPrefillRead;
+              resExtraVramBytes = Math.max(0, resExtraVramBytes - rsObj.capSplitPrefillRead);
+              rsObj._ownedBytes = Math.max(0, rsObj._ownedBytes - rsObj.capSplitPrefillRead);
+              rsObj.gSplitPrefillRead = null; rsObj.capSplitPrefillRead = 0;
             }
             if (rsObj.gPlePrefill && (aggressive || rsObj.capPlePrefill > 4194304)) {
               try { rsObj.gPlePrefill.destroy(); } catch (e) {}
@@ -18163,6 +18330,7 @@
           },
           destroy: () => {
             if (rsObj.gXPrefill) { try { rsObj.gXPrefill.destroy(); } catch (e) {} rsObj.gXPrefill = null; }
+            if (rsObj.gSplitPrefillRead) { try { rsObj.gSplitPrefillRead.destroy(); } catch (e) {} rsObj.gSplitPrefillRead = null; }
             if (rsObj.gPlePrefill) { try { rsObj.gPlePrefill.destroy(); } catch (e) {} rsObj.gPlePrefill = null; }
             if (rsObj._slabBufs && rsObj._slabBufs.length) {
               for (const sb of rsObj._slabBufs) {
@@ -19882,6 +20050,206 @@
           if (dn) { enc.clearBuffer(dn.gConvHist); enc.clearBuffer(dn.gHState); }
         }
       };
+      const _runDenseCpuTailStepAsync = async (rs, xCpu, pos) => {
+        const M = rs.M, D = rs.D, pool = (M && M._pool && M._pool.threads() > 1) ? M._pool : null, cs = rs._cpuS, isGelu = rs.isGelu;
+        const resSc = M.residualScale || 1, postEps = M.postNormEps || M.eps;
+        const h = cs.h, t = cs.t;
+        const runMat = (W, x, y) => (pool && typeof pool.mvAsync === 'function' && pool.canParallel(W)) ? pool.mvAsync(W, x, y) : (mv(W, x, y), Promise.resolve(y));
+        const runBatch = (mats, x, ys) => (pool && typeof pool.mvBatchAsync === 'function' && mats.length > 1 && mats.every((W) => pool.canParallel(W)))
+          ? pool.mvBatchAsync(mats, x, ys)
+          : (async () => { for (let m = 0; m < mats.length; m++) await runMat(mats[m], x, ys[m]); return ys; })();
+        for (let l = rs._cpuTailFrom; l < rs.L; l++) {
+          const B = M.blk[l];
+          const lhd = B.hd || M.hd, lHkv = B.H_kv || M.H_kv || M.H, lqD = B.qDim || D, lkvD = B.kvDim || M.kvDim || D, lgqa = (M.H / lHkv) | 0;
+          const rCos = (B.swa && M.cosSwa) ? M.cosSwa : M.cos, rSin = (B.swa && M.sinSwa) ? M.sinSwa : M.sin;
+          const isShared = B.kvSrc !== undefined && B.kvSrc >= 0;
+          rms(xCpu, B.n1, M.eps, h);
+          if (B.qkv) {
+            const qkvOut = cs.qkv && cs.qkv.length >= B.qkv.r ? cs.qkv : (cs.qkv = new Float32Array(B.qkv.r));
+            if (B.attnGate) await runBatch([B.qkv, B.attnGate], h, [qkvOut, cs.ag]);
+            else await runMat(B.qkv, h, qkvOut);
+            for (let i = 0; i < lqD; i++) cs.q[i] = qkvOut[i];
+            for (let i = 0; i < lkvD; i++) { cs.k[i] = qkvOut[lqD + i]; cs.v[i] = qkvOut[lqD + lkvD + i]; }
+          } else if (B.qGateInterleaved) {
+            const qg = cs.qg;
+            if (isShared) await runMat(B.q, h, qg);
+            else if (B.v) await runBatch([B.q, B.k, B.v], h, [qg, cs.k, cs.v]);
+            else { await runBatch([B.q, B.k], h, [qg, cs.k]); cs.v.set(cs.k.subarray(0, lkvD), 0); }
+            for (let hi = 0; hi < M.H; hi++) {
+              const sb = hi * lhd * 2, db = hi * lhd;
+              for (let j = 0; j < lhd; j++) { cs.q[db + j] = qg[sb + j]; cs.ag[db + j] = qg[sb + lhd + j]; }
+            }
+          } else if (isShared) {
+            if (B.attnGate) await runBatch([B.q, B.attnGate], h, [cs.q, cs.ag]);
+            else await runMat(B.q, h, cs.q);
+          } else if (B.v) {
+            if (B.attnGate) await runBatch([B.q, B.k, B.v, B.attnGate], h, [cs.q, cs.k, cs.v, cs.ag]);
+            else await runBatch([B.q, B.k, B.v], h, [cs.q, cs.k, cs.v]);
+          } else {
+            if (B.attnGate) await runBatch([B.q, B.k, B.attnGate], h, [cs.q, cs.k, cs.ag]);
+            else await runBatch([B.q, B.k], h, [cs.q, cs.k]);
+            cs.v.set(cs.k.subarray(0, lkvD), 0);
+          }
+          if (B.qb) for (let i = 0; i < lqD; i++) cs.q[i] += B.qb[i];
+          if (!isShared) {
+            if (B.kb) for (let i = 0; i < lkvD; i++) cs.k[i] += B.kb[i];
+            if (B.vb) for (let i = 0; i < lkvD; i++) cs.v[i] += B.vb[i];
+          }
+          if (B.qn) rmsHead(cs.q, M.H, lhd, B.qn, M.eps);
+          if (!isShared && B.kn) rmsHead(cs.k, lHkv, lhd, B.kn, M.eps);
+          if (!isShared && M.vNorm) rmsHeadNoWeight(cs.v, lHkv, lhd, M.eps);
+          if (!M.noRope && !B.noRope) {
+            ropeAt(M, cs.q, pos, M.H, lhd, rCos, rSin);
+            if (!isShared) ropeAt(M, cs.k, pos, lHkv, lhd, rCos, rSin);
+          }
+          if (isShared) {
+            kvAttn(cs, B.kvSrc, pos, M, lkvD, lhd, lgqa, B.win || 0);
+          } else {
+            kvWrite(cs, l, pos, lkvD);
+            kvAttn(cs, l, pos, M, lkvD, lhd, lgqa, B.win || 0);
+          }
+          if (B.qGateInterleaved || B.attnGate) {
+            for (let i = 0; i < lqD; i++) cs.a[i] *= 1 / (1 + Math.exp(-cs.ag[i]));
+          }
+          await runMat(B.o, cs.a, t);
+          if (B.pan) rms(t, B.pan, postEps, t);
+          addRms(xCpu, t, B.n2, M.eps, h, resSc, 1, B.ob || null);
+          if (B.fusedSwiglu) {
+            const ff = B.d.c, u2 = cs.u;
+            await runMat(B.u, h, u2);
+            if (isGelu) _gegluVec(u2.subarray(0, ff), u2.subarray(ff, ff * 2), cs.g, ff);
+            else _swigluVec(u2.subarray(0, ff), u2.subarray(ff, ff * 2), cs.g, ff);
+            await runMat(B.d, cs.g.subarray(0, ff), t);
+          } else {
+            const ff = B.g.r;
+            await runBatch([B.g, B.u], h, [cs.g, cs.u]);
+            if (isGelu) _gegluVec(cs.g, cs.u, cs.g, ff);
+            else _swigluVec(cs.g, cs.u, cs.g, ff);
+            await runMat(B.d, cs.g.subarray(0, ff), t);
+          }
+          if (B.pfn) rms(t, B.pfn, postEps, t);
+          const lsc = B.lsc !== undefined ? B.lsc : 1;
+          if (lsc === 1 && resSc === 1) { for (let i = 0; i < D; i++) xCpu[i] += t[i]; }
+          else if (lsc === 1) { for (let i = 0; i < D; i++) xCpu[i] += t[i] * resSc; }
+          else { for (let i = 0; i < D; i++) xCpu[i] = (xCpu[i] + t[i] * resSc) * lsc; }
+        }
+      };
+      const _runDenseCpuTailPrefillAsync = async (rs, XFlat, startPos, N, isAborted) => {
+        const M = rs.M, D = rs.D, pool = (M && M._pool && M._pool.threads() > 1) ? M._pool : null, cs = rs._cpuS, isGelu = rs.isGelu;
+        const resSc = M.residualScale || 1, postEps = M.postNormEps || M.eps;
+        const maxQD = M.maxQDim || D, maxKvD = M.maxKvDim || M.kvDim || D, FF = rs.FF;
+        const ps = rs._denseTailPf || (rs._denseTailPf = {});
+        const ensureF32 = (key, len) => { if (!ps[key] || ps[key].length < len) ps[key] = new Float32Array(len); return ps[key].subarray(0, len); };
+        const HFlat = ensureF32('H', N * D), QFlat = ensureF32('Q', N * maxQD * 2), KFlat = ensureF32('K', N * maxKvD);
+        const VFlat = ensureF32('V', N * maxKvD), AGFlat = ensureF32('AG', N * maxQD), AFlat = ensureF32('A', N * maxQD);
+        const TFlat = ensureF32('T', N * D), GFlat = ensureF32('G', N * Math.max(4, FF)), UFlat = ensureF32('U', N * Math.max(4, FF * 2));
+        const runTok = (W, xF, nT, yF) => (pool && typeof pool.mvTokensAsync === 'function' && pool.canParallelTokens(W, nT))
+          ? pool.mvTokensAsync(W, xF, nT, yF)
+          : (mvTokens(W, xF, nT, yF), Promise.resolve(yF));
+        const runTokBatch = (mats, xF, nT, yFs) => (pool && typeof pool.mvTokensBatchAsync === 'function' && mats.length > 1 && mats.every((W) => pool.canParallelTokens(W, nT)))
+          ? pool.mvTokensBatchAsync(mats, xF, nT, yFs)
+          : (async () => { for (let m = 0; m < mats.length; m++) await runTok(mats[m], xF, nT, yFs[m]); return yFs; })();
+        for (let l = rs._cpuTailFrom; l < rs.L; l++) {
+          if (isAborted && isAborted()) return false;
+          const B = M.blk[l];
+          const lhd = B.hd || M.hd, lHkv = B.H_kv || M.H_kv || M.H, lqD = B.qDim || D, lkvD = B.kvDim || M.kvDim || D, lgqa = (M.H / lHkv) | 0;
+          const rCos = (B.swa && M.cosSwa) ? M.cosSwa : M.cos, rSin = (B.swa && M.sinSwa) ? M.sinSwa : M.sin;
+          const isShared = B.kvSrc !== undefined && B.kvSrc >= 0;
+          for (let t = 0; t < N; t++) rms(XFlat.subarray(t * D, (t + 1) * D), B.n1, M.eps, HFlat.subarray(t * D, (t + 1) * D));
+          if (B.qkv) {
+            const qkvR = B.qkv.r, QkvF = ensureF32('QKV', N * qkvR);
+            if (B.attnGate) await runTokBatch([B.qkv, B.attnGate], HFlat, N, [QkvF, AGFlat.subarray(0, N * lqD)]);
+            else await runTok(B.qkv, HFlat, N, QkvF);
+            for (let t = 0; t < N; t++) {
+              const sb = t * qkvR;
+              QFlat.set(QkvF.subarray(sb, sb + lqD), t * lqD);
+              KFlat.set(QkvF.subarray(sb + lqD, sb + lqD + lkvD), t * lkvD);
+              VFlat.set(QkvF.subarray(sb + lqD + lkvD, sb + lqD + 2 * lkvD), t * lkvD);
+            }
+          } else if (B.qGateInterleaved) {
+            const q2 = lqD * 2, qgSub = QFlat.subarray(0, N * q2);
+            if (isShared) await runTok(B.q, HFlat, N, qgSub);
+            else if (B.v) await runTokBatch([B.q, B.k, B.v], HFlat, N, [qgSub, KFlat.subarray(0, N * lkvD), VFlat.subarray(0, N * lkvD)]);
+            else { await runTokBatch([B.q, B.k], HFlat, N, [qgSub, KFlat.subarray(0, N * lkvD)]); VFlat.set(KFlat.subarray(0, N * lkvD), 0); }
+          } else if (isShared) {
+            if (B.attnGate) await runTokBatch([B.q, B.attnGate], HFlat, N, [QFlat.subarray(0, N * lqD), AGFlat.subarray(0, N * lqD)]);
+            else await runTok(B.q, HFlat, N, QFlat.subarray(0, N * lqD));
+          } else if (B.v) {
+            if (B.attnGate) await runTokBatch([B.q, B.k, B.v, B.attnGate], HFlat, N, [QFlat.subarray(0, N * lqD), KFlat.subarray(0, N * lkvD), VFlat.subarray(0, N * lkvD), AGFlat.subarray(0, N * lqD)]);
+            else await runTokBatch([B.q, B.k, B.v], HFlat, N, [QFlat.subarray(0, N * lqD), KFlat.subarray(0, N * lkvD), VFlat.subarray(0, N * lkvD)]);
+          } else {
+            if (B.attnGate) await runTokBatch([B.q, B.k, B.attnGate], HFlat, N, [QFlat.subarray(0, N * lqD), KFlat.subarray(0, N * lkvD), AGFlat.subarray(0, N * lqD)]);
+            else await runTokBatch([B.q, B.k], HFlat, N, [QFlat.subarray(0, N * lqD), KFlat.subarray(0, N * lkvD)]);
+            VFlat.set(KFlat.subarray(0, N * lkvD), 0);
+          }
+          for (let t = 0; t < N; t++) {
+            const pos = startPos + t, qb = t * lqD, kb = t * lkvD;
+            if (B.qGateInterleaved) {
+              const qgb = t * lqD * 2;
+              for (let hi = 0; hi < M.H; hi++) {
+                const sb = qgb + hi * lhd * 2, db = hi * lhd;
+                for (let j = 0; j < lhd; j++) { cs.q[db + j] = QFlat[sb + j] + (B.qb ? B.qb[db + j] : 0); cs.ag[db + j] = QFlat[sb + lhd + j]; }
+              }
+            } else {
+              for (let i = 0; i < lqD; i++) cs.q[i] = QFlat[qb + i] + (B.qb ? B.qb[i] : 0);
+            }
+            if (!isShared) {
+              for (let i = 0; i < lkvD; i++) { cs.k[i] = KFlat[kb + i] + (B.kb ? B.kb[i] : 0); cs.v[i] = VFlat[kb + i] + (B.vb ? B.vb[i] : 0); }
+            }
+            if (B.qn) rmsHead(cs.q, M.H, lhd, B.qn, M.eps);
+            if (!isShared && B.kn) rmsHead(cs.k, lHkv, lhd, B.kn, M.eps);
+            if (!isShared && M.vNorm) rmsHeadNoWeight(cs.v, lHkv, lhd, M.eps);
+            if (!M.noRope && !B.noRope) {
+              ropeAt(M, cs.q, pos, M.H, lhd, rCos, rSin);
+              if (!isShared) ropeAt(M, cs.k, pos, lHkv, lhd, rCos, rSin);
+            }
+            if (isShared) {
+              kvAttn(cs, B.kvSrc, pos, M, lkvD, lhd, lgqa, B.win || 0);
+            } else {
+              kvWrite(cs, l, pos, lkvD);
+              kvAttn(cs, l, pos, M, lkvD, lhd, lgqa, B.win || 0);
+            }
+            if (B.qGateInterleaved) {
+              for (let i = 0; i < lqD; i++) AFlat[qb + i] = cs.a[i] / (1 + Math.exp(-cs.ag[i]));
+            } else if (B.attnGate) {
+              for (let i = 0; i < lqD; i++) AFlat[qb + i] = cs.a[i] / (1 + Math.exp(-AGFlat[qb + i]));
+            } else {
+              for (let i = 0; i < lqD; i++) AFlat[qb + i] = cs.a[i];
+            }
+          }
+          await runTok(B.o, AFlat.subarray(0, N * lqD), N, TFlat);
+          for (let t = 0; t < N; t++) {
+            const tSub = TFlat.subarray(t * D, (t + 1) * D);
+            if (B.pan) rms(tSub, B.pan, postEps, tSub);
+            addRms(XFlat.subarray(t * D, (t + 1) * D), tSub, B.n2, M.eps, HFlat.subarray(t * D, (t + 1) * D), resSc, 1, B.ob || null);
+          }
+          if (B.fusedSwiglu) {
+            const ff = B.d.c, u2Sub = UFlat.subarray(0, N * ff * 2), gSub = GFlat.subarray(0, N * ff);
+            await runTok(B.u, HFlat, N, u2Sub);
+            for (let t = 0; t < N; t++) {
+              const sb = t * ff * 2, db = t * ff;
+              if (isGelu) _gegluVec(u2Sub.subarray(sb, sb + ff), u2Sub.subarray(sb + ff, sb + ff * 2), gSub.subarray(db, db + ff), ff);
+              else _swigluVec(u2Sub.subarray(sb, sb + ff), u2Sub.subarray(sb + ff, sb + ff * 2), gSub.subarray(db, db + ff), ff);
+            }
+            await runTok(B.d, gSub, N, TFlat);
+          } else {
+            const ff = B.g.r, totF = N * ff, gSub = GFlat.subarray(0, totF), uSub = UFlat.subarray(0, totF);
+            await runTokBatch([B.g, B.u], HFlat, N, [gSub, uSub]);
+            if (isGelu) _gegluVec(gSub, uSub, gSub, totF);
+            else _swigluVec(gSub, uSub, gSub, totF);
+            await runTok(B.d, gSub, N, TFlat);
+          }
+          const lsc = B.lsc !== undefined ? B.lsc : 1;
+          for (let t = 0; t < N; t++) {
+            const tSub = TFlat.subarray(t * D, (t + 1) * D), xSub = XFlat.subarray(t * D, (t + 1) * D);
+            if (B.pfn) rms(tSub, B.pfn, postEps, tSub);
+            if (lsc === 1 && resSc === 1) { for (let i = 0; i < D; i++) xSub[i] += tSub[i]; }
+            else if (lsc === 1) { for (let i = 0; i < D; i++) xSub[i] += tSub[i] * resSc; }
+            else { for (let i = 0; i < D; i++) xSub[i] = (xSub[i] + tSub[i] * resSc) * lsc; }
+          }
+        }
+        return true;
+      };
       const stepResidentAsync = async (rs, xIn, pos, wantLogits, greedyArgmax, logitsOut, pleIn) => {
         const xArr = _toF32(xIn);
         if (rs.hasMoe) return _stepResidentMoeAsync(rs, xArr, pos, wantLogits, greedyArgmax, logitsOut);
@@ -19896,6 +20264,28 @@
         const enc = device.createCommandEncoder();
         if (pos === 0) _clearResidentRec(enc, rs);
         const p = _encodeResidentBody(enc, rs, !!pleIn);
+        if (rs._denseCpuTail) {
+          p.end();
+          const tokB = rs.D * 4;
+          enc.copyBufferToBuffer(rs.gX, 0, rs.gSplitRead, 0, tokB);
+          submitCmd(enc.finish());
+          gpuStats.submits++; gpuStats.syncReadbacks++;
+          if (wantLogits) gpuStats.decodeSubmits++; else gpuStats.prefillSubmits++;
+          await rs.gSplitRead.mapAsync(GPUMapMode.READ, 0, tokB);
+          try {
+            rs._xCpuBuf.set(new Float32Array(rs.gSplitRead.getMappedRange(0, tokB), 0, rs.D));
+          } finally {
+            rs.gSplitRead.unmap();
+          }
+          await _runDenseCpuTailStepAsync(rs, rs._xCpuBuf, pos);
+          if (wantLogits) {
+            device.queue.writeBuffer(rs.gX, 0, rs._xCpuBuf.buffer, rs._xCpuBuf.byteOffset, tokB);
+            const encH = device.createCommandEncoder();
+            return _finishResidentHead(encH, encH.beginComputePass(), rs, greedyArgmax, logitsOut, false);
+          }
+          rs._resObj.ok = true; rs._resObj.argmax = -1;
+          return rs._resObj;
+        }
         if (rs.streamingLayers) {
           p.end();
           submitCmd(enc.finish());
@@ -19920,6 +20310,77 @@
         if (count <= 0) { rs._resObj.ok = true; rs._resObj.argmax = -1; return rs._resObj; }
         if (rs.hasMoe) return _prefillResidentMoeAsync(rs, xFlat, startPos, count, wantLastLogits, greedyArgmax, logitsOut, onProg, isAborted);
         const D = rs.D, tokBytes = D * 4, totBytes = count * tokBytes;
+        if (rs._denseCpuTail) {
+          if (!rs.gXPrefill || totBytes > rs.capXPrefill) {
+            if (rs.gXPrefill) {
+              try { rs.gXPrefill.destroy(); } catch (e) {}
+              resExtraVramBytes = Math.max(0, resExtraVramBytes - rs.capXPrefill);
+              rs._ownedBytes = Math.max(0, rs._ownedBytes - rs.capXPrefill);
+            }
+            rs.capXPrefill = Math.max(totBytes, rs.capXPrefill * 2, 16 * tokBytes);
+            rs.gXPrefill = device.createBuffer({ size: rs.capXPrefill, usage: GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST });
+            resExtraVramBytes += rs.capXPrefill;
+            rs._ownedBytes += rs.capXPrefill;
+          }
+          device.queue.writeBuffer(rs.gXPrefill, 0, xFlat.buffer, xFlat.byteOffset, totBytes);
+          const CHUNK_S = 16, needReadCap = Math.min(CHUNK_S, count) * tokBytes;
+          if (!rs.gSplitPrefillRead || needReadCap > rs.capSplitPrefillRead) {
+            if (rs.gSplitPrefillRead) {
+              try { rs.gSplitPrefillRead.destroy(); } catch (e) {}
+              resExtraVramBytes = Math.max(0, resExtraVramBytes - rs.capSplitPrefillRead);
+              rs._ownedBytes = Math.max(0, rs._ownedBytes - rs.capSplitPrefillRead);
+            }
+            rs.capSplitPrefillRead = Math.max(needReadCap, 16 * tokBytes);
+            rs.gSplitPrefillRead = device.createBuffer({ size: rs.capSplitPrefillRead, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+            resExtraVramBytes += rs.capSplitPrefillRead;
+            rs._ownedBytes += rs.capSplitPrefillRead;
+          }
+          const xChunkBuf = new Float32Array(Math.min(CHUNK_S, count) * D);
+          const spEta = (onProg && count >= 16) ? createEtaTracker() : null;
+          if (spEta) spEta.start(0, count);
+          let t0 = 0;
+          while (t0 < count) {
+            if (isAborted && isAborted()) { rs._resObj.ok = false; rs._resObj.argmax = -1; return rs._resObj; }
+            const end = Math.min(count, t0 + CHUNK_S), nC = end - t0, readB = nC * tokBytes;
+            const enc = device.createCommandEncoder();
+            if (t0 === 0 && startPos === 0) _clearResidentRec(enc, rs);
+            for (let tk = 0; tk < nC; tk++) {
+              const tAbs = t0 + tk;
+              enc.copyBufferToBuffer(rs.gXPrefill, tAbs * tokBytes, rs.gX, 0, tokBytes);
+              enc.copyBufferToBuffer(rs.gDynTable, (startPos + tAbs) * 16, rs.uDyn, 0, 16);
+              const p = _encodeResidentBody(enc, rs, false);
+              p.end();
+              enc.copyBufferToBuffer(rs.gX, 0, rs.gSplitPrefillRead, tk * tokBytes, tokBytes);
+            }
+            submitCmd(enc.finish());
+            gpuStats.submits++; gpuStats.prefillSubmits++; gpuStats.syncReadbacks++;
+            await rs.gSplitPrefillRead.mapAsync(GPUMapMode.READ, 0, readB);
+            try {
+              xChunkBuf.set(new Float32Array(rs.gSplitPrefillRead.getMappedRange(0, readB), 0, nC * D), 0);
+            } finally {
+              rs.gSplitPrefillRead.unmap();
+            }
+            const xSub = xChunkBuf.subarray(0, nC * D);
+            if (!(await _runDenseCpuTailPrefillAsync(rs, xSub, startPos + t0, nC, isAborted))) {
+              rs._resObj.ok = false; rs._resObj.argmax = -1; return rs._resObj;
+            }
+            t0 = end;
+            if (spEta) {
+              const s = spEta.step(nC);
+              onProg({ phase: 'prefill', layer: t0, totalLayers: count, pct: s.pct, tokens: count, etaSec: +s.etaSec.toFixed(1) });
+            }
+            if (t0 === count && wantLastLogits) {
+              const lastSlice = xSub.subarray((nC - 1) * D, nC * D);
+              device.queue.writeBuffer(rs.gX, 0, lastSlice.buffer, lastSlice.byteOffset, tokBytes);
+              const encH = device.createCommandEncoder();
+              const resH = await _finishResidentHead(encH, encH.beginComputePass(), rs, greedyArgmax, logitsOut, true);
+              if (spEta) onProg({ phase: 'prefill', layer: count, totalLayers: count, pct: 100, tokens: count, etaSec: 0 });
+              return resH;
+            }
+          }
+          rs._resObj.ok = true; rs._resObj.argmax = -1;
+          return rs._resObj;
+        }
         if (rs.streamingLayers) {
           const pleStep = rs.pleDim > 0 ? rs.L * rs.pleDim : 0;
           const stEta = (onProg && count > 1) ? createEtaTracker() : null;
@@ -21256,6 +21717,34 @@
           return (Number.isFinite(bestVal) && bestId < nV) ? bestId : -1;
         },
         preuploadWeight: (W) => !!getCachedWeight(W),
+        preuploadLayerAsync: async (mats) => {
+          if (!Array.isArray(mats) || !mats.length) return true;
+          const hasErrScope = typeof device.pushErrorScope === 'function' && typeof device.popErrorScope === 'function';
+          if (hasErrScope) device.pushErrorScope('out-of-memory');
+          const uploaded = [];
+          let ok = true;
+          try {
+            for (let i = 0; i < mats.length; i++) {
+              const W = mats[i];
+              if (!W || wCache.has(W)) continue;
+              if (!getCachedWeight(W)) { ok = false; break; }
+              uploaded.push(W);
+            }
+          } catch (_) {
+            ok = false;
+          }
+          if (hasErrScope) {
+            try {
+              const err = await device.popErrorScope();
+              if (err) ok = false;
+            } catch (_) { ok = false; }
+          }
+          if (!ok) {
+            for (let i = 0; i < uploaded.length; i++) releaseWeight(uploaded[i]);
+            return false;
+          }
+          return true;
+        },
         tryPinExpert: tryPinExpert,
         /* Qwen4 Hyper-Connections + DeltaNet + Full-Attn GPU KV + q4Ple + MoE GPU 融合ステップ (mapAsync を 92→42 回へ削減) */
         stepQwen4FusedAsync: async (S, M, pos, want, sampleMode, isAborted, helpers) => {
@@ -22199,6 +22688,8 @@
           return ok;
         },
         vramCapBytes: () => _getMaxExpVram(),
+        totalCapBytes: () => _getTotalVramCap(),
+        currentVramBytes: () => totalVramBytes + resExtraVramBytes,
         elasticRebalance: elasticRebalance,
         /* コールドエキスパート経路のノイズ耐性 Best-of-3 交互マイクロプローブ (GPU Copy-In vs CPU WorkerPool, 5% ヒステリシス) */
         probeColdLane: async (sampleW, pool) => {
@@ -22814,7 +23305,7 @@
     if (!ids.length) ids.push(sp.BOS !== undefined ? sp.BOS : 1);
     return saveAndRet(ids);
   };
-  const _isGpuMat = (W) => W && (W.k === 'f' || W.k === 'f16' || W.k === 'bf16' || W.k === 'q' || W.k === 'q8' || W.k === 'q8_0' || W.k === 'q4' || W.k === 'q4_1' || W.k === 'q5_0' || W.k === 'q5_1' || W.k === 'q2k' || W.k === 'q3k' || W.k === 'q4k' || W.k === 'q5k' || W.k === 'q6k' || W.k === 'ptq1' || W.k === 'iq4nl' || W.k === 'iq4xs' || W.k === 'iq1s' || W.k === 'iq1m' || W.k === 'iq2xxs' || W.k === 'iq2xs' || W.k === 'iq2s' || W.k === 'iq3xxs' || W.k === 'iq3s' || W.k === 'tq1' || W.k === 'tq2' || W.k === 't158' || W.k === 'q2g64' || W.k === 'mxfp4' || W.k === 'nvfp4') && (W._gpuOnly || W.r * W.c >= 32768);
+  const _isGpuMat = (W) => W && !W._poolPinned && !W._inWorker && !W._noGpuUpload && (W.k === 'f' || W.k === 'f16' || W.k === 'bf16' || W.k === 'q' || W.k === 'q8' || W.k === 'q8_0' || W.k === 'q4' || W.k === 'q4_1' || W.k === 'q5_0' || W.k === 'q5_1' || W.k === 'q2k' || W.k === 'q3k' || W.k === 'q4k' || W.k === 'q5k' || W.k === 'q6k' || W.k === 'ptq1' || W.k === 'iq4nl' || W.k === 'iq4xs' || W.k === 'iq1s' || W.k === 'iq1m' || W.k === 'iq2xxs' || W.k === 'iq2xs' || W.k === 'iq2s' || W.k === 'iq3xxs' || W.k === 'iq3s' || W.k === 'tq1' || W.k === 'tq2' || W.k === 't158' || W.k === 'q2g64' || W.k === 'mxfp4' || W.k === 'nvfp4') && (W._gpuOnly || W.r * W.c >= 32768);
   const mvMaybeGpu = async (W, x, y, gpu, pool) => {
     if (gpu && _isGpuMat(W)) {
       try {
@@ -22835,7 +23326,7 @@
         }
       } catch (e) { /* CPU へ フォールバック */ }
     }
-    if (!gpu && pool && pool.canParallel(W)) {
+    if ((!gpu || W._poolPinned || W._noGpuUpload) && pool && pool.canParallel(W)) {
       const xIn = W.hdmd ? _prepHdmd(W, x) : x;
       await pool.mvAsync(W, xIn, y);
       return;
@@ -22855,7 +23346,7 @@
         }
       } catch (e) { /* 個別実行へフォールバック */ }
     }
-    if (!gpu && pool && typeof pool.mvBatchAsync === 'function' && mats.length > 1 && mats.every((W) => pool.canParallel(W)) && mats.every((W) => W.hdmd === mats[0].hdmd)) {
+    if ((!gpu || mats.every((W) => W && (W._poolPinned || W._noGpuUpload))) && pool && typeof pool.mvBatchAsync === 'function' && mats.length > 1 && mats.every((W) => pool.canParallel(W)) && mats.every((W) => W.hdmd === mats[0].hdmd)) {
       const xIn = mats[0].hdmd ? _prepHdmd(mats[0], x) : x;
       await pool.mvBatchAsync(mats, xIn, ys);
       return;
@@ -23647,7 +24138,7 @@
             w.onmessage = (e) => handleWorkerMsg(e.data);
             const aid = nextAckId++;
             inits.push(new Promise((r) => ackPending.set(aid, r)));
-            w.postMessage({ cmd: 'init', id: aid, myId: i, nW: configuredThreads, msgMode: true, wasm: _simd.wasmBytes, e8m0: E8M0_HALF, ue4m3: UE4M3_HALF, f16: f16T, kv4: KVALUES_IQ4NL, iqg: IQ_GRIDS_RAW, iq1g: IQ1S_GRID, ksg: KSIGNS_IQ2XS, ptq1: PTQ1_LUT });
+            w.postMessage({ cmd: 'init', id: aid, myId: i, nW: configuredThreads, msgMode: true, maxArena: 3072 * 1024 * 1024, wasm: _simd.wasmBytes, e8m0: E8M0_HALF, ue4m3: UE4M3_HALF, f16: f16T, kv4: KVALUES_IQ4NL, iqg: IQ_GRIDS_RAW, iq1g: IQ1S_GRID, ksg: KSIGNS_IQ2XS, ptq1: PTQ1_LUT });
             workers.push(w);
           }
           activeThreads = workers.length;
@@ -23734,6 +24225,7 @@
 
     const _checkMatCols = (W) => {
       if (!W || W._gpuOnly || W._inWorker) return false;
+      if (W._poolPinned && !wMetaCache.has(W)) return false;
       const k = W.k, c = W.c;
       if (k === 'f') return (c & 3) === 0;
       if (k === 'f16' || k === 'bf16') return (c & 7) === 0;
@@ -24467,6 +24959,26 @@
       await broadcastCtrlMsg((aid) => ({ cmd: 'reset', id: aid }));
     });
 
+    const preRegisterResidentLayerAsync = (mats, dropMainRaw) => {
+      if (!alive || workers.length < 2 || !Array.isArray(mats) || !mats.length) return Promise.resolve(false);
+      const pMats = mats.filter((W) => W && !W._poolPinned && canParallel(W));
+      if (!pMats.length) return Promise.resolve(false);
+      return withPoolLock(async () => {
+        const ents = await ensureWeightsRegisteredBatch(pMats);
+        if (!ents) return false;
+        for (let i = 0; i < pMats.length; i++) {
+          const W = pMats[i];
+          W._noGpuUpload = true;
+          if (dropMainRaw && modeStr === 'msg-simd') {
+            _detachMatAbs(W);
+            W.raw = null; W.q = null; W.s = null; W.w = null;
+            W._poolPinned = true;
+          }
+        }
+        return true;
+      });
+    };
+
     return {
       mode: () => modeStr,
       threads: () => activeThreads,
@@ -24477,6 +24989,7 @@
       canParallel: canParallel,
       canParallelTokens: canParallelTokens,
       cachedWeights: () => cachedWeightCount + workerExpCount,
+      preRegisterResidentLayerAsync: preRegisterResidentLayerAsync,
       adoptSabRaw: adoptSabRaw,
       adoptExpert: adoptExpert,
       dropExpert: dropExpert,
@@ -30847,8 +31360,11 @@
             if (gpu && _vramReserveMB > 0 && typeof gpu.setVramReserveMB === 'function') gpu.setVramReserveMB(_vramReserveMB);
           }
           const parsedHasMoeExps = !!(parsed && Array.isArray(parsed.tensors) && parsed.tensors.some((tt) => tt && tt.shape && tt.shape.length === 3 && tt.name.endsWith('_exps.weight')));
+          const parsedEstBytes = (parsed && ((parsed.source && parsed.source.byteLength) || parsed.bytes || (parsed.u8 && parsed.u8.byteLength))) || 0;
+          const gpuCapHint = gpu ? (typeof gpu.totalCapBytes === 'function' ? gpu.totalCapBytes() : (typeof gpu.vramCapBytes === 'function' ? gpu.vramCapBytes() : 8536247500)) : 0;
+          const parsedMayNeedCpuPool = !gpu || parsedHasMoeExps || (parsedEstBytes > Math.floor(gpuCapHint * 0.72));
           let prePool = null;
-          if ((!gpu || parsedHasMoeExps) && opt.workers !== false && lopt.workers !== false && opt.threads !== 1 && lopt.threads !== 1) {
+          if (parsedMayNeedCpuPool && opt.workers !== false && lopt.workers !== false && opt.threads !== 1 && lopt.threads !== 1) {
             const wantTh0 = lopt.threads || opt.threads || 0;
             prePool = _getSharedCpuPool(wantTh0);
             if (prePool && prePool.cachedWeights() > 0) await prePool.resetWeights();
@@ -30866,7 +31382,8 @@
             return bad('aborted');
           }
           const hasLazyMoe = Array.isArray(loaded.blk) && loaded.blk.some((b) => b && b.moe && b.moe.lazyExps);
-          if ((!gpu || hasLazyMoe) && opt.workers !== false && lopt.workers !== false && opt.threads !== 1 && lopt.threads !== 1) {
+          const hasCpuSplitOrLazy = hasLazyMoe || !!loaded._lazyLayers || (typeof loaded._gpuSplitLayer === 'number' && loaded._gpuSplitLayer >= 0);
+          if ((!gpu || hasCpuSplitOrLazy) && opt.workers !== false && lopt.workers !== false && opt.threads !== 1 && lopt.threads !== 1) {
             const wantTh = lopt.threads || opt.threads || 0;
             const estOps = _estModelOps(loaded);
             if (wantTh > 1 || estOps >= 2097152) {
@@ -42021,4 +42538,4 @@
   if (typeof module !== 'undefined' && module.exports) module.exports = CN;
 })(typeof self !== 'undefined' ? self : typeof window !== 'undefined' ? window : typeof globalThis !== 'undefined' ? globalThis : this);
 
-/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJkODNiNDVlMWVmMWVjYTIyZmFmOTc5ZjU5YTA3NzgwNSIsImNvbnRlbnRfc2hhMjU2IjoiODc3YzAwN2IwYWUyYzU4M2QwOGZlMzVmNjc5ZTYwNzRkYTA3Y2FiNDQ4ZDUyMmNlMzAwYmZmNTZkMTNjMGFlNiIsImZpbGUiOiJuYW5vanNsbG0uanMiLCJmb3JtYXQiOiJuYW5vanNsbG0tcHJvdmVuYW5jZS12MSIsInB1YmxpY19rZXkiOiIwYjRlN2NhNDg3M2UyMmMzNDEyZTkyZDJjYmIxN2FkMTZiNWNlNjQ1OTI2NGI4YzYzYThkNzhiNDcyMmY2YTAwIiwic2lnbmF0dXJlIjoiNDk5ZmQ2YzJhY2YzZDNmZGE4MmEwNjhiZmJhNjQ5MjRjMTUxMDA4OGE0OGViYzVmZjUyZTUwYjIwZmZkYThmZGM0NmVjNDM2ZWRhNTYwZWRhNmEzMjc5MjUyNWY0NWMwOTVjODU5NDZhNDI3NjE5YmJiM2M0YTNjZjdhNDZiMGMifQ */
+/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiI4NjM2OTU5ODQ4MWI1NWExNGM0M2Y1NWE3OGZlZDhjZiIsImNvbnRlbnRfc2hhMjU2IjoiMmQ0YTY0MDc4ZTQxYjgyYjViY2U2MzQ2ZmEyY2NmN2UzNGE5YjEzN2E4ZGViYzdlMjVhM2Q1MjQ3NzJjOTJjNCIsImZpbGUiOiJuYW5vanNsbG0uanMiLCJmb3JtYXQiOiJuYW5vanNsbG0tcHJvdmVuYW5jZS12MSIsInB1YmxpY19rZXkiOiJjMDMxMDczNGJiN2IxMTY5NDQxNjI2YTQzY2ViMTdmYTIxOTU1MmEyNGNkZGM2MWI1NTliZWRhZDA4YzNjNjFmIiwic2lnbmF0dXJlIjoiYTQ4MWM2MTZhYzNjMjI5YTUwOThhNWVlMmIzMGU3ZTJhNzI2MDExNDBmYWExYjEwYTZiNzRkZWU4MjkyOGMwMGYwZWRhODVjYWQ1ZTUzYmJmZDdmODBjMWZiZTBjZDgzYTRjYmE2ZmRiYTlmMTIzYjg0OGRiNWE5Mjc4MmVkMDgifQ */

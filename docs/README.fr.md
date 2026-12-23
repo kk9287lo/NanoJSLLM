@@ -146,8 +146,8 @@ Les 29 fichiers source/HTML (53 couches) et les 3 modèles inclus (9 couches) po
 
 - Version : `v2.0.0` (`2026-12-23`, voir [`RELEASE_NOTES.md`](../RELEASE_NOTES.md), [`CHANGELOG.md`](../CHANGELOG.md) et [`VERIFIED_MODELS.md`](../VERIFIED_MODELS.md))
 - Auteur : `kk9287lo` (alias `Phoenix_APT`)
-- Build ID : `d83b45e1ef1eca22faf979f59a077805`
-- Clé publique Ed25519 : `0b4e7ca4873e22c3412e92d2cbb17ad16b5ce6459264b8c63a8d78b4722f6a00`
+- Build ID : `86369598481b55a14c43f55a78fed8cf`
+- Clé publique Ed25519 : `c0310734bb7b1169441626a43ceb17fa219552a24cddc61b559bedad08c3c61f`
 
 ## Soutien
 

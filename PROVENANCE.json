@@ -4,11 +4,11 @@
     "kk9287lo",
     "Phoenix_APT"
   ],
-  "build_id": "d83b45e1ef1eca22faf979f59a077805",
-  "public_key": "0b4e7ca4873e22c3412e92d2cbb17ad16b5ce6459264b8c63a8d78b4722f6a00",
+  "build_id": "86369598481b55a14c43f55a78fed8cf",
+  "public_key": "c0310734bb7b1169441626a43ceb17fa219552a24cddc61b559bedad08c3c61f",
   "files": {
     "nanojsllm.js": {
-      "content_sha256": "877c007b0ae2c583d08fe35f679e6074da07cab448d522ce300bff56d13c0ae6",
+      "content_sha256": "2d4a64078e41b82b5bce6346fa2ccf7e34a9b137a8debc7e25a3d524772c92c4",
       "layers": 1
     },
     "i18n.js": {
@@ -28,11 +28,11 @@
       "layers": 1
     },
     "index.html": {
-      "content_sha256": "f0267e2056744b3b8493bf2724b49ca58dd3d2221535b6b293ac4ebe443b43c9",
+      "content_sha256": "af9b4bc1d862ab23934fe59950ec2092f8e1e37ce04186e6b63a5b528c95823a",
       "layers": 5
     },
     "chat.html": {
-      "content_sha256": "ad89a12e26dc0dff1462d89051496cff24c627e3f7e9f7c426e9204c44b5fda5",
+      "content_sha256": "6dc02148a41b9a18a6243adcc22af7edf3f9532755f3a639307b84de1bf1400a",
       "layers": 5
     },
     "editor.html": {
@@ -60,7 +60,7 @@
       "layers": 1
     },
     "test/nanojsllm.test.js": {
-      "content_sha256": "0076153a337b267a2a2342cab402cbb6552b67909dd92c16cdc36ed704a331f0",
+      "content_sha256": "5fe833f8bb1fe136d851ec2b6676e332a9861401450628aa1d7da47b9a2c56e7",
       "layers": 1
     },
     "src/runtime.js": {
@@ -76,7 +76,7 @@
       "layers": 1
     },
     "src/engine.js": {
-      "content_sha256": "ce10d7a74bd716d31b5f31e8574d31153e4c9142b8645cdb71f58e96bb9d7d29",
+      "content_sha256": "b50dac712339231b6da50e7de436d1a9040fcc3dbe6bb6ada014104266ede512",
       "layers": 1
     },
     "src/editor.js": {

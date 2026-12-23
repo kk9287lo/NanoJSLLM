@@ -8776,6 +8776,266 @@ assert.strictEqual(NanoJSLLM.parse(ggufU8, { maxBytes: 16 }).why, 'file');
     }
   }
 
+  // 130. 4-Row Coalesced WGSL K-Quant/IQ-Grid Kernel Math, OOM-Scoped preuploadLayerAsync & Dense Split-Resident WebGPU+WorkerPool
+  {
+    // 130a. Exact mathematical parity of 4-row fine-grained (32-way superblock) WGSL formulas vs NanoJSLLM.mv on R=13 (non-multiple-of-4), C=768
+    const R = 13, C = 768, nbK = C >> 8;
+    const x = Float32Array.from({ length: C }, (_, i) => Math.sin(i * 0.13 + 0.7) * 0.8);
+    const mkRaw = (blkB, fixScale) => {
+      const raw = new Uint8Array(R * nbK * blkB);
+      for (let i = 0; i < raw.length; i++) raw[i] = (i * 73 + 19) & 0xff;
+      for (let r = 0; r < R; r++) {
+        for (let b = 0; b < nbK; b++) fixScale(raw, (r * nbK + b) * blkB);
+      }
+      return raw;
+    };
+    const u32Of = (u8) => {
+      const pad = new Uint8Array((u8.byteLength + 3) & ~3);
+      pad.set(u8);
+      return new Uint32Array(pad.buffer);
+    };
+    const f16ToF32 = (bits) => {
+      const s = (bits & 0x8000) ? -1 : 1, e = (bits >> 10) & 31, m = bits & 1023;
+      if (e === 0) return s * Math.pow(2, -14) * (m / 1024);
+      if (e === 31) return m ? NaN : s * Infinity;
+      return s * Math.pow(2, e - 15) * (1 + m / 1024);
+    };
+    // Verify Q2_K 4-row WGSL formula (21 u32 words / superblock)
+    {
+      const raw = mkRaw(84, (u, bo) => { u[bo + 80] = 0x00; u[bo + 81] = 0x38; u[bo + 82] = 0x00; u[bo + 83] = 0x34; });
+      const W = { k: 'q2k', r: R, c: C, raw };
+      const yRef = new Float32Array(R), ySim = new Float32Array(R);
+      NanoJSLLM.mv(W, x, yRef);
+      const u32 = u32Of(raw), rW = nbK * 21, totalG = nbK * 32;
+      for (let i0 = 0; i0 < R; i0 += 4) {
+        let a0 = 0, a1 = 0, a2 = 0, a3 = 0;
+        const rw = [i0 * rW, Math.min(i0 + 1, R - 1) * rW, Math.min(i0 + 2, R - 1) * rW, Math.min(i0 + 3, R - 1) * rW];
+        const q2kG = (wb, is, qOff, shift, xo, xSum) => {
+          const dpW = u32[wb + 20], d = f16ToF32(dpW & 0xffff), dm = f16ToF32(dpW >>> 16);
+          const scB = (u32[wb + (is >> 2)] >>> ((is & 3) * 8)) & 255;
+          const dSc = d * (scB & 15), mSc = dm * (scB >>> 4);
+          const w0 = u32[wb + qOff], w1 = u32[wb + qOff + 1];
+          let dot = 0;
+          for (let j = 0; j < 4; j++) dot += (((w0 >>> (j * 8 + shift)) & 3) * x[xo + j]) + (((w1 >>> (j * 8 + shift)) & 3) * x[xo + 4 + j]);
+          return dSc * dot - mSc * xSum;
+        };
+        for (let gIdx = 0; gIdx < totalG; gIdx++) {
+          const b = gIdx >> 5, sub = gIdx & 31, hlf = sub >> 4, rem = sub & 15;
+          const shift = (rem >> 2) * 2, qOff = 4 + hlf * 8 + (rem & 3) * 2, is = sub >> 1, bw = b * 21, xo = gIdx * 8;
+          let xSum = 0; for (let j = 0; j < 8; j++) xSum += x[xo + j];
+          a0 += q2kG(rw[0] + bw, is, qOff, shift, xo, xSum);
+          a1 += q2kG(rw[1] + bw, is, qOff, shift, xo, xSum);
+          a2 += q2kG(rw[2] + bw, is, qOff, shift, xo, xSum);
+          a3 += q2kG(rw[3] + bw, is, qOff, shift, xo, xSum);
+        }
+        if (i0 < R) ySim[i0] = a0;
+        if (i0 + 1 < R) ySim[i0 + 1] = a1;
+        if (i0 + 2 < R) ySim[i0 + 2] = a2;
+        if (i0 + 3 < R) ySim[i0 + 3] = a3;
+      }
+      for (let r = 0; r < R; r++) assert.ok(Math.abs(yRef[r] - ySim[r]) < 1e-3, `Q2_K 4-row WGSL formula mismatch at row ${r}: ${ySim[r]} vs ${yRef[r]}`);
+    }
+    // Verify Q3_K & IQ4_XS 4-row WGSL formulas
+    {
+      const rawQ3 = mkRaw(110, (u, bo) => { u[bo + 108] = 0x00; u[bo + 109] = 0x38; });
+      const WQ3 = { k: 'q3k', r: R, c: C, raw: rawQ3 };
+      const yRefQ3 = new Float32Array(R), ySimQ3 = new Float32Array(R);
+      NanoJSLLM.mv(WQ3, x, yRefQ3);
+      const rBQ3 = nbK * 110, totalG = nbK * 32;
+      const rU8 = (u, o) => u[o];
+      for (let i0 = 0; i0 < R; i0 += 4) {
+        const rb = [i0 * rBQ3, Math.min(i0 + 1, R - 1) * rBQ3, Math.min(i0 + 2, R - 1) * rBQ3, Math.min(i0 + 3, R - 1) * rBQ3];
+        const acc = [0, 0, 0, 0];
+        for (let gIdx = 0; gIdx < totalG; gIdx++) {
+          const b = gIdx >> 5, sub = gIdx & 31, hlf = sub >> 4, rem = sub & 15;
+          const shIdx = rem >> 2, shift = shIdx * 2, wSub = rem & 3, is = sub >> 1;
+          const hOff = wSub * 8, qOff = 32 + hlf * 32 + hOff, hm = 1 << (hlf * 4 + shIdx), bo = b * 110, xo = gIdx * 8;
+          for (let rr = 0; rr < 4; rr++) {
+            const base = rb[rr] + bo, k = is & 3, grp = is >> 2;
+            const loB = rU8(rawQ3, base + 96 + ((grp & 1) ? 4 : 0) + k), hiB = rU8(rawQ3, base + 104 + k);
+            const scU = ((loB >> (grp >= 2 ? 4 : 0)) & 15) | (((hiB >> (grp * 2)) & 3) << 4);
+            const dl = f16ToF32(rawQ3[base + 108] | (rawQ3[base + 109] << 8)) * (scU - 32);
+            let s = 0;
+            for (let j = 0; j < 8; j++) s += (((rawQ3[base + qOff + j] >> shift) & 3) - ((rawQ3[base + hOff + j] & hm) ? 0 : 4)) * x[xo + j];
+            acc[rr] += dl * s;
+          }
+        }
+        for (let rr = 0; rr < 4; rr++) if (i0 + rr < R) ySimQ3[i0 + rr] = acc[rr];
+      }
+      for (let r = 0; r < R; r++) assert.ok(Math.abs(yRefQ3[r] - ySimQ3[r]) < 1e-3, `Q3_K 4-row WGSL formula mismatch at row ${r}: ${ySimQ3[r]} vs ${yRefQ3[r]}`);
+
+      const lut4 = [-127, -104, -83, -65, -49, -35, -22, -10, 1, 13, 25, 38, 53, 69, 89, 113];
+      const raw4 = mkRaw(136, (u, bo) => { u[bo] = 0x00; u[bo + 1] = 0x30; });
+      const W4 = { k: 'iq4xs', r: R, c: C, raw: raw4 };
+      const yRef4 = new Float32Array(R), ySim4 = new Float32Array(R);
+      NanoJSLLM.mv(W4, x, yRef4);
+      const u32_4 = u32Of(raw4), rW4 = nbK * 34;
+      for (let i0 = 0; i0 < R; i0 += 4) {
+        const rw = [i0 * rW4, Math.min(i0 + 1, R - 1) * rW4, Math.min(i0 + 2, R - 1) * rW4, Math.min(i0 + 3, R - 1) * rW4];
+        const acc = [0, 0, 0, 0];
+        for (let gIdx = 0; gIdx < totalG; gIdx++) {
+          const b = gIdx >> 5, ib = (gIdx >> 2) & 7, q4 = gIdx & 3, bw = b * 34, qWordOff = 2 + ib * 4 + q4, xo = b * 256 + ib * 32 + q4 * 4;
+          for (let rr = 0; rr < 4; rr++) {
+            const wb = rw[rr] + bw, hdr = u32_4[wb], d = f16ToF32(hdr & 0xffff), sh2 = hdr >>> 16;
+            const ls = ((u32_4[wb + 1] >>> (4 * ib)) & 15) | (((sh2 >>> (2 * ib)) & 3) << 4);
+            const dl = d * (ls - 32), qw = u32_4[wb + qWordOff];
+            let s = 0;
+            for (let j = 0; j < 4; j++) { const v = (qw >>> (j * 8)) & 255; s += lut4[v & 15] * x[xo + j] + lut4[v >>> 4] * x[xo + 16 + j]; }
+            acc[rr] += dl * s;
+          }
+        }
+        for (let rr = 0; rr < 4; rr++) if (i0 + rr < R) ySim4[i0 + rr] = acc[rr];
+      }
+      for (let r = 0; r < R; r++) assert.ok(Math.abs(yRef4[r] - ySim4[r]) < 1e-3, `IQ4_XS 4-row WGSL formula mismatch at row ${r}: ${ySim4[r]} vs ${yRef4[r]}`);
+    }
+
+    // 130b. WebGPU 4-row r4 dispatch count, OOM-scoped preuploadLayerAsync rollback & Dense Split-Resident WebGPU+WorkerPool
+    const origNav130 = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    const origBU130 = globalThis.GPUBufferUsage, origMM130 = globalThis.GPUMapMode;
+    const poolSplit = NanoJSLLM.createWorkerPool({ threads: 2, minWork: 1024 });
+    try {
+      globalThis.GPUBufferUsage = { MAP_READ: 1, COPY_SRC: 4, COPY_DST: 8, UNIFORM: 64, STORAGE: 128 };
+      globalThis.GPUMapMode = { READ: 1 };
+      let forceOomNext = false;
+      const shaderCodes = [];
+      const dispatchedWgX = [];
+      const fakeDev130 = {
+        limits: { maxBufferSize: 2147483644, maxStorageBufferBindingSize: 2147483644, minStorageBufferOffsetAlignment: 256 },
+        features: new Set(['subgroups']),
+        pushErrorScope: () => {},
+        popErrorScope: async () => (forceOomNext ? { message: 'simulated GPUOutOfMemoryError' } : null),
+        createShaderModule: (d) => { shaderCodes.push(String(d.code || '')); return { code: String(d.code || '') }; },
+        createComputePipeline: () => ({ getBindGroupLayout: () => ({}) }),
+        createBuffer: (desc) => {
+          const ab = new ArrayBuffer(desc.size);
+          new Float32Array(ab).fill(0.01);
+          new Uint32Array(ab, 0, 1)[0] = 2; // valid token id for argmax
+          return {
+            size: desc.size,
+            _ab: ab,
+            destroy: () => {},
+            mapAsync: async () => {},
+            getMappedRange: (o = 0, l = desc.size) => ab.slice(o, o + l),
+            unmap: () => {}
+          };
+        },
+        createBindGroup: () => ({}),
+        createCommandEncoder: () => ({
+          clearBuffer: () => {},
+          beginComputePass: () => ({
+            setPipeline: () => {},
+            setBindGroup: () => {},
+            dispatchWorkgroups: (x) => { dispatchedWgX.push(x); },
+            end: () => {}
+          }),
+          copyBufferToBuffer: () => {},
+          finish: () => ({})
+        }),
+        queue: { writeBuffer: () => {}, submit: () => {}, onSubmittedWorkDone: async () => {} },
+        destroy: () => {}
+      };
+      Object.defineProperty(globalThis, 'navigator', {
+        configurable: true,
+        value: { gpu: { requestAdapter: async () => ({ limits: fakeDev130.limits, features: fakeDev130.features, requestDevice: async () => fakeDev130 }) } }
+      });
+      const gpu130 = await NanoJSLLM.createGpuBackend();
+      assert.ok(gpu130, 'createGpuBackend must initialize with subgroups');
+      assert.strictEqual(typeof gpu130.preuploadLayerAsync, 'function');
+      assert.strictEqual(typeof gpu130.totalCapBytes, 'function');
+      assert.strictEqual(typeof gpu130.currentVramBytes, 'function');
+
+      // Test OOM-scoped rollback on preuploadLayerAsync
+      const wOomTest = { k: 'iq3s', r: 16, c: 256, raw: new Uint8Array(16 * 110) };
+      const vramBefore = gpu130.currentVramBytes();
+      forceOomNext = true;
+      const oomOk = await gpu130.preuploadLayerAsync([wOomTest]);
+      forceOomNext = false;
+      assert.strictEqual(oomOk, false, 'preuploadLayerAsync must return false on GPUOutOfMemoryError');
+      assert.strictEqual(gpu130.currentVramBytes(), vramBefore, 'preuploadLayerAsync must roll back all allocated VRAM on OOM');
+
+      // Test 4-row dispatch (r4 = true -> Math.ceil(64 / 4) = 16 workgroups instead of 64!) for all 8 upgraded shaders
+      for (const [k, blkB] of [['iq3s', 110], ['iq3xxs', 98], ['iq2xxs', 66], ['iq2xs', 74], ['iq2s', 82], ['iq4xs', 136], ['q2k', 84], ['q3k', 110]]) {
+        dispatchedWgX.length = 0;
+        const Wm = { k, r: 64, c: 768, raw: new Uint8Array(64 * 3 * blkB) };
+        await gpu130.mvMatAsync(Wm, new Float32Array(768), new Float32Array(64));
+        assert.strictEqual(dispatchedWgX[0], 16, `${k} WGSL kernel must dispatch Math.ceil(64/4)=16 workgroups (4-row r4=true)`);
+      }
+      for (const code of shaderCodes) {
+        assert.ok(!/\blet\s+half\b/.test(code), 'WGSL shader must not use reserved identifier "half"');
+      }
+
+      // Test Dense Split-Resident (layer 0 on WebGPU, layer 1 on WorkerPool CPU tail with attnGate + qn/kn + pan/pfn + swa/noRope)
+      const D = 256, H = 4, Hkv = 2, hd = 64, kvD = 128, FF = 512, V = 64, ctx = 64;
+      const mkFMat = (r, c) => {
+        const w = new Float32Array(r * c);
+        for (let i = 0; i < w.length; i += 31) w[i] = ((i % 7) - 3) * 0.02;
+        return { k: 'f', r, c, w };
+      };
+      const mkLayer = (isSwa) => ({
+        n1: new Float32Array(D).fill(1),
+        n2: new Float32Array(D).fill(1),
+        pan: new Float32Array(D).fill(1),
+        pfn: new Float32Array(D).fill(1),
+        qn: new Float32Array(hd).fill(1),
+        kn: new Float32Array(hd).fill(1),
+        q: mkFMat(D, D),
+        k: mkFMat(kvD, D),
+        v: mkFMat(kvD, D),
+        attnGate: mkFMat(D, D),
+        o: mkFMat(D, D),
+        g: mkFMat(FF, D),
+        u: mkFMat(FF, D),
+        d: mkFMat(D, FF),
+        swa: isSwa,
+        noRope: !isSwa,
+        win: isSwa ? 16 : 0,
+        hd, H_kv: Hkv, qDim: D, kvDim: kvD
+      });
+      const blk0 = mkLayer(true), blk1 = mkLayer(false);
+      assert.strictEqual(await gpu130.preuploadLayerAsync([blk0.q, blk0.k, blk0.v, blk0.attnGate, blk0.o, blk0.g, blk0.u, blk0.d]), true);
+      if (poolSplit.threads() >= 2) {
+        assert.strictEqual(await poolSplit.preRegisterResidentLayerAsync([blk1.q, blk1.k, blk1.v, blk1.attnGate, blk1.o, blk1.g, blk1.u, blk1.d], true), true);
+      }
+      const fakeSplitM = {
+        ok: true, D, L: 2, H, H_kv: Hkv, hd, kvDim: kvD, maxQDim: D, maxKvDim: kvD, FF, V, V_unpad: V, ctx,
+        eps: 1e-5, postNormEps: 1e-8, act: 'silu', logitScale: 0.25, logitSoftCap: 20,
+        cos: new Float32Array(ctx * (hd >> 1)).fill(1),
+        sin: new Float32Array(ctx * (hd >> 1)).fill(0),
+        cosSwa: new Float32Array(ctx * (hd >> 1)).fill(1),
+        sinSwa: new Float32Array(ctx * (hd >> 1)).fill(0),
+        nf: new Float32Array(D).fill(1),
+        O: mkFMat(V, D),
+        blk: [blk0, blk1],
+        _gpuSplitLayer: 1,
+        _autoQ8Kv: true,
+        _pool: poolSplit
+      };
+      const rsSplit = gpu130.initResident(fakeSplitM, {});
+      assert.ok(rsSplit, 'initResident must initialize Dense Split-Resident pipeline');
+      assert.strictEqual(rsSplit.hotL, 1, 'hotL must equal _gpuSplitLayer (1)');
+      assert.strictEqual(rsSplit._denseCpuTail, true, '_denseCpuTail must be enabled');
+      assert.strictEqual(rsSplit.streamingLayers, false, 'streamingLayers must be false for Dense Split-Resident');
+      assert.strictEqual(rsSplit.kvQuant, 'q8', '_autoQ8Kv must auto-enable Q8 KV cache on GPU prefix');
+      assert.ok(rsSplit.gKCache[0] && !rsSplit.gKCache[1], 'GPU KV cache must ONLY be allocated for prefix layer 0, saving VRAM on CPU tail layer 1');
+
+      const pfRes = await gpu130.prefillResidentAsync(rsSplit, new Float32Array(3 * D).fill(0.05), 0, 3, true, 1, null, null, null, null);
+      assert.strictEqual(pfRes.ok, true, 'Dense Split-Resident prefillResidentAsync must succeed');
+      assert.strictEqual(pfRes.argmax, 2);
+      assert.ok(rsSplit._cpuS.K[1] && !rsSplit._cpuS.K[0], 'CPU Q8 KV cache must ONLY be allocated for CPU tail layer 1');
+
+      const stRes = await gpu130.stepResidentAsync(rsSplit, new Float32Array(D).fill(0.05), 3, true, 1, null, null);
+      assert.strictEqual(stRes.ok, true, 'Dense Split-Resident stepResidentAsync must succeed');
+      assert.strictEqual(stRes.argmax, 2);
+      rsSplit.destroy();
+      gpu130.destroy();
+    } finally {
+      poolSplit.destroy();
+      if (origNav130) Object.defineProperty(globalThis, 'navigator', origNav130); else delete globalThis.navigator;
+      if (origBU130 === undefined) delete globalThis.GPUBufferUsage; else globalThis.GPUBufferUsage = origBU130;
+      if (origMM130 === undefined) delete globalThis.GPUMapMode; else globalThis.GPUMapMode = origMM130;
+    }
+  }
+
   console.log('All NanoJSLLM tests passed!');
 })();
-/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJkODNiNDVlMWVmMWVjYTIyZmFmOTc5ZjU5YTA3NzgwNSIsImNvbnRlbnRfc2hhMjU2IjoiMDA3NjE1M2EzMzdiMjY3YTJhMjM0MmNhYjQwMmNiYjY1NTJiNjc5MDlkZDkyYzE2Y2RjMzZlZDcwNGEzMzFmMCIsImZpbGUiOiJ0ZXN0L25hbm9qc2xsbS50ZXN0LmpzIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiMGI0ZTdjYTQ4NzNlMjJjMzQxMmU5MmQyY2JiMTdhZDE2YjVjZTY0NTkyNjRiOGM2M2E4ZDc4YjQ3MjJmNmEwMCIsInNpZ25hdHVyZSI6IjYwNGJjMTc2Mjc5MjgzN2FhNjAzM2Y4ZmMyZTJmNzFlZTNjNDRkM2QzNzFlNDBiMGFhYWQyNDdiNTJjNDJlOTc5MDI5MTZlMDNjYjk4YmI2NjViODc5NTNiYTA2YWUwMTg3OWIyYzFjYTg4ZWFiZDZlMzQ3MmVjNDdjMTViZTAyIn0 */
+/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiI4NjM2OTU5ODQ4MWI1NWExNGM0M2Y1NWE3OGZlZDhjZiIsImNvbnRlbnRfc2hhMjU2IjoiNWZlODMzZjhiYjFmZTEzNmQ4NTFlYzJiNjY3NmUzMzJhOTg2MTQwMTQ1MDYyOGFhMWQ3ZGE0N2I5YTJjNTZlNyIsImZpbGUiOiJ0ZXN0L25hbm9qc2xsbS50ZXN0LmpzIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiYzAzMTA3MzRiYjdiMTE2OTQ0MTYyNmE0M2NlYjE3ZmEyMTk1NTJhMjRjZGRjNjFiNTU5YmVkYWQwOGMzYzYxZiIsInNpZ25hdHVyZSI6ImQ5ODYzMDcyZjFlODUzMmUxYzlhMTMyODU0ZTFmZjM4ZTgyNTBiMDRiNjc3NGFjMGZiYzYxNjA3MGU3NWJjMGU3MTkxNzBmNTA4ODBlZWQ2MzI3YWExZGM1NzVmNWFlMjkxYmYxYjFiMjM0Y2JmYTY0ZTYzNGU3Zjc0YmMwYjBkIn0 */
