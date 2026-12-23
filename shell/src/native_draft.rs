@@ -4286,34 +4286,6 @@ impl NativeDrafter {
     }
 }
 
-fn drain_valid_utf8_draft(pending: &mut Vec<u8>) -> String {
-    let mut out = String::new();
-    while !pending.is_empty() {
-        match std::str::from_utf8(pending) {
-            Ok(s) => {
-                out.push_str(s);
-                pending.clear();
-                break;
-            }
-            Err(e) => {
-                let valid = e.valid_up_to();
-                if valid > 0 {
-                    out.push_str(&String::from_utf8_lossy(&pending[..valid]));
-                    pending.drain(..valid);
-                }
-                if let Some(bad_len) = e.error_len() {
-                    out.push('\u{FFFD}');
-                    pending.drain(..bad_len);
-                } else {
-                    // Incomplete multi-byte UTF-8 tail: keep buffered for next token
-                    break;
-                }
-            }
-        }
-    }
-    out
-}
-
 /// Lossless Speculative Decoding with a Standalone Draft GGUF Model:
 /// 1. Draft model proposes `K` candidate tokens fast.
 /// 2. Target model evaluates `[last_tok, d_0, ..., d_{K-1}]` in ONE batched `forward_chunk` call!
@@ -4426,19 +4398,20 @@ pub fn generate_with_standalone_draft(
     let mut pending_next_tok: Option<usize> = None;
 
     let max_stop_len = sample.stop_strings.iter().map(|s| s.len()).max().unwrap_or(0);
+    let mut atem_norm = crate::native_llm::AtemStreamNormalizer::new(target, prompt_ids);
 
-    let emit_tok = |tid: usize,
-                    out_text: &mut String,
-                    pending_utf8: &mut Vec<u8>,
-                    reply_ids: &mut Vec<usize>,
-                    gen_tokens: &mut usize,
-                    hit_stop: &mut bool,
-                    cancelled: &mut bool,
-                    on_piece: &mut dyn FnMut(&str) -> bool| -> bool {
+    let mut emit_tok = |tid: usize,
+                        out_text: &mut String,
+                        pending_utf8: &mut Vec<u8>,
+                        reply_ids: &mut Vec<usize>,
+                        gen_tokens: &mut usize,
+                        hit_stop: &mut bool,
+                        cancelled: &mut bool,
+                        on_piece: &mut dyn FnMut(&str) -> bool| -> bool {
         reply_ids.push(tid);
         *gen_tokens += 1;
-        pending_utf8.extend_from_slice(&target.decode_token_bytes(tid));
-        let piece = drain_valid_utf8_draft(pending_utf8);
+        let tok_b = target.decode_token_bytes(tid);
+        let piece = atem_norm.push_token(tid, &tok_b, pending_utf8);
         if !piece.is_empty() {
             let prev_len = out_text.len();
             out_text.push_str(&piece);
@@ -4800,19 +4773,20 @@ pub fn generate_with_dflash_draft(
     };
     let mut pending_next_tok: Option<usize> = None;
     let max_stop_len = sample.stop_strings.iter().map(|s| s.len()).max().unwrap_or(0);
+    let mut atem_norm = crate::native_llm::AtemStreamNormalizer::new(target, prompt_ids);
 
-    let emit_tok = |tid: usize,
-                    out_text: &mut String,
-                    pending_utf8: &mut Vec<u8>,
-                    reply_ids: &mut Vec<usize>,
-                    gen_tokens: &mut usize,
-                    hit_stop: &mut bool,
-                    cancelled: &mut bool,
-                    on_piece: &mut dyn FnMut(&str) -> bool| -> bool {
+    let mut emit_tok = |tid: usize,
+                        out_text: &mut String,
+                        pending_utf8: &mut Vec<u8>,
+                        reply_ids: &mut Vec<usize>,
+                        gen_tokens: &mut usize,
+                        hit_stop: &mut bool,
+                        cancelled: &mut bool,
+                        on_piece: &mut dyn FnMut(&str) -> bool| -> bool {
         reply_ids.push(tid);
         *gen_tokens += 1;
-        pending_utf8.extend_from_slice(&target.decode_token_bytes(tid));
-        let piece = drain_valid_utf8_draft(pending_utf8);
+        let tok_b = target.decode_token_bytes(tid);
+        let piece = atem_norm.push_token(tid, &tok_b, pending_utf8);
         if !piece.is_empty() {
             let prev_len = out_text.len();
             out_text.push_str(&piece);
@@ -5153,19 +5127,20 @@ pub fn generate_with_mtp_draft(
     };
     let mut pending_next_tok: Option<usize> = None;
     let max_stop_len = sample.stop_strings.iter().map(|s| s.len()).max().unwrap_or(0);
+    let mut atem_norm = crate::native_llm::AtemStreamNormalizer::new(target, prompt_ids);
 
-    let emit_tok = |tid: usize,
-                    out_text: &mut String,
-                    pending_utf8: &mut Vec<u8>,
-                    reply_ids: &mut Vec<usize>,
-                    gen_tokens: &mut usize,
-                    hit_stop: &mut bool,
-                    cancelled: &mut bool,
-                    on_piece: &mut dyn FnMut(&str) -> bool| -> bool {
+    let mut emit_tok = |tid: usize,
+                        out_text: &mut String,
+                        pending_utf8: &mut Vec<u8>,
+                        reply_ids: &mut Vec<usize>,
+                        gen_tokens: &mut usize,
+                        hit_stop: &mut bool,
+                        cancelled: &mut bool,
+                        on_piece: &mut dyn FnMut(&str) -> bool| -> bool {
         reply_ids.push(tid);
         *gen_tokens += 1;
-        pending_utf8.extend_from_slice(&target.decode_token_bytes(tid));
-        let piece = drain_valid_utf8_draft(pending_utf8);
+        let tok_b = target.decode_token_bytes(tid);
+        let piece = atem_norm.push_token(tid, &tok_b, pending_utf8);
         if !piece.is_empty() {
             let prev_len = out_text.len();
             out_text.push_str(&piece);

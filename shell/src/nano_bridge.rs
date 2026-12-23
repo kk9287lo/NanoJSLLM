@@ -1111,8 +1111,9 @@ impl UnifiedEngine {
                 self.native_abort.store(false, Ordering::SeqCst);
                 let abort_flag = Arc::clone(&self.native_abort);
                 let busy_guard = AtomicBoolGuard(Arc::clone(&self.native_busy));
-                let me = Arc::clone(self);
+                let me = Arc::clone(&self);
                 let max_tokens = params.max_tokens;
+                let thinking_budget = params.thinking_budget;
                 let stop_strings: Vec<String> = params
                     .stop
                     .split(',')
@@ -1169,7 +1170,38 @@ impl UnifiedEngine {
                         ));
                         return;
                     };
-                    let ids = model.format_chat(&msgs);
+                    let eff_effort: Option<&'static str> = if thinking_budget == 0 {
+                        if model.is_atem_model() {
+                            // Muse-Glimmer 1.5 requires allowed_efforts in {8, 32, 256, 512}; cap via ReasoningBudgetGuard(16) instead of unsupported strength 0!
+                            Some("low")
+                        } else {
+                            Some("none")
+                        }
+                    } else if thinking_budget > 0 && model.is_atem_model() {
+                        if thinking_budget <= 32 {
+                            Some("low")
+                        } else if thinking_budget <= 128 {
+                            Some("medium")
+                        } else if thinking_budget <= 384 {
+                            Some("high")
+                        } else {
+                            Some("xhigh")
+                        }
+                    } else {
+                        None
+                    };
+                    let guard_budget: Option<usize> = if thinking_budget == 0 {
+                        if model.is_atem_model() { Some(16) } else { None }
+                    } else if thinking_budget > 0 {
+                        Some(thinking_budget as usize)
+                    } else if max_tokens >= 64 {
+                        // Auto (`-1`): reserve >= 25% of `max_tokens` for the final user-facing reply!
+                        Some((max_tokens * 3 / 4).max(32))
+                    } else {
+                        None
+                    };
+                    sess.set_reasoning_budget(model, guard_budget);
+                    let ids = model.format_chat_with_reasoning(&msgs, eff_effort, false);
                     let t_start = Instant::now();
                     let mut t_first: Option<Instant> = None;
                     let mut last_tel = Instant::now();

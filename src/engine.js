@@ -106,7 +106,7 @@
       if (histMean > 0) est = Math.round(0.68 * est + 0.32 * histMean);
     }
     const sp = M && M.tok && M.tok.sp ? M.tok.sp : {};
-    const hasThink = (sp.HARM_CH !== undefined && sp.HARM_MSG !== undefined) || sp.THINK_START !== undefined || !!opt.hasThinking;
+    const hasThink = (sp.HARM_CH !== undefined && sp.HARM_MSG !== undefined) || (sp.ATEM_START !== undefined && sp.ATEM_EOM !== undefined) || sp.THINK_START !== undefined || !!opt.hasThinking;
     const tb = (typeof opt.thinkingBudget === 'number' && opt.thinkingBudget >= 0) ? opt.thinkingBudget : -1;
     if (hasThink && tb !== 0) {
       est += tb > 0 ? Math.min(tb, 256) : 104;
@@ -377,6 +377,12 @@
       sp.HARM_CH = tokToId.get('<|channel|>');
       if (tokToId.has('<|return|>')) { sp.HARM_RET = tokToId.get('<|return|>'); sp.EOS = sp.HARM_RET; }
       if (tokToId.has('<|call|>')) sp.HARM_CALL = tokToId.get('<|call|>');
+    } else if (tokToId.has('<|start|>') && tokToId.has('<|message|>') && tokToId.has('<|eot|>') && tokToId.has('<|eom|>')) {
+      sp.ATEM_START = tokToId.get('<|start|>');
+      sp.ATEM_MSG = tokToId.get('<|message|>');
+      sp.ATEM_EOT = tokToId.get('<|eot|>');
+      sp.ATEM_EOM = tokToId.get('<|eom|>');
+      sp.EOS = sp.ATEM_EOT;
     }
     if (tokToId.has('<|message_user|>')) sp.INK_USER = tokToId.get('<|message_user|>');
     if (tokToId.has('<|message_model|>')) sp.INK_MODEL = tokToId.get('<|message_model|>');
@@ -5878,7 +5884,7 @@
       const D = emb.shape[1];
       let L = 0; while ((tens(m, 'blk.' + L + '.attn_norm.weight') || tens(m, 'blk.' + L + '.ffn_norm.weight') || tens(m, 'blk.' + L + '.hc_attn_norm.weight') || tens(m, 'blk.' + L + '.attn_q.weight') || tens(m, 'blk.' + L + '.attn_qkv.weight') || tens(m, 'blk.' + L + '.ssm_in.weight') || tens(m, 'blk.' + L + '.shortconv.in_proj.weight') || tens(m, 'blk.' + L + '.time_mix_receptance.weight')) && !tens(m, 'blk.' + L + '.nextn.eh_proj.weight') && !tens(m, 'blk.' + L + '.nextn.enorm.weight')) L++;
       if (cfg.blockCount > 0 && cfg.blockCount < L) L = cfg.blockCount;
-      if (!L || L > 512) return bad('shape:blocks');
+      if (!L || L > 4096) return bad('shape:blocks');
       const hg = _inferHeadGeometry(m, cfg, D, L), H = hg.H, H_kv = hg.H_kv, hd = hg.hd;
       if (!Number.isInteger(hd) || hd % 2 || H % H_kv) return bad('shape:heads');
       const hm = _parseHadamard(m);
@@ -5919,7 +5925,7 @@
       const D = emb.shape[1];
       let L = 0; while ((tens(m, 'blk.' + L + '.attn_norm.weight') || tens(m, 'blk.' + L + '.ffn_norm.weight') || tens(m, 'blk.' + L + '.hc_attn_norm.weight') || tens(m, 'blk.' + L + '.attn_q.weight') || tens(m, 'blk.' + L + '.attn_qkv.weight') || tens(m, 'blk.' + L + '.ssm_in.weight') || tens(m, 'blk.' + L + '.shortconv.in_proj.weight') || tens(m, 'blk.' + L + '.time_mix_receptance.weight')) && !tens(m, 'blk.' + L + '.nextn.eh_proj.weight') && !tens(m, 'blk.' + L + '.nextn.enorm.weight')) L++;
       if (cfg.blockCount > 0 && cfg.blockCount < L) L = cfg.blockCount;
-      if (!L || L > 512) return bad('shape:blocks');
+      if (!L || L > 4096) return bad('shape:blocks');
       const hg = _inferHeadGeometry(m, cfg, D, L), H = hg.H, H_kv = hg.H_kv, hd = hg.hd;
       if (!Number.isInteger(hd) || hd % 2 || H % H_kv) return bad('shape:heads');
       const hm = _parseHadamard(m);
@@ -5989,10 +5995,12 @@
       const gpuTotalCap = streamGpu ? (typeof streamGpu.totalCapBytes === 'function' ? streamGpu.totalCapBytes() : (typeof streamGpu.vramCapBytes === 'function' ? streamGpu.vramCapBytes() : 8536247500)) : 0;
       const gpuEstCap = streamGpu ? Math.floor(gpuTotalCap * 0.88) : 0;
       const streamPool = (opts && opts.pool && typeof opts.pool.threads === 'function' && opts.pool.threads() > 1) ? opts.pool : null;
+      const userRamCapB = (opts && opts.ramBudgetMB > 0) ? Math.floor(opts.ramBudgetMB * 1048576) : 0;
       const splitCpuTailCap = (!sparseExperts && streamGpu && isBrowser && streamPool && !(opts && opts.lowMem === true))
-        ? (streamPool.threads() >= 8 ? 10 * 1073741824 : 6 * 1073741824)
+        ? Math.max(userRamCapB, streamPool.threads() >= 8 ? 14 * 1073741824 : 6 * 1073741824)
         : 0;
-      const gpuOffloadLayers = !!(streamGpu && isBrowser && (effModelBytes > lazyThreshold || sparseExperts) && effModelBytes <= Math.max(gpuEstCap + splitCpuTailCap, sparseExperts ? 24 * 1024 * 1024 * 1024 : 0) && !(opts && opts.lazyLayers === true));
+      const moeBackboneCap = sparseExperts ? Math.max(24 * 1073741824, userRamCapB, hostRamBytes > 0 ? Math.floor(hostRamBytes * 0.80) : 0, gpuEstCap * 4) : 0;
+      const gpuOffloadLayers = !!(streamGpu && isBrowser && (effModelBytes > lazyThreshold || sparseExperts) && effModelBytes <= Math.max(gpuEstCap + splitCpuTailCap, moeBackboneCap) && !(opts && opts.lazyLayers === true));
       const nodeNeedsLazy = !isBrowser && !sparseExperts && hostRamBytes > 0 && effModelBytes > hostRamBytes * 0.72;
       const lazyLayers = (opts && opts.lazyLayers !== undefined) ? !!opts.lazyLayers : ((!gpuOffloadLayers && isBrowser && effModelBytes > lazyThreshold) || nodeNeedsLazy);
       const hcDim = cfg.hcCount > 1 ? cfg.hcCount * D : 0;
@@ -6460,7 +6468,7 @@
               }
               return (opts && opts.gpu) ? 8704 * 1024 * 1024 : 7168 * 1024 * 1024;
             }
-            return hostRamB > 0 ? Math.max(4096 * 1024 * 1024, Math.min(26 * 1024 * 1024 * 1024, Math.floor(hostRamB * 0.6))) : 8192 * 1024 * 1024;
+            return hostRamB > 0 ? Math.max(4096 * 1024 * 1024, Math.floor(hostRamB * 0.80)) : 8192 * 1024 * 1024;
           };
           const _lwVisit = (cfg.isInkling2 && cfg.numLoops >= 2 && i >= cfg.loopCoreStart && i < cfg.loopCoreEnd) ? cfg.numLoops : 1;
           const _lwTotal = (cfg.isInkling2 && cfg.numLoops >= 2 && cfg.loopCoreEnd > cfg.loopCoreStart) ? (L + (cfg.numLoops - 1) * (cfg.loopCoreEnd - cfg.loopCoreStart)) : L;
@@ -6652,10 +6660,16 @@
           const gpuAvail = streamGpu ? Math.max(0, (typeof streamGpu.vramCapBytes === 'function' ? streamGpu.vramCapBytes() : 6 * 1073741824) - (O && O !== E ? (O.raw ? O.raw.byteLength : 0) : 0) - 512 * 1048576) : 0;
           const gpuPinBudget = streamGpu ? Math.floor(gpuAvail * 0.58) : 0;
           const gpuPinLayers = (streamGpu && !(opts && opts.lowMem)) ? Math.max(0, Math.min(L, Math.floor(gpuPinBudget / estPerLayer))) : 0;
-          const ramB = !isBrowser && hostRamBytes > 0
-            ? Math.floor(hostRamBytes * 0.45)
-            : (isBrowser ? (effDevMemGB >= 24 ? 6144 * 1048576 : (effDevMemGB >= 16 ? 4096 * 1048576 : ((limits().ramBudget) || (devMemGB >= 8 ? 2560 * 1048576 : 512 * 1048576)))) : 3200 * 1048576);
-          const ramPinBudget = (opts && opts.lowMem) ? Math.min(512 * 1048576, ramB) : Math.max(256 * 1048576, Math.min(isBrowser ? 6144 * 1048576 : 24 * 1073741824, Math.floor(ramB * 0.55)));
+          const ramB = (opts && opts.ramBudgetMB > 0)
+            ? Math.floor(opts.ramBudgetMB * 1048576)
+            : (!isBrowser && hostRamBytes > 0
+              ? Math.floor(hostRamBytes * 0.78)
+              : (isBrowser ? (effDevMemGB >= 64 ? Math.floor(effDevMemGB * 0.65 * 1073741824) : (effDevMemGB >= 24 ? 6144 * 1048576 : (effDevMemGB >= 16 ? 4096 * 1048576 : ((limits().ramBudget) || (devMemGB >= 8 ? 2560 * 1048576 : 512 * 1048576))))) : 3200 * 1048576));
+          const ramPinBudget = (opts && opts.lowMem)
+            ? Math.min(512 * 1048576, ramB)
+            : ((opts && opts.ramBudgetMB > 0)
+              ? Math.max(256 * 1048576, Math.floor(ramB * 0.90))
+              : Math.max(256 * 1048576, isBrowser ? Math.min(effDevMemGB >= 64 ? ramB : 6144 * 1048576, Math.floor(ramB * 0.75)) : Math.floor(ramB * 0.90)));
           const ramPinLayers = Math.max(0, Math.min(L - gpuPinLayers, Math.floor(ramPinBudget / estPerLayer)));
           const pinnedLayers = Math.min(L, gpuPinLayers + ramPinLayers);
           const pinCache = new Array(pinnedLayers);
@@ -10403,9 +10417,17 @@
       let adapter = await reqFreshAdapter();
       if (!adapter) return null;
       const reqLimits = {};
+      const reqLimits2G = {};
       if (adapter.limits) {
-        if (adapter.limits.maxStorageBufferBindingSize > 134217728) reqLimits.maxStorageBufferBindingSize = Math.min(adapter.limits.maxStorageBufferBindingSize, 2147483644);
-        if (adapter.limits.maxBufferSize > 268435456) reqLimits.maxBufferSize = Math.min(adapter.limits.maxBufferSize, 2147483644);
+        if (adapter.limits.maxStorageBufferBindingSize > 134217728) {
+          /* WGSL シェーダの u32 バイトオフセット無オーバーフローを構造保証するため単一バインディングは <= 2GiB-4 (超過テンソルは getCachedWeight が自動行分割シャード化) */
+          reqLimits.maxStorageBufferBindingSize = Math.min(adapter.limits.maxStorageBufferBindingSize, 2147483644);
+          reqLimits2G.maxStorageBufferBindingSize = reqLimits.maxStorageBufferBindingSize;
+        }
+        if (adapter.limits.maxBufferSize > 268435456) {
+          reqLimits.maxBufferSize = Math.min(adapter.limits.maxBufferSize, 4294967292);
+          reqLimits2G.maxBufferSize = Math.min(adapter.limits.maxBufferSize, 2147483644);
+        }
       }
       const canReqSubgroups = !!(adapter.features && typeof adapter.features.has === 'function' && adapter.features.has('subgroups'));
       const canReqF16 = !!(adapter.features && typeof adapter.features.has === 'function' && adapter.features.has('shader-f16'));
@@ -10419,6 +10441,7 @@
       if (adapter.limits && adapter.limits.maxBufferSize > 268435456) fbLimits.maxBufferSize = Math.min(adapter.limits.maxBufferSize, 1073741824);
       const limitTiers = [];
       if (Object.keys(reqLimits).length) limitTiers.push(reqLimits);
+      if (Object.keys(reqLimits2G).length && reqLimits2G.maxBufferSize !== reqLimits.maxBufferSize) limitTiers.push(reqLimits2G);
       if (Object.keys(fbLimits).length) limitTiers.push(fbLimits);
       limitTiers.push(null);
       for (let li = 0; li < limitTiers.length && !device && adapter; li++) {
@@ -13442,9 +13465,9 @@
       const uIq1Grid = device.createBuffer({ size: iq1GridI32.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
       device.queue.writeBuffer(uIq1Grid, 0, iq1GridI32);
 
-      /* 重み行列ごとの GPUBuffer 常駐キャッシュ + 2Q VRAM 上限管理 MoE エキスパートプール (ゼロ createBuffer/destroy 再利用・最大 512 層対応) */
-      let wCache = new WeakMap(), expLru = new Map(), expScratchPool = new Map(), uDimCache = new Map(), expArenas = [], layerPinBytes = new Float64Array(512);
-      let totalVramBytes = 0, expVramBytes = 0, arenaSlackBytes = 0, resExtraVramBytes = 0, vramReserveBytes = 0, nextSubmitId = 1, nextResId = 1;
+      /* 重み行列ごとの GPUBuffer 常駐キャッシュ + 2Q VRAM 上限管理 MoE エキスパートプール (ゼロ createBuffer/destroy 再利用・最大 4096 層・1TB+ VRAM 対応) */
+      let wCache = new WeakMap(), expLru = new Map(), expScratchPool = new Map(), uDimCache = new Map(), expArenas = [], layerPinBytes = new Float64Array(4096);
+      let totalVramBytes = 0, expVramBytes = 0, arenaSlackBytes = 0, resExtraVramBytes = 0, vramReserveBytes = 0, _userVramCapBytes = 0, nextSubmitId = 1, nextResId = 1;
       const liveBufs = new Set();
       const track = (b) => { if (b && !liveBufs.has(b)) { liveBufs.add(b); totalVramBytes += (b.size || 0); } return b; };
       const untrack = (b) => { if (b) { if (liveBufs.delete(b)) totalVramBytes = Math.max(0, totalVramBytes - (b.size || 0)); try { b.destroy(); } catch (e) {} } };
@@ -13722,7 +13745,14 @@
           const ext = gl && gl.getExtension('WEBGL_debug_renderer_info');
           const ren = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || '') : '';
           if (ren && !/laptop|mobile|max-q/i.test(ren)) {
-            if (/(RTX\s*(3090|4090|5090)|RX\s*7900\s*XTX|A6000|L40|A100|H100|H200|RTX\s*6000|Apple\s+M\d+\s+(Max|Ultra))/i.test(ren)) _detectedVramCap = 19200 * 1048576;
+            if (/(GB200|GB300|B300|Grace\s*Blackwell|DGX|1TB|1024G)/i.test(ren)) _detectedVramCap = 983040 * 1048576;
+            else if (/(B200|B100|MI350|MI355|MI325|256G|288G|512G)/i.test(ren)) _detectedVramCap = 184320 * 1048576;
+            else if (/(H200|MI300|141G|192G|Apple\s+M\d+\s+Ultra)/i.test(ren)) _detectedVramCap = 131072 * 1048576;
+            else if (/(RTX\s*PRO\s*6000|96G|128G)/i.test(ren)) _detectedVramCap = 88064 * 1048576;
+            else if (/(H100|H800|GH200|(A100|A800)\s*(80G|SXM)|MI250)/i.test(ren)) _detectedVramCap = 73728 * 1048576;
+            else if (/(RTX\s*6000\s*Ada|A6000|L40S?|A40|W7900|48G|64G|Apple\s+M\d+\s+Max)/i.test(ren)) _detectedVramCap = 44032 * 1048576;
+            else if (/(RTX\s*5090|A100|A800|V100\s*32G|W7800|32G)/i.test(ren)) _detectedVramCap = 28672 * 1048576;
+            else if (/(RTX\s*(3090|4090)|RX\s*7900\s*XTX|RTX\s*6000|L4\b|A10\b|24G)/i.test(ren)) _detectedVramCap = 21504 * 1048576;
             else if (/(RTX\s*(4070\s*Ti\s*SUPER|4080|5070\s*Ti|5080|(4060|5060)\s*Ti\s*16G)|A4000|A4500|RX\s*(6800|6900|7800|7900|9070)|Arc\s*A770)/i.test(ren)) _detectedVramCap = 13200 * 1048576;
             else if (/(RTX\s*(3080\s*(12G|Ti)|4070|5070|3060(?!\s*Ti))|RX\s*(6700|6750|7700)|Arc\s*B580)/i.test(ren)) _detectedVramCap = 10400 * 1048576;
             else if (/(RTX\s*(3060\s*Ti|3070|3080|4060|5060)|RX\s*(6600|6650|7600|9060)|Arc\s*(B570|A750))/i.test(ren)) _detectedVramCap = 6800 * 1048576;
@@ -13731,9 +13761,15 @@
         }
       } catch (_) {}
       const _getTotalVramCap = () => {
+        if (_userVramCapBytes > 0) return Math.max(134217728, _userVramCapBytes - vramReserveBytes);
         const baseCap = maxBufBytes >= 2147483644 ? 8536247500 : (maxBufBytes >= 1073741824 ? 3758096384 : 1181116006);
         const cap = (maxBufBytes >= 2147483644 && _detectedVramCap > baseCap) ? _detectedVramCap : baseCap;
         return Math.max(134217728, cap - vramReserveBytes);
+      };
+      const setVramBudgetMB = (mb) => {
+        const v = Number(mb) || 0;
+        _userVramCapBytes = v > 0 ? Math.min(Number.MAX_SAFE_INTEGER, Math.floor(v * 1048576)) : 0;
+        return { ok: true, vramBudgetMB: v > 0 ? Math.round(v) : 0, totalCapBytes: _getTotalVramCap() };
       };
       const _getMaxExpVram = () => {
         const nonExp = Math.max(0, totalVramBytes + resExtraVramBytes - expVramBytes - arenaSlackBytes);
@@ -13758,7 +13794,7 @@
             expLru.delete(wKey);
             wCache.delete(wKey);
             expVramBytes = Math.max(0, expVramBytes - ent._bytes);
-            if (ent._lIdx >= 0 && ent._lIdx < 512) layerPinBytes[ent._lIdx] = Math.max(0, layerPinBytes[ent._lIdx] - ent._bytes);
+            if (ent._lIdx >= 0 && ent._lIdx < 4096) layerPinBytes[ent._lIdx] = Math.max(0, layerPinBytes[ent._lIdx] - ent._bytes);
             freed += ent._bytes;
             if (!ent._sharedDim) untrack(ent.uDim);
             untrack(ent.uW); untrack(ent.uQ); untrack(ent.uS); untrack(ent.uRaw);
@@ -13793,7 +13829,7 @@
             expLru.delete(c.wKey);
             wCache.delete(c.wKey);
             expVramBytes = Math.max(0, expVramBytes - ent._bytes);
-            if (ent._lIdx >= 0 && ent._lIdx < 512) layerPinBytes[ent._lIdx] = Math.max(0, layerPinBytes[ent._lIdx] - ent._bytes);
+            if (ent._lIdx >= 0 && ent._lIdx < 4096) layerPinBytes[ent._lIdx] = Math.max(0, layerPinBytes[ent._lIdx] - ent._bytes);
             freed += ent._bytes;
             if (!ent._arena) {
               if (!ent._sharedDim) untrack(ent.uDim);
@@ -13833,8 +13869,8 @@
         const maxExpVram = _getMaxExpVram();
         const pinCap = Math.max(134217728, maxExpVram - 134217728);
         const W0 = mats[0];
-        const nL = (W0._nLayers > 0 && W0._nLayers <= 512) ? W0._nLayers : 32;
-        const lIdx = (W0._layerIdx >= 0 && W0._layerIdx < 512) ? W0._layerIdx : 0;
+        const nL = (W0._nLayers > 0 && W0._nLayers <= 4096) ? W0._nLayers : 32;
+        const lIdx = (W0._layerIdx >= 0 && W0._layerIdx < 4096) ? W0._layerIdx : 0;
         const wShare = (W0._visitWeight > 0 && W0._totalVisitWeight > 0) ? (W0._visitWeight / W0._totalVisitWeight) : (1 / nL);
         const perLayerCap = Math.floor(pinCap * wShare) + 12582912;
         if (expVramBytes + grpBytes > pinCap || layerPinBytes[lIdx] + grpBytes > perLayerCap) return false;
@@ -13893,8 +13929,8 @@
         const exRef = W._expRef, hits = (exRef && exRef._hits) || 1;
         const maxExpVram = _getMaxExpVram();
         const pinCap = Math.max(134217728, maxExpVram - 134217728);
-        const nL = (W._nLayers > 0 && W._nLayers <= 512) ? W._nLayers : 32;
-        const lIdx = (W._layerIdx >= 0 && W._layerIdx < 512) ? W._layerIdx : 0;
+        const nL = (W._nLayers > 0 && W._nLayers <= 4096) ? W._nLayers : 32;
+        const lIdx = (W._layerIdx >= 0 && W._layerIdx < 4096) ? W._layerIdx : 0;
         const wShare = (W._visitWeight > 0 && W._totalVisitWeight > 0) ? (W._visitWeight / W._totalVisitWeight) : (1 / nL);
         const perLayerCap = Math.floor(pinCap * wShare) + 12582912;
         const grpBytes = (exRef && !exRef._pinGroupOk && exRef._ramBytes > exactBytes) ? exRef._ramBytes : exactBytes;
@@ -15490,7 +15526,7 @@
         if (ly._slabChecked) return null;
         ly._slabChecked = true;
         const moe = ly.moe, lz = moe && moe.lazyExps;
-        if (!moe || !lz || !lz.source || lz.hm || moe.shared || lz.guScale || moe.topK > 16 || moe.nExp > 512 || moe.gatingFunc === 2 || (moe.weightsScale && moe.weightsScale !== 1) || (moe.tailSkipMass > 0 && !moe.tailColdOnly)) return null;
+        if (!moe || !lz || !lz.source || lz.hm || moe.shared || lz.guScale || moe.topK > 32 || moe.nExp > 2048 || moe.gatingFunc === 2 || (moe.weightsScale && moe.weightsScale !== 1) || (moe.tailSkipMass > 0 && !moe.tailColdOnly)) return null;
         let needBytes = 0, dtGu = -1, dtG = -1, dtU = -1, dtD = _SLAB_DT_MAP[lz.dT && lz.dT.dtype];
         if (dtD === undefined || (lz.dT.nbytes + 16) > maxBindBytes || (lz.dT.nbytes + 16) > maxBufBytes) return null;
         if (lz.guT) {
@@ -19325,6 +19361,7 @@
         },
         vramCapBytes: () => _getMaxExpVram(),
         totalCapBytes: () => _getTotalVramCap(),
+        setVramBudgetMB: setVramBudgetMB,
         currentVramBytes: () => totalVramBytes + resExtraVramBytes,
         elasticRebalance: elasticRebalance,
         /* コールドエキスパート経路のノイズ耐性 Best-of-3 交互マイクロプローブ (GPU Copy-In vs CPU WorkerPool, 5% ヒステリシス) */
@@ -19406,10 +19443,14 @@
     const sp = M.tok.sp || {}, ids = [];
     const pushIds = (arr) => { for (let k = 0; k < arr.length; k++) ids.push(arr[k]); };
     const cleanHist = (role, content, idx, len) => {
-      const raw = String(content || '');
-      if (role === 'assistant' && idx < len - 1 && raw.includes('</think>')) {
-        const stripped = raw.replace(/<think>[\s\S]*?<\/think>\s*/gi, '');
-        return stripped.trim() ? stripped : raw;
+      let raw = String(content || '');
+      if (role === 'assistant') {
+        const atemPos = raw.lastIndexOf('<|start|>assistant to=user<|message|>');
+        if (atemPos >= 0) raw = raw.slice(atemPos + '<|start|>assistant to=user<|message|>'.length).replace(/<\|(?:eot|eom)\|>\s*$/g, '');
+        if ((idx < len - 1 || (M.chatTemplate && M.chatTemplate.includes('<|eot|>') && M.chatTemplate.includes('<|message|>'))) && raw.includes('</think>')) {
+          const stripped = raw.replace(/<think>[\s\S]*?<\/think>\s*/gi, '');
+          if (stripped.trim()) return stripped;
+        }
       }
       return raw;
     };
@@ -19738,24 +19779,25 @@
       ids.push(sp.EXA_ASST);
       return saveAndRet(ids);
     }
-    if (M.chatTemplate && typeof M.tok.encodeWithSpecials === 'function' && M.chatTemplate.includes('<|eot|>') && M.chatTemplate.includes('<|message|>')) {
-      /* Muse-Glimmer ATEM (<|start|>role<|message|>body<|eot|>, reasoning_effort: none/off/low/medium/high/xhigh) */
+    if (typeof M.tok.encodeWithSpecials === 'function' && ((M.chatTemplate && M.chatTemplate.includes('<|eot|>') && M.chatTemplate.includes('<|message|>')) || (/^muse[-_]?glimmer$/i.test(M.arch || '') && sp.ATEM_START !== undefined && sp.ATEM_MSG !== undefined && sp.ATEM_EOT !== undefined))) {
+      /* Muse-Glimmer / Muse-Spark ATEM (<|start|>role<|message|>body<|eot|>, reasoning_effort: none/off/low/medium/high/xhigh, default: low=8 + open <|start|>assistant) */
       if (sp.BOS !== undefined) ids.push(sp.BOS);
       let s = '', sysBuf = '';
       for (let i = 0; i < msgsIn.length; i++) {
         const msg = msgsIn[i] || {}, r = msg.role || 'user', t = cleanHist(r, msg.content, i, msgsIn.length);
         if (r === 'system') sysBuf += (sysBuf ? '\n\n' : '') + t;
       }
-      const rStrength = (disableThink || (!effEffort && !hasToolsOpt)) ? 0
-        : (effEffort === 'low' ? 8 : (effEffort === 'medium' ? 32 : (effEffort === 'high' ? 256 : (effEffort === 'xhigh' ? 512 : 8))));
-      const sysBody = (sysBuf ? (sysBuf + '\n\n') : '') + 'Reasoning strength: ' + rStrength + '.\n\n# Valid recipients: "self", "commentary", "user".';
+      const rStrength = disableThink ? 0
+        : (effEffort === 'medium' ? 32 : (effEffort === 'high' ? 256 : (effEffort === 'xhigh' ? 512 : 8)));
+      const atemPreamble = 'You are an open source large language model trained by Meta Superintelligence Labs\n\nKnowledge cutoff: 2026-02-28.';
+      const sysBody = atemPreamble + (sysBuf ? ('\n\n' + sysBuf) : '') + '\n\nReasoning strength: ' + rStrength + '.\n\n# Valid recipients: "self", "commentary", "user".';
       s += '<|start|>system<|message|>' + sysBody + '<|eot|>';
       for (let i = 0; i < msgsIn.length; i++) {
         const msg = msgsIn[i] || {}, r = msg.role || 'user', t = cleanHist(r, msg.content, i, msgsIn.length);
         if (r === 'system') continue;
         s += '<|start|>' + (r === 'assistant' ? 'assistant to=user' : 'user') + '<|message|>' + t + '<|eot|>';
       }
-      if (hasToolsOpt || (!disableThink && (effEffort === 'low' || effEffort === 'medium' || effEffort === 'high' || effEffort === 'xhigh'))) s += '<|start|>assistant';
+      if (!disableThink || hasToolsOpt) s += '<|start|>assistant';
       else s += '<|start|>assistant to=user<|message|>';
       pushIds(M.tok.encodeWithSpecials(s));
       return saveAndRet(ids);
@@ -20030,9 +20072,11 @@
     const hasIso = typeof crossOriginIsolated !== 'undefined' ? !!crossOriginIsolated : false;
     const hasWaitAsync = hasSAB && typeof Atomics.waitAsync === 'function';
     const isNode = typeof process !== 'undefined' && process.versions && process.versions.node && typeof require === 'function';
+    let nodeTotalRam = 0;
+    if (isNode) { try { nodeTotalRam = require('os').totalmem() || 0; } catch (_) {} }
     const hwThreads = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) ? navigator.hardwareConcurrency : (isNode ? (require('os').cpus().length || 4) : 4);
-    const autoTh = hwThreads >= 12 ? Math.min(12, hwThreads - 2) : Math.min(8, Math.max(2, hwThreads));
-    const configuredThreads = Math.max(1, Math.min(opt.threads || autoTh, 16));
+    const autoTh = hwThreads >= 12 ? Math.min(isNode ? 64 : 16, hwThreads - 2) : Math.min(8, Math.max(2, hwThreads));
+    const configuredThreads = Math.max(1, Math.min(opt.threads || autoTh, 64));
     const minWork = opt.minWork || 524288;
     let alive = true, singleCalls = 0, parallelCalls = 0, cachedWeightCount = 0;
     const workers = [];
@@ -20042,17 +20086,20 @@
     let wMetaCache = new WeakMap();
     const sabRecyclePool = new Map();
     let sabAllocatedBytes = 0;
-    const maxSabArenaBytes = isNode ? 24 * 1073741824 : 5905580032;
+    const maxSabArenaBytes = isNode
+      ? (nodeTotalRam > 0 ? Math.max(24 * 1073741824, Math.floor(nodeTotalRam * 0.82)) : 24 * 1073741824)
+      : (opt.ramBudgetMB > 0 ? Math.max(5905580032, Math.floor(opt.ramBudgetMB * 1048576)) : 5905580032);
+    const perWorkerMaxArena = (isNode && nodeTotalRam >= 64 * 1073741824) ? 4095 * 1048576 : 3072 * 1048576;
     const pendingUnloadSids = [];
     let nextExpId = 1, nextJobId = 1, totalWorkerExpBytes = 0, workerExpCount = 0;
-    const workerExpBytes = new Float64Array(16);
-    const pendingExpUnreg = Array.from({ length: 16 }, () => []);
+    const workerExpBytes = new Float64Array(64);
+    const pendingExpUnreg = Array.from({ length: 64 }, () => []);
     const jobPending = new Map();
     let _poolLock = Promise.resolve();
     let _poolRefCnt = 0;
     let atomicJobActive = false;
     let yieldPending = false;
-    const expRegDirtyW = new Uint8Array(16);
+    const expRegDirtyW = new Uint8Array(64);
     const withPoolLock = async (fn) => {
       const prev = _poolLock;
       let rel = null;
@@ -20705,7 +20752,7 @@
       try {
         const f16T = f16tab(), inits = [];
         if (canSabMode) {
-          ctrlSab = new SharedArrayBuffer(4096);
+          ctrlSab = new SharedArrayBuffer(16384);
           ctrlI32 = new Int32Array(ctrlSab);
           ctrlF32 = new Float32Array(ctrlSab);
           ctrlI32[6] = hasWaitAsync ? 0 : 1;
@@ -20720,7 +20767,7 @@
               w.on('message', handleWorkerMsg);
               const aid = nextAckId++;
               inits.push(new Promise((r) => ackPending.set(aid, r)));
-              w.postMessage({ cmd: 'init', id: aid, myId: i, nW: configuredThreads, maxArena: 3072 * 1024 * 1024, wasm: _simd.wasmBytes, e8m0: E8M0_HALF, ue4m3: UE4M3_HALF, f16: f16T, kv4: KVALUES_IQ4NL, iqg: IQ_GRIDS_RAW, iq1g: IQ1S_GRID, ksg: KSIGNS_IQ2XS, ptq1: PTQ1_LUT, ctrlSab: ctrlSab, xSab: ioSabX, ySab: ioSabY });
+              w.postMessage({ cmd: 'init', id: aid, myId: i, nW: configuredThreads, maxArena: perWorkerMaxArena, wasm: _simd.wasmBytes, e8m0: E8M0_HALF, ue4m3: UE4M3_HALF, f16: f16T, kv4: KVALUES_IQ4NL, iqg: IQ_GRIDS_RAW, iq1g: IQ1S_GRID, ksg: KSIGNS_IQ2XS, ptq1: PTQ1_LUT, ctrlSab: ctrlSab, xSab: ioSabX, ySab: ioSabY });
               if (typeof w.unref === 'function') w.unref();
               workers.push(w);
             }
@@ -20745,7 +20792,7 @@
               w.onmessage = (e) => handleWorkerMsg(e.data);
               const aid = nextAckId++;
               inits.push(new Promise((r) => ackPending.set(aid, r)));
-              w.postMessage({ cmd: 'init', id: aid, myId: i, nW: configuredThreads, maxArena: 3072 * 1024 * 1024, wasm: _simd.wasmBytes, e8m0: E8M0_HALF, ue4m3: UE4M3_HALF, f16: f16T, kv4: KVALUES_IQ4NL, iqg: IQ_GRIDS_RAW, iq1g: IQ1S_GRID, ksg: KSIGNS_IQ2XS, ptq1: PTQ1_LUT, ctrlSab: ctrlSab, xSab: ioSabX, ySab: ioSabY });
+              w.postMessage({ cmd: 'init', id: aid, myId: i, nW: configuredThreads, maxArena: perWorkerMaxArena, wasm: _simd.wasmBytes, e8m0: E8M0_HALF, ue4m3: UE4M3_HALF, f16: f16T, kv4: KVALUES_IQ4NL, iqg: IQ_GRIDS_RAW, iq1g: IQ1S_GRID, ksg: KSIGNS_IQ2XS, ptq1: PTQ1_LUT, ctrlSab: ctrlSab, xSab: ioSabX, ySab: ioSabY });
               workers.push(w);
             }
           }
@@ -20774,7 +20821,7 @@
             w.onmessage = (e) => handleWorkerMsg(e.data);
             const aid = nextAckId++;
             inits.push(new Promise((r) => ackPending.set(aid, r)));
-            w.postMessage({ cmd: 'init', id: aid, myId: i, nW: configuredThreads, msgMode: true, maxArena: 3072 * 1024 * 1024, wasm: _simd.wasmBytes, e8m0: E8M0_HALF, ue4m3: UE4M3_HALF, f16: f16T, kv4: KVALUES_IQ4NL, iqg: IQ_GRIDS_RAW, iq1g: IQ1S_GRID, ksg: KSIGNS_IQ2XS, ptq1: PTQ1_LUT });
+            w.postMessage({ cmd: 'init', id: aid, myId: i, nW: configuredThreads, msgMode: true, maxArena: perWorkerMaxArena, wasm: _simd.wasmBytes, e8m0: E8M0_HALF, ue4m3: UE4M3_HALF, f16: f16T, kv4: KVALUES_IQ4NL, iqg: IQ_GRIDS_RAW, iq1g: IQ1S_GRID, ksg: KSIGNS_IQ2XS, ptq1: PTQ1_LUT });
             workers.push(w);
           }
           activeThreads = workers.length;
@@ -20988,7 +21035,7 @@
         }
         let needMsg = anyAdopted;
         if (!needMsg) { for (let wIdx = 0; wIdx < nW; wIdx++) if (byW[wIdx] && expRegDirtyW[wIdx]) { needMsg = true; break; } }
-        if (modeStr === 'sab-simd' && !needMsg && maxPerW > 0 && maxPerW <= 29 && nW <= 16) {
+        if (modeStr === 'sab-simd' && !needMsg && maxPerW > 0 && maxPerW <= 29 && nW <= 64) {
           await ensureIoSabs(D * 4, nW * D * 4);
           if (ArrayBuffer.isView(xVec)) ioXF32.set(xVec.length === D ? xVec : xVec.subarray(0, D), 0);
           else { for (let i = 0; i < D; i++) ioXF32[i] = xVec[i]; }
@@ -27189,6 +27236,12 @@
         if (gpu && typeof gpu.setVramReserveMB === 'function') return gpu.setVramReserveMB(_vramReserveMB);
         return { ok: true, reserveMB: Math.round(_vramReserveMB), maxExpVramBytes: 0, expVramBytes: 0, freedBytes: 0, vramBytes: 0 };
       },
+      setVramBudget: (budgetMB) => {
+        const mb = Math.max(0, Number(budgetMB) || 0);
+        _resOpts.vramBudgetMB = mb;
+        if (gpu && typeof gpu.setVramBudgetMB === 'function') return gpu.setVramBudgetMB(mb);
+        return { ok: true, vramBudgetMB: Math.round(mb), totalCapBytes: mb > 0 ? Math.floor(mb * 1048576) : 0 };
+      },
       /* 会話ターン境界の 3 階層優先退避 KV チェックポイント LRU (tail -> turn -> user -> sys ピン留め保護・小規模自動可逆 F32 / 大規模 k8v4) */
       saveTurnCheckpoint: (tag, ckOpt) => {
         ckOpt = ckOpt || {};
@@ -27995,6 +28048,8 @@
             gpu = await createGpuBackend();
             if (gpu && _vramReserveMB > 0 && typeof gpu.setVramReserveMB === 'function') gpu.setVramReserveMB(_vramReserveMB);
           }
+          const effVramBudgetMB = (lopt && lopt.vramBudgetMB > 0) ? lopt.vramBudgetMB : _resOpts.vramBudgetMB;
+          if (gpu && typeof gpu.setVramBudgetMB === 'function') gpu.setVramBudgetMB(effVramBudgetMB > 0 ? effVramBudgetMB : 0);
           const parsedHasMoeExps = !!(parsed && Array.isArray(parsed.tensors) && parsed.tensors.some((tt) => tt && tt.shape && tt.shape.length === 3 && tt.name.endsWith('_exps.weight')));
           const parsedEstBytes = (parsed && ((parsed.source && parsed.source.byteLength) || parsed.bytes || (parsed.u8 && parsed.u8.byteLength))) || 0;
           const gpuCapHint = gpu ? (typeof gpu.totalCapBytes === 'function' ? gpu.totalCapBytes() : (typeof gpu.vramCapBytes === 'function' ? gpu.vramCapBytes() : 8536247500)) : 0;
@@ -28484,6 +28539,11 @@
         if (sp.HARM_CH !== undefined && sp.HARM_MSG !== undefined && sp.HARM_START !== undefined && sp.HARM_END !== undefined) {
           stopSet.delete(sp.HARM_END);
         }
+        if (sp.ATEM_START !== undefined && sp.ATEM_MSG !== undefined && sp.ATEM_EOT !== undefined && sp.ATEM_EOM !== undefined) {
+          /* ATEM <|eom|> ends an intermediate message (`to=self` / `to=commentary`), NOT the assistant turn (<|eot|>)! */
+          stopSet.delete(sp.ATEM_EOM);
+          stopSet.add(sp.ATEM_EOT);
+        }
       }
       const stopStrs = typeof req.stop === 'string' ? [req.stop] : Array.isArray(req.stop) ? req.stop : [];
       return { stopSet: stopSet, stopStrs: stopStrs };
@@ -28507,8 +28567,10 @@
             msgsIn = [{ role: 'system', content: toolSys }].concat(msgsIn);
           }
           const fmtFn = opt.formatPrompt || req.formatPrompt;
+          const reqThinkB = req.thinkingBudget !== undefined ? req.thinkingBudget : (req.reasoning_budget !== undefined ? req.reasoning_budget : opt.thinkingBudget);
           const enableThinkReq = req.enable_thinking !== undefined ? req.enable_thinking
-            : (req.chat_template_kwargs && req.chat_template_kwargs.enable_thinking !== undefined ? req.chat_template_kwargs.enable_thinking : undefined);
+            : (req.chat_template_kwargs && req.chat_template_kwargs.enable_thinking !== undefined ? req.chat_template_kwargs.enable_thinking
+              : (reqThinkB === 0 ? false : undefined));
           const reasoningEffortReq = req.reasoning_effort !== undefined ? req.reasoning_effort
             : (enableThinkReq === false ? 'none' : undefined);
           const fmtOpts = (reasoningEffortReq !== undefined || enableThinkReq !== undefined || tools)
@@ -28624,14 +28686,29 @@
           let emittedLen = 0, fullClean = '', _decBaseText = '', _decBaseIdx = 0, pendingStepTok = -1;
           const _spGen = M && M.tok && M.tok.sp ? M.tok.sp : {};
           const _isHarm = _spGen.HARM_CH !== undefined && _spGen.HARM_MSG !== undefined && _spGen.HARM_START !== undefined;
+          const _isAtem = !_isHarm && _spGen.ATEM_START !== undefined && _spGen.ATEM_MSG !== undefined && _spGen.ATEM_EOM !== undefined;
           let _harmState = _isHarm ? 'header' : 'body', _harmCh = '', _harmInThink = false, _harmBodyFirst = true;
+          let _atemState = 'body', _atemHdr = '', _atemInThink = false, _atemBodyFirst = true;
+          if (_isAtem && Array.isArray(promptIds) && promptIds.length > 0) {
+            const pTail = promptIds.slice(Math.max(0, promptIds.length - 32));
+            if (pTail[pTail.length - 1] !== _spGen.ATEM_MSG) {
+              const stIdx = pTail.lastIndexOf(_spGen.ATEM_START);
+              if (stIdx >= 0 && !pTail.slice(stIdx + 1).includes(_spGen.ATEM_MSG) && !pTail.slice(stIdx + 1).includes(_spGen.ATEM_EOM)) {
+                _atemState = 'header';
+                _atemHdr = M.tok.decode(pTail.slice(stIdx + 1), true);
+              }
+            }
+          }
           const _forcedToks = [];
           let _forcedCursor = 0, _thinkToks = 0, _thinkBudgetHit = false;
           if (_isHarm && thinkBudget === 0) {
             _thinkBudgetHit = true;
             _forcedToks.push(_spGen.HARM_CH, ...M.tok.encode('final', true), _spGen.HARM_MSG);
+          } else if (_isAtem && thinkBudget === 0 && _atemState === 'header') {
+            _thinkBudgetHit = true;
+            _forcedToks.push(...M.tok.encode(' to=self', true), _spGen.ATEM_MSG, ...M.tok.encode('\n\n', true), _spGen.ATEM_EOM, _spGen.ATEM_START, ...M.tok.encode('assistant to=user', true), _spGen.ATEM_MSG);
           }
-          const allowSpec = !_deterministic && req.speculative !== false && opt.speculative !== false && canGpuArgmax && !_isHarm;
+          const allowSpec = !_deterministic && req.speculative !== false && opt.speculative !== false && canGpuArgmax && !_isHarm && !_isAtem;
           const _specStepIds = new Int32Array(4), _specNextIds = new Int32Array(4);
           let _specQHead = 0, _specQTail = 0, _specMissStreak = 0, _specCooldown = 0, _specAccEwma = 0.5;
           const onDecProg = typeof req.onDecodeProgress === 'function' ? req.onDecodeProgress : null;
@@ -28866,6 +28943,45 @@
                 prevText = fullText;
                 fullClean = fullText;
               }
+            } else if (_isAtem) {
+              if (tokId === _spGen.ATEM_EOM || tokId === _spGen.ATEM_START) {
+                if (_atemInThink) {
+                  _decBaseText += _decBaseText.endsWith('\n') ? '</think>\n\n' : '\n</think>\n\n';
+                  _atemInThink = false;
+                } else if (tokId === _spGen.ATEM_EOM && _decBaseText.length > 0 && !_decBaseText.endsWith('\n\n')) {
+                  _decBaseText += '\n\n';
+                }
+                _atemState = 'header'; _atemHdr = '';
+                _decBaseIdx = outIds.length;
+                fullClean = _decBaseText;
+                prevText = _decBaseText;
+              } else if (_atemState === 'header') {
+                if (tokId === _spGen.ATEM_MSG) {
+                  const hTrim = _atemHdr.trim();
+                  if ((hTrim === 'to=self' || hTrim.endsWith(' to=self')) && !_thinkBudgetHit) {
+                    _decBaseText += '<think>\n';
+                    _atemInThink = true;
+                  } else {
+                    _atemInThink = false;
+                  }
+                  _atemState = 'body'; _atemBodyFirst = true; _atemHdr = '';
+                  _decBaseIdx = outIds.length;
+                  fullClean = _decBaseText;
+                  prevText = _decBaseText;
+                } else {
+                  _atemHdr += M.tok.decode([tokId], true);
+                  _decBaseIdx = outIds.length;
+                  return '';
+                }
+              } else {
+                _oneTok[0] = tokId;
+                const tailIds = (outIds.length - _decBaseIdx === 1) ? _oneTok : outIds.slice(_decBaseIdx);
+                const tailStr = M.tok.decode(tailIds, !_atemBodyFirst);
+                const fullText = _decBaseText + tailStr;
+                if (!M.tok._incompleteTail && !tailStr.includes('\ufffd')) { _decBaseText = fullText; _decBaseIdx = outIds.length; _atemBodyFirst = false; }
+                prevText = fullText;
+                fullClean = fullText;
+              }
             } else {
               /* O(1) インクリメンタルデコード (1トークン時は _oneTok 再利用で slice アロケ 0・複数トークン分割 UTF-8 終端を保持) */
               _oneTok[0] = tokId;
@@ -28883,6 +28999,14 @@
                   if (_thinkToks >= Math.max(1, thinkBudget) && _spGen.HARM_END !== undefined) {
                     _thinkBudgetHit = true;
                     _forcedToks.push(_spGen.HARM_END, _spGen.HARM_START, ...M.tok.encode('assistant', true), _spGen.HARM_CH, ...M.tok.encode('final', true), _spGen.HARM_MSG);
+                  }
+                }
+              } else if (_isAtem) {
+                if (_atemInThink && _atemState === 'body') {
+                  _thinkToks++;
+                  if (_thinkToks >= Math.max(1, thinkBudget)) {
+                    _thinkBudgetHit = true;
+                    _forcedToks.push(_spGen.ATEM_EOM, _spGen.ATEM_START, ...M.tok.encode('assistant to=user', true), _spGen.ATEM_MSG);
                   }
                 }
               } else {
@@ -28917,7 +29041,7 @@
             emittedLen = safeEnd;
             if (_decEst) {
               _trackCleanStruct();
-              const inTh = _isHarm ? _harmInThink : (_sawThinkOpen && !_sawThinkClose);
+              const inTh = _isHarm ? _harmInThink : (_isAtem ? _atemInThink : (_sawThinkOpen && !_sawThinkClose));
               const inCd = (_fenceCnt & 1) === 1;
               const stD = _decEst.step(outIds.length, _nowMs(), inTh, inCd, _thinkToks);
               if (onDecProg && !finishReason) onDecProg(stD);
@@ -29123,4 +29247,4 @@
   createEngine.createNgramModPool = createNgramModPool;
 
 
-/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiI4NjM2OTU5ODQ4MWI1NWExNGM0M2Y1NWE3OGZlZDhjZiIsImNvbnRlbnRfc2hhMjU2IjoiYjUwZGFjNzEyMzM5MjMxYjZkYTUwZTdkZTQzNmQxYTkwNDBmY2MzZGJlNmJiNmFkYTAxNDEwNDI2NmVkZTUxMiIsImZpbGUiOiJzcmMvZW5naW5lLmpzIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiYzAzMTA3MzRiYjdiMTE2OTQ0MTYyNmE0M2NlYjE3ZmEyMTk1NTJhMjRjZGRjNjFiNTU5YmVkYWQwOGMzYzYxZiIsInNpZ25hdHVyZSI6ImU1Yjg1ODlkODNkMzM5MjhjMjRkYmI4M2ZhZjhmMjQ1YmI4MGQxNjNhZjdhZWNmZWZhNjc3YTc1ODdjOTExZTNhMTIyZmE3OWY2M2Q0YmIwZjJkODY5N2M2MzFmYTFmNTUzN2RmZWU1ZDY0M2Y3NmNmZGU0MTRhNzFjYmVhMjBkIn0 */
+/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJmYjlmYzQxM2MwNTcxMWI5NzM3ZjU1ZGZhOTdiNjRlYSIsImNvbnRlbnRfc2hhMjU2IjoiY2NkZjI4OGMwNDY3NmYzN2Q3N2Q5YTBlNzRhNTI2Yjk5Zjk2MjA2YzlkNWU2N2UyMDAwZmJhZGM2ODMzZGRhMSIsImZpbGUiOiJzcmMvZW5naW5lLmpzIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiYjYyNGM5MmI1MzAyNzY4NmMyNWExM2E0N2U5NTkyODAzNTAwZWMzZWE3ZmRlNmVjMjYyYWNlYjI4M2NmY2FjYSIsInNpZ25hdHVyZSI6IjdkNmE2ZGNjMTE2NDFjMDAyNjkyMTUxMThiMTNlZjdkNmVlZDFiNmY4ZDYzY2QwNzgxMDBjODA5ZTdmNDllOWJmZjdmZjQ0YTAzYjc0ZTE2NGRmMThlNjkwM2YzMTVjNDY2YjE3MDAxODBhOTIyYzczNzhkOTk3OTU1ZDc2MzBiIn0 */

@@ -146,7 +146,7 @@ npm run verify:watermark                     # 29 फ़ाइलें (53 ल�
 
 - संस्करण: `v2.0.0` (`2026-12-23`, देखें [`RELEASE_NOTES.md`](../RELEASE_NOTES.md), [`CHANGELOG.md`](../CHANGELOG.md), और [`VERIFIED_MODELS.md`](../VERIFIED_MODELS.md))
 - लेखक: `kk9287lo` (उर्फ़ `Phoenix_APT`)
-- Build ID: `86369598481b55a14c43f55a78fed8cf`
+- Build ID: `fb9fc413c05711b9737f55dfa97b64ea`
 - Ed25519 सार्वजनिक कुंजी: `c0310734bb7b1169441626a43ceb17fa219552a24cddc61b559bedad08c3c61f`
 
 ## समर्थन

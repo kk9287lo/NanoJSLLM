@@ -146,7 +146,7 @@ Alle 29 kilde-/HTML-filer (53 lag) og 3 medfølgende modeller (9 lag) har passiv
 
 - Versjon: `v2.0.0` (`2026-12-23`, se [`RELEASE_NOTES.md`](../RELEASE_NOTES.md), [`CHANGELOG.md`](../CHANGELOG.md) og [`VERIFIED_MODELS.md`](../VERIFIED_MODELS.md))
 - Forfatter: `kk9287lo` (også kjent som `Phoenix_APT`)
-- Build ID: `86369598481b55a14c43f55a78fed8cf`
+- Build ID: `fb9fc413c05711b9737f55dfa97b64ea`
 - Ed25519 offentlig nøkkel: `c0310734bb7b1169441626a43ceb17fa219552a24cddc61b559bedad08c3c61f`
 
 ## Støtte

@@ -1617,9 +1617,21 @@ pub struct VulkanDeviceInfo {
     pub name: String,
     pub vendor_id: u32,
     pub device_type: u32,
+    pub vram_bytes: u64,
     pub vram_mb: usize,
+    pub max_storage_buffer_range: u32,
     pub api_major: u32,
     pub api_minor: u32,
+}
+
+/// Auto-sharded persistent resident Vulkan GPU weight buffer supporting >4 GiB single matrices
+/// and >maxStorageBufferRange tensors across 1 TB+ Vulkan VRAM without u32 SPIR-V offset overflow!
+pub struct VulkanShardedWeightBuf {
+    pub shards: Vec<(usize, usize, VulkanWeightBuf)>, // (row_start, row_count, buf)
+    pub dtype: u32,
+    pub rows: usize,
+    pub cols: usize,
+    pub total_bytes: usize,
 }
 
 /// Persistent resident Vulkan GPU weight buffer (uploaded ONCE, reused across tokens with zero PCIe weight copy).
@@ -1798,24 +1810,29 @@ impl VulkanRuntime {
                 let mh_cnt = (memp.memory_heap_count as usize).min(16);
                 for h in 0..mh_cnt {
                     if (memp.memory_heaps[h].flags & 1) != 0 {
-                        vram_b = vram_b.max(memp.memory_heaps[h].size);
+                        vram_b = vram_b.saturating_add(memp.memory_heaps[h].size);
                     }
                 }
+                let raw_ssbo_max = props.limits.max_image_dims_and_allocs[7];
+                let max_storage_buffer_range = if raw_ssbo_max >= (16 << 20) {
+                    raw_ssbo_max
+                } else {
+                    0x7FFF_FFC0
+                };
                 let nlen = props.device_name.iter().position(|&b| b == 0).unwrap_or(256);
                 let info = VulkanDeviceInfo {
                     name: String::from_utf8_lossy(&props.device_name[..nlen]).trim().to_string(),
                     vendor_id: props.vendor_id,
                     device_type: props.device_type,
+                    vram_bytes: vram_b,
                     vram_mb: (vram_b / 1_048_576) as usize,
+                    max_storage_buffer_range,
                     api_major: (props.api_version >> 22) & 0x7f,
                     api_minor: (props.api_version >> 12) & 0x3ff,
                 };
                 let rnk = rank_dev(props.device_type);
-                if chosen.as_ref().map_or(true, |c| rnk > c.4) {
+                if chosen.as_ref().map_or(true, |c| (rnk, vram_b) > (c.4, c.2.vram_bytes)) {
                     chosen = Some((pd, qfam_idx as u32, info, host_mask, rnk));
-                    if rnk == 5 {
-                        break;
-                    }
                 }
             }
             let Some((phys, qfam, info, host_mem_type_mask, _)) = chosen else {
@@ -2566,6 +2583,81 @@ impl VulkanRuntime {
             Ok(())
         }
     }
+
+    /// Upload an arbitrarily large (>4 GiB or >maxStorageBufferRange) weight matrix into row-sharded
+    /// persistent resident Vulkan buffers (`dtype`: 0=F32, 2=Q4_0, 8=Q8_0, 12=Q4_K) for 1TB+ models!
+    pub fn upload_weight_sharded(
+        self: &Arc<Self>,
+        w_bytes: &[u8],
+        dtype: u32,
+        rows: usize,
+        cols: usize,
+    ) -> Result<VulkanShardedWeightBuf, String> {
+        if rows == 0 || cols == 0 || cols > u32::MAX as usize {
+            return Err("Invalid VulkanShardedWeightBuf dimensions".into());
+        }
+        let (be, bb) = match dtype {
+            0 => (1usize, 4usize),
+            2 => (32, 18),
+            8 => (32, 34),
+            12 => (256, 144),
+            _ => return Err(format!("Unsupported VulkanShardedWeightBuf dtype {}", dtype)),
+        };
+        if cols % be != 0 {
+            return Err(format!("Vulkan dtype {} requires cols % {} == 0 (got {})", dtype, be, cols));
+        }
+        let row_b = (cols / be)
+            .checked_mul(bb)
+            .ok_or("VulkanShardedWeightBuf row byte overflow")?;
+        let expected = row_b
+            .checked_mul(rows)
+            .ok_or("VulkanShardedWeightBuf total byte overflow")?;
+        if w_bytes.len() < expected {
+            return Err(format!("VulkanShardedWeightBuf truncated ({} < {})", w_bytes.len(), expected));
+        }
+        let ssbo_cap = (self.info.max_storage_buffer_range as usize)
+            .min(0x7FFF_FFC0)
+            .max(16 << 20);
+        let max_rows_by_bytes = (ssbo_cap.saturating_sub(16) / row_b.max(1)).max(1);
+        let max_rows_by_wg = (self.max_compute_wg_x as usize).max(65535);
+        let rows_per_shard = max_rows_by_bytes.min(max_rows_by_wg).min(rows);
+
+        let mut shards = Vec::with_capacity(rows.div_ceil(rows_per_shard));
+        let mut total_bytes = 0usize;
+        let mut r0 = 0usize;
+        while r0 < rows {
+            let rc = (rows - r0).min(rows_per_shard);
+            let b0 = r0 * row_b;
+            let b1 = (r0 + rc) * row_b;
+            let sub = self.upload_weight_buf(&w_bytes[b0..b1], dtype, rc, cols)?;
+            total_bytes = total_bytes.saturating_add(sub.nbytes);
+            shards.push((r0, rc, sub));
+            r0 += rc;
+        }
+        Ok(VulkanShardedWeightBuf {
+            shards,
+            dtype,
+            rows,
+            cols,
+            total_bytes,
+        })
+    }
+
+    /// Execute GEMV across all row-shards of a `VulkanShardedWeightBuf` into `out[0..rows]`.
+    pub fn matvec_sharded_resident(
+        &self,
+        w: &VulkanShardedWeightBuf,
+        x: &[f32],
+        out: &mut [f32],
+    ) -> Result<(), String> {
+        if x.len() < w.cols || out.len() < w.rows {
+            return Err("Invalid Vulkan matvec_sharded_resident buffer length".into());
+        }
+        for &(r0, rc, ref sub) in &w.shards {
+            self.matvec_resident(sub, x, &mut out[r0..r0 + rc])?;
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -2719,6 +2811,15 @@ mod tests {
                     + (0.25 * s1 as f32 * a1 - 0.125 * m1 as f32 * x1);
             }
             assert!((y_q4k[r] - ref_v).abs() < 2e-3, "VK Q4_K sg row {}: {} vs {}", r, y_q4k[r], ref_v);
+        }
+
+        // 5. Sharded >4GiB-capable `VulkanShardedWeightBuf` parity
+        let mut y_sharded = vec![0.0f32; rows];
+        let sh_q4k = vk.upload_weight_sharded(&w_q4k, 12, rows, cols).expect("upload sharded Q4_K");
+        assert!(!sh_q4k.shards.is_empty());
+        vk.matvec_sharded_resident(&sh_q4k, &x, &mut y_sharded).expect("Vulkan sharded Q4_K");
+        for r in 0..rows {
+            assert!((y_sharded[r] - y_q4k[r]).abs() < 1e-6);
         }
     }
 }

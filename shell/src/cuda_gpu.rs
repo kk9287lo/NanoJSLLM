@@ -2485,10 +2485,12 @@ QKRK_RLOOP:
 QKRK_WRITE:
     bar.sync 0;
     @%p1 bra QKRK_WR_Q;
-    // K-head: write rotated K as f16 into kv_k[(pos*kvh + kh)*hd + i]
-    mul.lo.u32 %r16, %r6, %r2;
-    add.u32 %r16, %r16, %r11;
-    mul.wide.u32 %rd14, %r16, %r3;
+    // K-head: write rotated K as f16 into kv_k[(pos*kvh + kh)*hd + i] (64-bit safe for 1TB+ KV caches!)
+    mul.wide.u32 %rd14, %r6, %r2;
+    cvt.u64.u32 %rd15, %r11;
+    add.u64 %rd14, %rd14, %rd15;
+    cvt.u64.u32 %rd15, %r3;
+    mul.lo.u64 %rd14, %rd14, %rd15;
     shl.b64 %rd14, %rd14, 1;
     add.u64 %rd8, %rd8, %rd14;
     add.u64 %rd9, %rd9, %rd14;
@@ -2646,9 +2648,11 @@ FGQA_START:
 FGQA_TLOOP:
     setp.ge.u32 %p1, %r12, %r4;
     @%p1 bra FGQA_WSAVE;
-    mul.lo.u32 %r13, %r12, %r2;
-    add.u32 %r13, %r13, %r10;
-    mul.wide.u32 %rd12, %r13, %r3;
+    mul.wide.u32 %rd12, %r12, %r2;
+    cvt.u64.u32 %rd15, %r10;
+    add.u64 %rd12, %rd12, %rd15;
+    cvt.u64.u32 %rd15, %r3;
+    mul.lo.u64 %rd12, %rd12, %rd15;
     shl.b64 %rd12, %rd12, 1;
     add.u64 %rd13, %rd2, %rd12;     // &kv_k[t, kh]
     add.u64 %rd14, %rd3, %rd12;     // &kv_v[t, kh]
@@ -2778,14 +2782,14 @@ FGQA_RET:
 }
 
 // ---- 23. GPU MoE Top-K Router (Softmax or Sigmoid + optional exp_probs_b + renorm * scale) ----
-// grid.x = 1, block.x = 256, n_exp <= 512, top_k <= 32
+// grid.x = 1, block.x = 256, n_exp <= 2048, top_k <= 32
 .visible .entry moe_topk_router_f32(
     .param .u64 p_logits, .param .u64 p_bias, .param .u64 p_ids, .param .u64 p_wts,
     .param .u32 p_nexp, .param .u32 p_topk, .param .u32 p_sig, .param .u32 p_norm, .param .f32 p_scale
 ) {
-    .shared .align 4 .f32 mt_sc[512];
-    .shared .align 4 .f32 mt_wt[512];
-    .shared .align 4 .u32 mt_used[512];
+    .shared .align 4 .f32 mt_sc[2048];
+    .shared .align 4 .f32 mt_wt[2048];
+    .shared .align 4 .u32 mt_used[2048];
     .shared .align 4 .f32 mt_tmp[32];
     .reg .pred %p<7>;
     .reg .u32 %r<18>;
@@ -6232,12 +6236,14 @@ KVNV_PACK:
     shfl.sync.bfly.b32 %r28, %r16, 1, 31, 0xffffffff;
     @!%p1 bra KVNV_RET;
 
-    // dst head offset = (pos * kvh + kh) * (hd/2 + hd/16)
+    // dst head offset = (pos * kvh + kh) * (hd/2 + hd/16) (64-bit safe!)
     shr.u32 %r24, %r3, 1;            // hd / 2
     add.u32 %r25, %r24, %r7;         // head_bytes = hd/2 + hd/16
-    mul.lo.u32 %r26, %r12, %r2;
-    add.u32 %r26, %r26, %r9;
-    mul.wide.u32 %rd8, %r26, %r25;
+    mul.wide.u32 %rd8, %r12, %r2;
+    cvt.u64.u32 %rd9, %r9;
+    add.u64 %rd8, %rd8, %rd9;
+    cvt.u64.u32 %rd9, %r25;
+    mul.lo.u64 %rd8, %rd8, %rd9;
     add.u64 %rd8, %rd6, %rd8;        // dst_head_ptr
 
     and.b32 %r27, %r6, 1;
@@ -6331,9 +6337,11 @@ FNV_START:
     add.u32 %r12, %r8, %r20;         // t = tstart + warp
 FNV_TLOOP:
     setp.ge.u32 %p1, %r12, %r4; @%p1 bra FNV_WSAVE;
-    mul.lo.u32 %r13, %r12, %r2;
-    add.u32 %r13, %r13, %r10;
-    mul.wide.u32 %rd12, %r13, %r23;
+    mul.wide.u32 %rd12, %r12, %r2;
+    cvt.u64.u32 %rd15, %r10;
+    add.u64 %rd12, %rd12, %rd15;
+    cvt.u64.u32 %rd15, %r23;
+    mul.lo.u64 %rd12, %rd12, %rd15;
     add.u64 %rd13, %rd2, %rd12;      // &kv_k[t, kh]
     add.u64 %rd14, %rd3, %rd12;      // &kv_v[t, kh]
 
@@ -7202,11 +7210,16 @@ IQ1M_RET: ret;
 #[derive(Clone, Debug)]
 pub struct CudaDeviceInfo {
     pub name: String,
+    pub device_ordinal: i32,
+    pub device_count: usize,
+    pub is_tcc_driver: bool,
     pub sm_major: i32,
     pub sm_minor: i32,
     pub mp_count: i32,
     pub vram_total_mb: usize,
     pub vram_free_mb: usize,
+    pub cluster_vram_total_mb: usize,
+    pub cluster_vram_free_mb: usize,
 }
 
 struct ScratchBufs {
@@ -7363,15 +7376,15 @@ const CUDA_PTX_MMA_SRC: &str = concat!(
 .target sm_80
 .address_size 64
 
-// Convert row-major F32 [m, k] -> zero-padded FP16 [m_pad, k]
+// Convert row-major F32 [m, k] -> zero-padded FP16 [m_pad, k] (64-bit grid-stride loop for >4B elements!)
 .visible .entry f32_to_f16_pad(
     .param .u64 p_src, .param .u64 p_dst,
     .param .u32 p_m, .param .u32 p_m_pad, .param .u32 p_k
 ) {
     .reg .pred %p<3>;
     .reg .b16 %h<2>;
-    .reg .u32 %r<10>;
-    .reg .u64 %rd<8>;
+    .reg .u32 %r<9>;
+    .reg .u64 %rd<13>;
     .reg .f32 %f<2>;
 
     ld.param.u64 %rd1, [p_src];
@@ -7383,26 +7396,37 @@ const CUDA_PTX_MMA_SRC: &str = concat!(
     mov.u32 %r4, %ctaid.x;
     mov.u32 %r5, %ntid.x;
     mov.u32 %r6, %tid.x;
-    mad.lo.u32 %r7, %r4, %r5, %r6;   // idx
-    mul.lo.u32 %r8, %r2, %r3;        // m_pad * k
-    setp.ge.u32 %p1, %r7, %r8;
+    mov.u32 %r7, %nctaid.x;
+    mul.wide.u32 %rd7, %r4, %r5;
+    cvt.u64.u32 %rd8, %r6;
+    add.u64 %rd7, %rd7, %rd8;        // idx (64-bit)
+    mul.wide.u32 %rd8, %r7, %r5;     // stride = gridDim.x * blockDim.x (64-bit)
+    mul.wide.u32 %rd9, %r2, %r3;     // total = u64(m_pad) * u64(k)
+    cvt.u64.u32 %rd10, %r3;          // u64(k)
+    cvt.u64.u32 %rd11, %r1;          // u64(m)
+
+F16P_LOOP:
+    setp.ge.u64 %p1, %rd7, %rd9;
     @%p1 bra F16P_RET;
 
-    div.u32 %r9, %r7, %r3;           // row = idx / k
-    setp.lt.u32 %p2, %r9, %r1;
-    mul.wide.u32 %rd3, %r7, 2;
+    div.u64 %rd12, %rd7, %rd10;      // row = idx / k
+    setp.lt.u64 %p2, %rd12, %rd11;
+    shl.b64 %rd3, %rd7, 1;
     add.u64 %rd4, %rd2, %rd3;
     @!%p2 bra F16P_ZERO;
 
-    mul.wide.u32 %rd5, %r7, 4;
+    shl.b64 %rd5, %rd7, 2;
     add.u64 %rd6, %rd1, %rd5;
     ld.global.f32 %f1, [%rd6];
     cvt.rn.f16.f32 %h1, %f1;
     st.global.b16 [%rd4], %h1;
-    ret;
+    bra F16P_NEXT;
 F16P_ZERO:
     mov.b16 %h1, 0;
     st.global.b16 [%rd4], %h1;
+F16P_NEXT:
+    add.u64 %rd7, %rd7, %rd8;
+    bra F16P_LOOP;
 F16P_RET:
     ret;
 }
@@ -8471,10 +8495,23 @@ impl Drop for CudaRuntime {
     }
 }
 
-static CUDA_GLOBAL: OnceLock<Result<Arc<CudaRuntime>, String>> = OnceLock::new();
+static CUDA_CLUSTER: OnceLock<Result<Vec<Arc<CudaRuntime>>, String>> = OnceLock::new();
+
+/// Initialize and return all SM >= 7.0 CUDA GPUs in the system (up to 16 GPUs, e.g. 8x H200 = 1.13 TB or 8x B200 = 1.53 TB).
+/// Ordered so index 0 is `NANOJSLLM_CUDA_DEVICE` (if set) or the GPU with the largest free VRAM.
+pub fn get_cuda_cluster() -> &'static [Arc<CudaRuntime>] {
+    match CUDA_CLUSTER.get_or_init(CudaRuntime::init_cluster) {
+        Ok(v) => v.as_slice(),
+        Err(_) => &[],
+    }
+}
 
 pub fn get_cuda_result() -> Result<Arc<CudaRuntime>, String> {
-    CUDA_GLOBAL.get_or_init(|| CudaRuntime::init().map(Arc::new)).clone()
+    match CUDA_CLUSTER.get_or_init(CudaRuntime::init_cluster) {
+        Ok(v) if !v.is_empty() => Ok(Arc::clone(&v[0])),
+        Ok(_) => Err("no CUDA devices".to_string()),
+        Err(e) => Err(e.clone()),
+    }
 }
 
 pub fn get_cuda() -> Option<Arc<CudaRuntime>> {
@@ -8517,19 +8554,67 @@ pub fn supports_dtype(dtype: u32) -> bool {
 }
 
 impl CudaRuntime {
-    fn init() -> Result<Self, String> {
+    fn init_cluster() -> Result<Vec<Arc<Self>>, String> {
         let drv = CudaDriver::load()?;
+        let mut count = 0i32;
         unsafe {
             if (drv.cu_init)(0) != CUDA_SUCCESS {
                 return Err("cuInit failed".to_string());
             }
-            let mut count = 0i32;
             if (drv.cu_device_get_count)(&mut count) != CUDA_SUCCESS || count <= 0 {
                 return Err("no CUDA devices".to_string());
             }
+        }
+        let max_devs = count.min(16);
+        let pinned_ord: Option<i32> = std::env::var("NANOJSLLM_CUDA_DEVICE")
+            .ok()
+            .and_then(|s| s.trim().parse::<i32>().ok())
+            .filter(|&o| o >= 0 && o < max_devs);
+
+        let mut rts: Vec<Self> = Vec::with_capacity(max_devs as usize);
+        let mut first_err: Option<String> = None;
+        for ord in 0..max_devs {
+            match Self::init_device(ord, max_devs as usize) {
+                Ok(rt) => rts.push(rt),
+                Err(e) => {
+                    if first_err.is_none() {
+                        first_err = Some(e);
+                    }
+                }
+            }
+        }
+        if rts.is_empty() {
+            return Err(first_err.unwrap_or_else(|| "no supported SM >= 7.0 CUDA devices".to_string()));
+        }
+        // Order primary GPU first: explicit NANOJSLLM_CUDA_DEVICE if set, else largest free VRAM
+        rts.sort_by(|a, b| {
+            let a_pin = pinned_ord == Some(a.info.device_ordinal);
+            let b_pin = pinned_ord == Some(b.info.device_ordinal);
+            b_pin
+                .cmp(&a_pin)
+                .then_with(|| b.info.vram_free_mb.cmp(&a.info.vram_free_mb))
+                .then_with(|| a.info.device_ordinal.cmp(&b.info.device_ordinal))
+        });
+        let cluster_total_mb: usize = rts.iter().map(|r| r.info.vram_total_mb).sum();
+        let cluster_free_mb: usize = rts.iter().map(|r| r.info.vram_free_mb).sum();
+        let active_cnt = rts.len();
+        for rt in &mut rts {
+            rt.info.device_count = active_cnt;
+            rt.info.cluster_vram_total_mb = cluster_total_mb;
+            rt.info.cluster_vram_free_mb = cluster_free_mb;
+        }
+        // Re-bind primary GPU context on calling thread before returning
+        rts[0].bind_ctx();
+        Ok(rts.into_iter().map(Arc::new).collect())
+    }
+
+    fn init_device(ordinal: i32, detected_count: usize) -> Result<Self, String> {
+        let drv = CudaDriver::load()?;
+        unsafe {
+            let _ = (drv.cu_init)(0);
             let mut dev: CuDevice = 0;
-            if (drv.cu_device_get)(&mut dev, 0) != CUDA_SUCCESS {
-                return Err("cuDeviceGet(0) failed".to_string());
+            if (drv.cu_device_get)(&mut dev, ordinal) != CUDA_SUCCESS {
+                return Err(format!("cuDeviceGet({}) failed", ordinal));
             }
             let mut name_buf = [0u8; 128];
             let _ = (drv.cu_device_get_name)(name_buf.as_mut_ptr(), 127, dev);
@@ -8539,11 +8624,13 @@ impl CudaRuntime {
             let mut sm_major = 0i32;
             let mut sm_minor = 0i32;
             let mut mp_count = 0i32;
+            let mut tcc_mode = 0i32;
             let _ = (drv.cu_device_get_attribute)(&mut sm_major, 75 /* COMPUTE_CAPABILITY_MAJOR */, dev);
             let _ = (drv.cu_device_get_attribute)(&mut sm_minor, 76 /* COMPUTE_CAPABILITY_MINOR */, dev);
             let _ = (drv.cu_device_get_attribute)(&mut mp_count, 16 /* MULTIPROCESSOR_COUNT */, dev);
+            let _ = (drv.cu_device_get_attribute)(&mut tcc_mode, 35 /* TCC_DRIVER */, dev);
             if sm_major < 7 {
-                return Err(format!("GPU SM {}.{} < 7.0 unsupported", sm_major, sm_minor));
+                return Err(format!("GPU {} SM {}.{} < 7.0 unsupported", ordinal, sm_major, sm_minor));
             }
 
             let mut ctx: CuContext = std::ptr::null_mut();
@@ -8940,11 +9027,16 @@ impl CudaRuntime {
                 fn_gemm_q4_int8_mma,
                 info: CudaDeviceInfo {
                     name,
+                    device_ordinal: ordinal,
+                    device_count: detected_count.max(1),
+                    is_tcc_driver: tcc_mode != 0,
                     sm_major,
                     sm_minor,
                     mp_count,
                     vram_total_mb: total_b / 1_048_576,
                     vram_free_mb: free_b / 1_048_576,
+                    cluster_vram_total_mb: total_b / 1_048_576,
+                    cluster_vram_free_mb: free_b / 1_048_576,
                 },
                 scratch: Mutex::new(init_scratch),
                 moe_cache_hits: AtomicU64::new(0),
@@ -8964,6 +9056,18 @@ impl CudaRuntime {
 
     pub fn free_vram_bytes(&self) -> usize {
         self.vram_free_total_bytes().0
+    }
+
+    /// Returns Windows WDDM commit ceiling ONLY when running under consumer WDDM driver mode.
+    /// Data-center TCC GPUs (`is_tcc_driver == true`: H100/H200/B200/A100/RTX PRO 6000) and Linux GPUs
+    /// do not consume Windows WDDM virtual commit charge and return `None` (unlocking 100% of 1TB+ VRAM).
+    #[inline]
+    pub fn avail_wddm_commit_bytes(&self) -> Option<usize> {
+        if self.info.is_tcc_driver {
+            None
+        } else {
+            host_avail_commit_bytes()
+        }
     }
 
     /// Live GPU VRAM telemetry: returns `(free_bytes, total_bytes)` directly from `cuMemGetInfo_v2`.
@@ -9473,7 +9577,7 @@ impl CudaRuntime {
                 &mut p_mp as *mut u32 as *mut c_void,
                 &mut p_k as *mut u32 as *mut c_void,
             ];
-            let gx_p = (tot_el_us as u32).div_ceil(256);
+            let gx_p = tot_el_us.div_ceil(256).clamp(1, 1_048_576) as u32;
             if (self.drv.cu_launch_kernel)(
                 self.fn_f32_to_f16_pad,
                 gx_p,
@@ -9623,7 +9727,7 @@ impl CudaRuntime {
                 &mut p_mp as *mut u32 as *mut c_void,
                 &mut p_k as *mut u32 as *mut c_void,
             ];
-            let gx_p = (tot_el_us as u32).div_ceil(256);
+            let gx_p = tot_el_us.div_ceil(256).clamp(1, 1_048_576) as u32;
             if (self.drv.cu_launch_kernel)(
                 self.fn_f32_to_f16_pad,
                 gx_p,
@@ -13884,7 +13988,7 @@ impl CudaKvCache {
         }
         // Check physical VRAM safety headroom (>= 512 MB free after KV allocation!)
         let free_b = rt.free_vram_bytes();
-        let commit_b = host_avail_commit_bytes().unwrap_or(usize::MAX);
+        let commit_b = rt.avail_wddm_commit_bytes().unwrap_or(usize::MAX);
         if total_bytes.saturating_add(512 * 1_048_576) > free_b
             || total_bytes.saturating_add(384 * 1_048_576) > commit_b
         {
@@ -13984,7 +14088,7 @@ impl CudaKvCache {
             new_total = new_total.saturating_add(lb.saturating_mul(2));
         }
         let free_b = self.rt.free_vram_bytes();
-        let commit_b = host_avail_commit_bytes().unwrap_or(usize::MAX);
+        let commit_b = self.rt.avail_wddm_commit_bytes().unwrap_or(usize::MAX);
         if new_total.saturating_add(256 * 1_048_576) > free_b
             || new_total.saturating_add(384 * 1_048_576) > commit_b
         {
@@ -14388,13 +14492,77 @@ pub fn host_avail_commit_bytes() -> Option<usize> {
     }
 }
 
-/// Per-Model VRAM Cache keyed by shard-aware 64-bit `(shard << 48) | off`, with automatic VRAM-budget governance & Drop cleanup!
+/// Secondary GPU shard inside a Multi-GPU `CudaModelCache` (e.g. GPUs 1..7 on an 8x H200 / B200 1TB+ server).
+pub struct CudaPeerShard {
+    pub rt: Arc<CudaRuntime>,
+    pub map: HashMap<u64, CuDevicePtr>,
+    pub used_bytes: usize,
+    pub budget_bytes: usize,
+}
+
+impl CudaPeerShard {
+    pub fn new(rt: Arc<CudaRuntime>, reserve_mb: usize) -> Self {
+        let budget = CudaModelCache::compute_device_budget(&rt, reserve_mb);
+        Self {
+            rt,
+            map: HashMap::new(),
+            used_bytes: 0,
+            budget_bytes: budget,
+        }
+    }
+
+    pub fn try_pin_key(&mut self, key: u64, bytes: &[u8]) -> bool {
+        if self.map.contains_key(&key) {
+            return true;
+        }
+        if bytes.is_empty() || self.used_bytes.saturating_add(bytes.len()) > self.budget_bytes {
+            return false;
+        }
+        if let Some(avail_commit) = self.rt.avail_wddm_commit_bytes() {
+            if bytes.len().saturating_add(768 * 1_048_576) > avail_commit {
+                return false;
+            }
+        }
+        match self.rt.upload_bytes_async(bytes) {
+            Ok(ptr) => {
+                self.map.insert(key, ptr);
+                self.used_bytes += bytes.len();
+                true
+            }
+            Err(_) => false,
+        }
+    }
+
+    pub fn unpin_key(&mut self, key: u64, bytes_len: usize) {
+        if let Some(ptr) = self.map.remove(&key) {
+            self.rt.free_dev_ptr(ptr);
+            self.used_bytes = self.used_bytes.saturating_sub(bytes_len);
+        }
+    }
+}
+
+impl Drop for CudaPeerShard {
+    fn drop(&mut self) {
+        if !self.map.is_empty() {
+            self.rt.bind_ctx();
+            let _sc = self.rt.scratch.lock().unwrap_or_else(|e| e.into_inner());
+            self.rt.sync_all_streams();
+            for (_, ptr) in self.map.drain() {
+                self.rt.free_dev_ptr_bound(ptr);
+            }
+        }
+    }
+}
+
+/// Per-Model VRAM Cache keyed by shard-aware 64-bit `(shard << 48) | off`, with Multi-GPU 1TB+ peer sharding,
+/// TCC/WDDM-aware VRAM-budget governance, and deterministic Drop cleanup!
 pub struct CudaModelCache {
     pub rt: Arc<CudaRuntime>,
     pub map: HashMap<u64, CuDevicePtr>,
     pub extra_ptrs: Vec<CuDevicePtr>,
     pub used_bytes: usize,
     pub budget_bytes: usize,
+    pub peers: Vec<CudaPeerShard>,
     pub resident: Option<CudaResModel>,
 }
 
@@ -14404,39 +14572,95 @@ impl CudaModelCache {
         ((shard as u64) << 48) | ((off as u64) & 0x0000_FFFF_FFFF_FFFF)
     }
 
-    pub fn new(rt: Arc<CudaRuntime>, reserve_mb: usize) -> Self {
+    pub fn compute_device_budget(rt: &Arc<CudaRuntime>, reserve_mb: usize) -> usize {
         let free_b = rt.free_vram_bytes();
-        // On Windows WDDM, leave >= 1280 MB physical VRAM headroom (& <= 88% free VRAM) so 9+ GB models
-        // + FP16 GPU KV cache fit 100% in physical GDDR6X without spilling to PCIe Shared System Memory,
-        // AND leave >= 1024 MB of Windows System Commit Charge (`ullAvailPageFile`) free for GPU KV + CPU heap!
+        // On consumer Windows WDDM (`!is_tcc_driver`), leave >= 1280 MB physical VRAM headroom (& <= 88% free VRAM)
+        // and respect `ullAvailPageFile` so WDDM never spills into PCIe Shared System Memory or exhausts commit.
+        // On data-center Windows TCC (`is_tcc_driver == true`: H100/H200/B200/A100/RTX PRO 6000) and Linux,
+        // unlock 100% of dedicated VRAM (minus 512 MB driver/workspace reserve) up to 1 TB+ per GPU!
         #[cfg(windows)]
-        let eff_reserve_mb = reserve_mb.max(1280);
+        let is_wddm = !rt.info.is_tcc_driver;
         #[cfg(not(windows))]
-        let eff_reserve_mb = reserve_mb.max(512);
+        let is_wddm = false;
+
+        let eff_reserve_mb = if is_wddm {
+            reserve_mb.max(1280)
+        } else {
+            reserve_mb.max(512)
+        };
         let reserve_b = eff_reserve_mb.saturating_mul(1_048_576);
-        #[cfg(windows)]
-        let cap_pct = free_b.saturating_mul(88) / 100;
-        #[cfg(not(windows))]
-        let cap_pct = free_b;
+        let cap_pct = if is_wddm {
+            free_b.saturating_mul(88) / 100
+        } else {
+            free_b
+        };
         let mut budget = free_b.saturating_sub(reserve_b).min(cap_pct);
-        if let Some(avail_commit) = host_avail_commit_bytes() {
+        if let Some(avail_commit) = rt.avail_wddm_commit_bytes() {
             budget = budget.min(avail_commit.saturating_sub(1024 * 1_048_576));
         }
+        budget
+    }
+
+    pub fn new(rt: Arc<CudaRuntime>, reserve_mb: usize) -> Self {
+        let budget = Self::compute_device_budget(&rt, reserve_mb);
+        let mut peers = Vec::new();
+        for peer_rt in get_cuda_cluster() {
+            if peer_rt.info.device_ordinal != rt.info.device_ordinal {
+                let ps = CudaPeerShard::new(Arc::clone(peer_rt), reserve_mb);
+                if ps.budget_bytes >= (128 << 20) {
+                    peers.push(ps);
+                }
+            }
+        }
+        rt.bind_ctx();
         Self {
             rt,
             map: HashMap::new(),
             extra_ptrs: Vec::new(),
             used_bytes: 0,
             budget_bytes: budget,
+            peers,
             resident: None,
         }
+    }
+
+    #[inline]
+    pub fn total_used_bytes(&self) -> usize {
+        self.used_bytes
+            .saturating_add(self.peers.iter().map(|p| p.used_bytes).sum::<usize>())
+    }
+
+    #[inline]
+    pub fn total_budget_bytes(&self) -> usize {
+        self.budget_bytes
+            .saturating_add(self.peers.iter().map(|p| p.budget_bytes).sum::<usize>())
+    }
+
+    #[inline]
+    pub fn total_pinned_tensors(&self) -> usize {
+        self.map.len() + self.peers.iter().map(|p| p.map.len()).sum::<usize>()
+    }
+
+    #[inline]
+    pub fn active_gpu_count(&self) -> usize {
+        1 + self.peers.iter().filter(|p| !p.map.is_empty()).count()
+    }
+
+    pub fn flush_all_uploads(&self) {
+        self.rt.flush_uploads();
+        for p in &self.peers {
+            if !p.map.is_empty() {
+                p.rt.flush_uploads();
+            }
+        }
+        self.rt.bind_ctx();
     }
 
     pub fn try_alloc_pool(&mut self, bytes: &[u8]) -> Option<CuDevicePtr> {
         if bytes.is_empty() || self.used_bytes.saturating_add(bytes.len()) > self.budget_bytes {
             return None;
         }
-        if let Some(avail_commit) = host_avail_commit_bytes() {
+        if let Some(avail_commit) = self.rt.avail_wddm_commit_bytes() {
             if bytes.len().saturating_add(768 * 1_048_576) > avail_commit {
                 return None;
             }
@@ -14458,7 +14682,7 @@ impl CudaModelCache {
         if bytes.is_empty() || self.used_bytes.saturating_add(bytes.len()) > self.budget_bytes {
             return false;
         }
-        if let Some(avail_commit) = host_avail_commit_bytes() {
+        if let Some(avail_commit) = self.rt.avail_wddm_commit_bytes() {
             if bytes.len().saturating_add(768 * 1_048_576) > avail_commit {
                 return false;
             }
@@ -14473,16 +14697,121 @@ impl CudaModelCache {
         }
     }
 
+    /// Pin a group of co-located tensors (e.g. a layer's attention+FFN or MoE `gate_exps + up_exps + down_exps`)
+    /// onto ONE secondary peer GPU (`GPU 1 .. GPU K-1`) transactionally so fused multi-matrix / MoE burst kernels
+    /// execute 100% inside that peer GPU's VRAM across 1 TB+ Multi-GPU servers!
+    pub fn try_pin_group_on_peer(&mut self, items: &[(u64, &[u8])]) -> bool {
+        if items.is_empty() || self.peers.is_empty() {
+            return false;
+        }
+        for peer in &mut self.peers {
+            let mut need_b = 0usize;
+            let mut seen = Vec::with_capacity(items.len());
+            for &(k, b) in items {
+                if !peer.map.contains_key(&k) && !seen.contains(&k) {
+                    seen.push(k);
+                    need_b = need_b.saturating_add(b.len());
+                }
+            }
+            if peer.used_bytes.saturating_add(need_b) > peer.budget_bytes {
+                continue;
+            }
+            let mut newly_pinned: Vec<(u64, usize)> = Vec::with_capacity(items.len());
+            let mut all_ok = true;
+            for &(k, b) in items {
+                if peer.map.contains_key(&k) {
+                    continue;
+                }
+                if peer.try_pin_key(k, b) {
+                    newly_pinned.push((k, b.len()));
+                } else {
+                    all_ok = false;
+                    break;
+                }
+            }
+            if all_ok {
+                self.rt.bind_ctx();
+                return true;
+            }
+            for (k, nb) in newly_pinned {
+                peer.unpin_key(k, nb);
+            }
+        }
+        self.rt.bind_ctx();
+        false
+    }
+
     pub fn unpin_key(&mut self, key: u64, bytes_len: usize) {
         if let Some(ptr) = self.map.remove(&key) {
             self.rt.free_dev_ptr(ptr);
             self.used_bytes = self.used_bytes.saturating_sub(bytes_len);
+            return;
+        }
+        for p in &mut self.peers {
+            if p.map.contains_key(&key) {
+                p.unpin_key(key, bytes_len);
+                self.rt.bind_ctx();
+                return;
+            }
         }
     }
 
+    /// Primary-GPU-only lookup (strictly returns pointers inside `self.rt` for `CudaResModel`).
     #[inline]
     pub fn get_key(&self, key: u64) -> Option<CuDevicePtr> {
         self.map.get(&key).copied()
+    }
+
+    /// Cluster-wide lookup returning `(owning_runtime, device_ptr)` across `GPU 0 .. GPU K-1`.
+    #[inline]
+    pub fn get_key_rt(&self, key: u64) -> Option<(&Arc<CudaRuntime>, CuDevicePtr)> {
+        if let Some(&ptr) = self.map.get(&key) {
+            return Some((&self.rt, ptr));
+        }
+        for p in &self.peers {
+            if let Some(&ptr) = p.map.get(&key) {
+                return Some((&p.rt, ptr));
+            }
+        }
+        None
+    }
+
+    #[inline]
+    pub fn has_key_any(&self, key: u64) -> bool {
+        self.map.contains_key(&key) || self.peers.iter().any(|p| p.map.contains_key(&key))
+    }
+
+    /// Lookup 2 tensors guaranteed to reside on the SAME GPU (`GPU 0` or a single peer `GPU j`).
+    #[inline]
+    pub fn get_pair_rt(&self, k1: u64, k2: u64) -> Option<(&Arc<CudaRuntime>, CuDevicePtr, CuDevicePtr)> {
+        if let (Some(&p1), Some(&p2)) = (self.map.get(&k1), self.map.get(&k2)) {
+            return Some((&self.rt, p1, p2));
+        }
+        for p in &self.peers {
+            if let (Some(&p1), Some(&p2)) = (p.map.get(&k1), p.map.get(&k2)) {
+                return Some((&p.rt, p1, p2));
+            }
+        }
+        None
+    }
+
+    /// Lookup 3 tensors guaranteed to reside on the SAME GPU (`GPU 0` or a single peer `GPU j`).
+    #[inline]
+    pub fn get_triple_rt(
+        &self,
+        k1: u64,
+        k2: u64,
+        k3: u64,
+    ) -> Option<(&Arc<CudaRuntime>, CuDevicePtr, CuDevicePtr, CuDevicePtr)> {
+        if let (Some(&p1), Some(&p2), Some(&p3)) = (self.map.get(&k1), self.map.get(&k2), self.map.get(&k3)) {
+            return Some((&self.rt, p1, p2, p3));
+        }
+        for p in &self.peers {
+            if let (Some(&p1), Some(&p2), Some(&p3)) = (p.map.get(&k1), p.map.get(&k2), p.map.get(&k3)) {
+                return Some((&p.rt, p1, p2, p3));
+            }
+        }
+        None
     }
 
     #[inline]

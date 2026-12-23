@@ -1811,7 +1811,7 @@ mod tests {
             }
         }
 
-        let model = BareModel::from_bytes(buf, 64).expect("BareModel muse-glimmer load");
+        let mut model = BareModel::from_bytes(buf, 64).expect("BareModel muse-glimmer load");
         assert!(model.embd_norm, "muse-glimmer must enable embd_norm");
         assert!((model.post_norm_eps - 1e-8).abs() < 1e-12);
         assert!((model.logit_scale - 0.196116).abs() < 1e-6);
@@ -1853,6 +1853,11 @@ mod tests {
         let chat_empty_sys = model.tok.format_chat("", "Hi!");
         assert!(chat_empty_sys.contains("Knowledge cutoff: 2026-02-28.\n\nReasoning strength: 0."));
         assert!(chat_empty_sys.ends_with("<|start|>assistant to=user<|message|>"));
+        model.tok.token_to_id.insert(String::from("<|eom|>"), 99);
+        let chat_eom = model.tok.format_chat("", "Hi!");
+        assert!(chat_eom.contains("Reasoning strength: 8."));
+        assert!(chat_eom.ends_with("<|start|>user<|message|>Hi!<|eot|><|start|>assistant"));
+        model.tok.token_to_id.remove("<|eom|>");
 
         // 3. Verify M=8 `prefill_batch_with_gpu` vs sequential `step_with_gpu` exact parity & zero OOB panic
         //    with l_hd = 16 > global hd = 8 (l_rope_dim = 16 > global rope_dim = 8) and SWA RoPE!
@@ -2002,5 +2007,21 @@ mod tests {
         let m3 = BareModel::from_bytes(buf3, 64).expect("muse-glimmer swa=0 load");
         assert!(m3.layers[0].is_swa && !m3.layers[0].no_rope, "layer 0 must keep RoPE even when sliding_window == 0");
         assert!(!m3.layers[1].is_swa && m3.layers[1].no_rope, "layer 1 must be NoPE global layer");
+
+        // 6. Verify 1TB+ Terascale-Ring0 adaptive profile, 64-bit ReBAR labels, and 8192-shard pattern parsing
+        let prof_1tb = crate::drivers::DeviceHub::compute_adaptive_profile(&[], &caps, &pool, 1_048_576, 3840, true);
+        assert_eq!(prof_1tb.recommended_ctx, 32768);
+        assert_eq!(prof_1tb.recommended_kv, KvQuant::F32);
+        assert_eq!(crate::gpu_bare::classify_rebar_label(1u64 << 40), "ReBAR-Terascale");
+        assert_eq!(crate::gpu_bare::classify_rebar_label(141u64 << 30), "ReBAR-64bit-HBM");
+        assert_eq!(crate::gpu_bare::classify_rebar_label(12u64 << 30), "ReBAR-Full");
+        assert_eq!(
+            crate::engine::parse_shard_pattern_ext("models\\tera-1t-000512-of-002048.gguf"),
+            Some((String::from("models\\tera-1t"), '-', 512, 2048, 6, String::from(".gguf")))
+        );
+        assert_eq!(
+            crate::engine::parse_shard_pattern_ext("models\\mid-001-of-004.GGUF"),
+            Some((String::from("models\\mid"), '-', 1, 4, 3, String::from(".GGUF")))
+        );
     }
 }

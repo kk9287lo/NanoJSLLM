@@ -97,7 +97,8 @@ async function parseFileStreaming(filePath) {
           const buf = Buffer.allocUnsafe(n);
           let got = 0;
           const step = () => {
-            fs.read(fd, buf, got, n - got, off + got, (err, br) => {
+            const stepLen = Math.min(n - got, 0x3fff0000);
+            fs.read(fd, buf, got, stepLen, off + got, (err, br) => {
               if (err) { reject(err); return; }
               if (br <= 0) { resolve(new Uint8Array(buf.buffer, buf.byteOffset, got)); return; }
               got += br;
@@ -808,4 +809,4 @@ async function main() {
 
 main().catch((err) => { console.error(err && err.message ? err.message : err); process.exit(1); });
 
-/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiI4NjM2OTU5ODQ4MWI1NWExNGM0M2Y1NWE3OGZlZDhjZiIsImNvbnRlbnRfc2hhMjU2IjoiMzE4NWUzNTFiNTFmYTEzZTYzYjczZmFkYjQ2ODA1M2NkN2IzZjZjYjQyNzBiY2QwYmQyMWVhMDk1Mjk2MjUzMiIsImZpbGUiOiJiaW4vbmFub2pzbGxtLm1qcyIsImZvcm1hdCI6Im5hbm9qc2xsbS1wcm92ZW5hbmNlLXYxIiwicHVibGljX2tleSI6ImMwMzEwNzM0YmI3YjExNjk0NDE2MjZhNDNjZWIxN2ZhMjE5NTUyYTI0Y2RkYzYxYjU1OWJlZGFkMDhjM2M2MWYiLCJzaWduYXR1cmUiOiJjNDI0MmY4ODE0ZWM5N2ExMzg1MzEyNTE3YjllOTZlZWZlOGM1Y2NiYzFjMTczOGUwM2E3MWNmYjIyNGYzYWNmZGM0YjQ2YjYxZTUyNGJmNTgzMjUyYzg3OTUyZTI5OTFjYTVmNzNiYTdmMGIwMzNhNGNlY2FlZjI1MTJjMjkwOSJ9 */
+/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJmYjlmYzQxM2MwNTcxMWI5NzM3ZjU1ZGZhOTdiNjRlYSIsImNvbnRlbnRfc2hhMjU2IjoiMzMwNDhjODY4NzA2MzhlNGEyZTA3MDY4YTY1MzhjY2RhNmQzZTgwYzJmYmM5YWE2NmFhMGJiOTdiMDRhYTRlMCIsImZpbGUiOiJiaW4vbmFub2pzbGxtLm1qcyIsImZvcm1hdCI6Im5hbm9qc2xsbS1wcm92ZW5hbmNlLXYxIiwicHVibGljX2tleSI6ImI2MjRjOTJiNTMwMjc2ODZjMjVhMTNhNDdlOTU5MjgwMzUwMGVjM2VhN2ZkZTZlYzI2MmFjZWIyODNjZmNhY2EiLCJzaWduYXR1cmUiOiI5ZTA2MjNiNjY5YWY2ZGZjOGM4MmUzMDkzYTFkNDEyMDRkMzhlY2RjNWUxYTE0MzA0YmFhNWI2NmQ0YWZmMmFiMGYwMmJhYjU4ZDAzYjk4ZjJjMzJjZWZlY2ZmZjkwMzAxY2UxZTcwMjY1MGQ4NmRmYmUxOTdkODA1OTk4NGIwZiJ9 */

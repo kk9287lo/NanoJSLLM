@@ -744,7 +744,7 @@ fn dispatch(
             let iters: usize = query.get("iters").and_then(|s| s.parse().ok()).unwrap_or(8).clamp(1, 64);
             let r = simd::run_micro_bench(rows, cols, iters);
             let json = format!(
-                "{{\"ok\":true,\"isa\":{},\"threads\":{},\"rows\":{},\"cols\":{},\"iters\":{},\"ms\":{:.2},\"gflops\":{:.2},\"gbps\":{:.2},\"checksum\":{:.4}}}",
+                "{{\"ok\":true,\"isa\":{},\"threads\":{},\"rows\":{},\"cols\":{},\"iters\":{},\"ms\":{:.4},\"gflops\":{:.6},\"gbps\":{:.6},\"checksum\":{:.4}}}",
                 json_str(r.isa),
                 r.threads,
                 r.rows,

@@ -395,7 +395,11 @@ impl DeviceHub {
         } else {
             KvQuant::F32
         };
-        let recommended_ctx = if ram_mb >= 24576 {
+        let recommended_ctx = if ram_mb >= 524_288 {
+            32768
+        } else if ram_mb >= 131_072 {
+            16384
+        } else if ram_mb >= 24_576 {
             8192
         } else if ram_mb >= 8192 {
             4096
@@ -406,7 +410,11 @@ impl DeviceHub {
         };
         let recommended_ui_scale = if screen_w >= 2560 { 2 } else { 1 };
         let use_avx2 = caps.avx2 && caps.fma && caps.ring0_avx_enabled;
-        let tier_label = if ram_mb >= 24576 && pool.enabled_cpus >= 8 && use_avx2 {
+        let tier_label = if ram_mb >= 983_040 && pool.enabled_cpus >= 8 && use_avx2 {
+            String::from("Terascale-Ring0 (1TB+ High-RAM SMP+AVX2)")
+        } else if ram_mb >= 131_072 && pool.enabled_cpus >= 8 && use_avx2 {
+            String::from("Server-Ring0 (128GB+ High-RAM SMP+AVX2)")
+        } else if ram_mb >= 24_576 && pool.enabled_cpus >= 8 && use_avx2 {
             String::from("Workstation-Ring0 (High-RAM SMP+AVX2)")
         } else if ram_mb >= 4096 && use_avx2 {
             String::from("Standard-Ring0 (AVX2)")

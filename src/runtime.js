@@ -147,30 +147,34 @@
   };
   const calcLimits = (hw) => {
     let ramBudget = 512 * MB;
+    const maxSingleBuffer = hw.maxBuffer ? Math.min(hw.maxBuffer, 4 * GB) : 2 * GB;
     if (hw.env === 'node' || hw.env === 'bun' || hw.env === 'deno') {
-      const avail = hw.ramFree || (hw.ramTotal ? hw.ramTotal * 0.5 : 512 * MB);
-      ramBudget = Math.floor(avail * 0.65);
-      const maxBuf = hw.maxBuffer ? Math.min(hw.maxBuffer, 4 * GB) : 2 * GB;
-      ramBudget = Math.min(ramBudget, maxBuf);
+      const avail = hw.ramFree || (hw.ramTotal ? hw.ramTotal * 0.75 : 512 * MB);
+      ramBudget = Math.floor(avail * 0.82);
     } else if (hw.env === 'cloudflare-worker' || hw.env === 'edge') {
       ramBudget = Math.floor((hw.ramFree || 96 * MB) * 0.7);
     } else {
-      if (hw.ramTotal) ramBudget = Math.floor(hw.ramTotal * 0.35);
+      if (hw.ramTotal) ramBudget = Math.floor(hw.ramTotal * (hw.ramTotal > 16 * GB ? 0.65 : 0.35));
       else if (hw.heapLimit) ramBudget = Math.floor((hw.heapLimit - (hw.heapUsed || 0)) * 0.7);
-      if (hw.heapLimit) ramBudget = Math.min(ramBudget, Math.floor(hw.heapLimit * 0.85));
-      ramBudget = Math.min(ramBudget, 2 * GB);
+      if (hw.heapLimit && (!hw.ramTotal || hw.ramTotal <= 16 * GB)) ramBudget = Math.min(ramBudget, Math.floor(hw.heapLimit * 0.85));
+      if (!hw.ramTotal || hw.ramTotal <= 8 * GB) ramBudget = Math.min(ramBudget, 2 * GB);
     }
-    ramBudget = Math.max(32 * MB, ramBudget);
-    const vramAvail = hw.vramFree || (hw.vramTotal ? Math.floor(hw.vramTotal * 0.8) : null);
-    const vramBudget = vramAvail ? Math.max(32 * MB, Math.min(vramAvail, hw.maxBuffer || vramAvail)) : null;
-    const file = ramBudget;
-    const head = Math.min(64 * MB, Math.max(4 * MB, Math.floor(file / 16)));
-    const tensors = Math.max(4096, Math.min(65536, Math.floor(file / (16 * 1024))));
-    const elems = Math.min(0x1fffffffffffff, Math.max(1 << 28, Math.floor(file * 8)));
-    const ctx = file >= 1024 * MB ? 8192 : file >= 256 * MB ? 4096 : 2048;
-    const recommendedMaxModelBytes = vramBudget ? Math.min(file, vramBudget) : file;
+    ramBudget = Math.min(Number.MAX_SAFE_INTEGER, Math.max(32 * MB, ramBudget));
+    const vramAvail = hw.vramFree || (hw.vramTotal ? Math.floor(hw.vramTotal * 0.88) : null);
+    const vramBudget = vramAvail ? Math.min(Number.MAX_SAFE_INTEGER, Math.max(32 * MB, vramAvail)) : null;
+    const file = Math.max(32 * MB, Math.min(ramBudget, maxSingleBuffer));
+    const maxStreamBytes = Math.min(Number.MAX_SAFE_INTEGER, ramBudget + (vramBudget || 0));
+    const head = Math.min(256 * MB, Math.max(4 * MB, Math.floor(Math.max(file, ramBudget) / 16)));
+    const tensors = Math.max(4096, Math.min(262144, Math.floor(Math.max(file, ramBudget) / (16 * 1024))));
+    const elems = Math.min(0x1fffffffffffff, Math.max(1 << 28, Math.floor(Math.max(file, maxStreamBytes) * 8)));
+    const effScaleB = Math.max(ramBudget, vramBudget || 0);
+    const ctx = effScaleB >= 64 * GB ? 131072 : effScaleB >= 16 * GB ? 32768 : effScaleB >= 1024 * MB ? 8192 : effScaleB >= 256 * MB ? 4096 : 2048;
+    const recommendedMaxModelBytes = (hw.env === 'cloudflare-worker' || hw.env === 'edge')
+      ? file
+      : Math.max(ramBudget, vramBudget || 0);
     return {
-      file: file, head: head, tensors: tensors, dims: BASE_LIM.dims, name: BASE_LIM.name,
+      file: file, maxSingleBuffer: maxSingleBuffer, maxStreamBytes: maxStreamBytes,
+      head: head, tensors: tensors, dims: BASE_LIM.dims, name: BASE_LIM.name,
       kv: tensors, str: BASE_LIM.str, dim: BASE_LIM.dim, elems: elems, depth: BASE_LIM.depth, ctx: ctx,
       ramBudget: ramBudget, vramBudget: vramBudget, recommendedMaxModelBytes: recommendedMaxModelBytes
     };
@@ -204,16 +208,23 @@
             cp.execFile('nvidia-smi', ['--query-gpu=name,memory.total,memory.free', '--format=csv,noheader,nounits'], { timeout: 1500 }, (err, stdout) => {
               if (!err && stdout) {
                 const lines = String(stdout).trim().split(/\r?\n/);
-                let best = 0;
+                let best = 0, sumTot = 0, sumFree = 0, gpuCnt = 0, leadName = null;
                 for (const ln of lines) {
                   const ps = ln.split(',').map((s) => s.trim());
                   if (ps.length >= 3) {
                     const tot = Number(ps[1]) * MB, free = Number(ps[2]) * MB;
-                    if (isFinite(tot) && tot > best) {
-                      best = tot; found.gpuName = ps[0]; found.vramTotal = tot;
-                      found.vramFree = isFinite(free) && free > 0 ? free : Math.floor(tot * 0.8);
+                    if (isFinite(tot) && tot > 0) {
+                      gpuCnt++;
+                      sumTot += tot;
+                      sumFree += (isFinite(free) && free > 0 ? free : Math.floor(tot * 0.88));
+                      if (tot > best) { best = tot; leadName = ps[0]; }
                     }
                   }
+                }
+                if (gpuCnt > 0) {
+                  found.gpuName = gpuCnt > 1 ? (gpuCnt + 'x ' + leadName) : leadName;
+                  found.vramTotal = sumTot;
+                  found.vramFree = sumFree;
                 }
               }
               resolve();
@@ -223,13 +234,15 @@
         if (!found.vramTotal && process.platform === 'linux') {
           try {
             const fs = require('fs');
+            let sumV = 0;
             for (const c of fs.readdirSync('/sys/class/drm')) {
               const p = '/sys/class/drm/' + c + '/device/mem_info_vram_total';
               if (fs.existsSync(p)) {
                 const v = Number(fs.readFileSync(p, 'utf8').trim());
-                if (isFinite(v) && v > (found.vramTotal || 0)) { found.vramTotal = v; found.vramFree = Math.floor(v * 0.8); }
+                if (isFinite(v) && v > 0) sumV += v;
               }
             }
+            if (sumV > 0) { found.vramTotal = sumV; found.vramFree = Math.floor(sumV * 0.88); }
           } catch (e) { /* 無視 */ }
         }
       } else if (typeof navigator !== 'undefined' && navigator.gpu && typeof navigator.gpu.requestAdapter === 'function') {
@@ -249,4 +262,4 @@
   };
   /* 型: b=1 個の バイト数・blk/bb=量子化の 塊(個数/バイト数)・run=この 読み手で 数に 戻せる */
 
-/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiI4NjM2OTU5ODQ4MWI1NWExNGM0M2Y1NWE3OGZlZDhjZiIsImNvbnRlbnRfc2hhMjU2IjoiZmM5Y2Q3OGQ3YzY4MjhkNWMzYzIzNWZhMjM5ZGVkZmZlZGU1MDAxMzRkNDBjMzk5ZTFlMDA4ZGJhYzUzYzI5YSIsImZpbGUiOiJzcmMvcnVudGltZS5qcyIsImZvcm1hdCI6Im5hbm9qc2xsbS1wcm92ZW5hbmNlLXYxIiwicHVibGljX2tleSI6ImMwMzEwNzM0YmI3YjExNjk0NDE2MjZhNDNjZWIxN2ZhMjE5NTUyYTI0Y2RkYzYxYjU1OWJlZGFkMDhjM2M2MWYiLCJzaWduYXR1cmUiOiJmYzRkMTM5ZGQyYmUyOTkwZmRhMDA2OTNmYjk4MDkzMDZjOGNlMzk4MGI2Mjg3ZjgzOTk2NjkzNzdlMDgwYjk5NGZhNTkxNzUyMzgzOGQyYjdhMzk0M2IyNTJmNDk1ZmI4M2FkZGJhMDg2MzRiYzgzMzQyYzJlMjYxZDllMTUwZiJ9 */
+/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJmYjlmYzQxM2MwNTcxMWI5NzM3ZjU1ZGZhOTdiNjRlYSIsImNvbnRlbnRfc2hhMjU2IjoiMmI3Mjc1NWJhYjNmM2QzMDJkMzFmZmJjY2QyODIxMmY1M2Y2NjIzNzI3OGE3ZjMxNmIxYTYwNGViOGNlYTQ4ZSIsImZpbGUiOiJzcmMvcnVudGltZS5qcyIsImZvcm1hdCI6Im5hbm9qc2xsbS1wcm92ZW5hbmNlLXYxIiwicHVibGljX2tleSI6ImI2MjRjOTJiNTMwMjc2ODZjMjVhMTNhNDdlOTU5MjgwMzUwMGVjM2VhN2ZkZTZlYzI2MmFjZWIyODNjZmNhY2EiLCJzaWduYXR1cmUiOiIxMzQyN2IxOGMxMWY3YjBiMTk2OGZkOWFlOWIyNDQwNmQ5YjgyMGU2M2Q4YmM0ZDhhZjk2ZTkwNWZkYzc0M2JlMTJhNWJjYzBmZDgxY2VhYWIxZmI5ZDUxZWVkZGYxMDZiNjhhMDI3N2Q4ZmE3YmJiNDRhNTlmZGVkNmNlOGMwOCJ9 */

@@ -409,7 +409,7 @@ pub fn parse_split_shard_stem(fname: &str) -> Option<(usize, usize, &str, &str, 
     if idx_str.len() != total_str.len() || !idx_str.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
-    let total: usize = total_str.parse().ok().filter(|&v| v > 1 && v <= 512)?;
+    let total: usize = total_str.parse().ok().filter(|&v| v > 1 && v <= 8192)?;
     let idx: usize = idx_str.parse().ok().filter(|&v| v >= 1 && v <= total)?;
     Some((idx, total, &before[..=sep_pos], total_str, ext))
 }
@@ -480,11 +480,16 @@ impl MappedShardSet {
     }
 
     /// Warm mapped pages ONLY when the entire model comfortably fits within `max_budget_bytes` (<= 55% of available RAM).
-    /// Models larger than physical RAM (e.g. 28-290 GB on 32 GB RAM) skip eager fault-in so loading completes in <50 ms
-    /// and active Top-K experts / Engram rows stream on demand from NVMe SSD without evicting the OS working set!
+    /// Models larger than physical RAM (or > 64 GiB on 1TB+ servers where instant demand-paging is preferred) skip eager fault-in
+    /// so loading completes in <50 ms and active Top-K experts / Engram rows stream on demand without evicting the OS working set!
     pub fn warm_if_fits_ram(&self, avail_ram_bytes: u64) {
         let budget = (avail_ram_bytes / 100).saturating_mul(55);
-        if self.total_bytes > budget || self.total_bytes > (4 * 1024 * 1024 * 1024) {
+        let warm_cap: u64 = if avail_ram_bytes >= (64 << 30) {
+            64 << 30
+        } else {
+            4 << 30
+        };
+        if self.total_bytes > budget || self.total_bytes > warm_cap {
             return;
         }
         for s in &self.shards {
@@ -1474,5 +1479,16 @@ mod tests {
         assert_eq!(hit[0], (4096 % 251) as u8);
         assert!(hub.cache_hits.load(Ordering::Relaxed) > before_hits);
         let _ = fs::remove_file(&tmp);
+
+        // Verify 1TB+ multi-shard GGUF stem parsing up to 8192 shards (16 TB at 2 GB/shard)
+        assert_eq!(
+            parse_split_shard_stem("tera-model-001024-of-004096.gguf"),
+            Some((1024, 4096, "tera-model-", "004096", ".gguf"))
+        );
+        assert_eq!(
+            parse_split_shard_stem("tera-model-008192-of-008192.gguf"),
+            Some((8192, 8192, "tera-model-", "008192", ".gguf"))
+        );
+        assert_eq!(parse_split_shard_stem("tera-model-008193-of-008193.gguf"), None);
     }
 }

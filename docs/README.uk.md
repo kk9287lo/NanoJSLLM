@@ -146,7 +146,7 @@ npm run verify:watermark                     # Перевірка водяних
 
 - Версія: `v2.0.0` (`2026-12-23`, див. [`RELEASE_NOTES.md`](../RELEASE_NOTES.md), [`CHANGELOG.md`](../CHANGELOG.md) та [`VERIFIED_MODELS.md`](../VERIFIED_MODELS.md))
 - Автор: `kk9287lo` (також відомий як `Phoenix_APT`)
-- Build ID: `86369598481b55a14c43f55a78fed8cf`
+- Build ID: `fb9fc413c05711b9737f55dfa97b64ea`
 - Публічний ключ Ed25519: `c0310734bb7b1169441626a43ceb17fa219552a24cddc61b559bedad08c3c61f`
 
 ## Підтримка

@@ -63,7 +63,7 @@ mod uefi_app {
         RESET_COLD, RESET_SHUTDOWN, SimpleFileSystemProtocol, Status, SystemTable, is_err,
         query_physical_ram_mb, str_to_utf16, utf16_to_string,
     };
-    use nanojsllm_uefi::engine::{BareModel, BareSession, KvQuant, parse_shard_pattern};
+    use nanojsllm_uefi::engine::{BareModel, BareSession, KvQuant, parse_shard_pattern_ext};
     use nanojsllm_uefi::gfx::{GfxDriver, ThemeId, choose_best_mode};
     use nanojsllm_uefi::gpu_bare::{BareGpuManager, GpuMode, collect_all_gop_framebuffers};
     use nanojsllm_uefi::grammar_bare::Ring0ToolGrammar;
@@ -75,7 +75,8 @@ mod uefi_app {
     use nanojsllm_uefi::ring0_vm::{NanoScriptVm, RamFs, extract_ring0_tool};
     use nanojsllm_uefi::simd_bare::{PreparedAct, matvec_bare};
 
-    /// Shared single-file & multi-shard GGUF (`-00001-of-0000N.gguf`) loader used by both boot auto-load and `/load N`.
+    /// Shared single-file & zero-duplication multi-shard GGUF (`-00001-of-0000N.gguf`, up to 8192 shards / 1TB+ RAM)
+    /// loader used by both boot auto-load and `/load N`. Streams shards directly into ONE contiguous allocation!
     unsafe fn load_model_entry(
         bs: *mut BootServices,
         vol: *mut SimpleFileSystemProtocol,
@@ -83,16 +84,37 @@ mod uefi_app {
         eff_ctx: usize,
         con: &mut BareConsole,
     ) -> Result<BareModel, String> {
-        if let Some((prefix, _cur, tot)) = parse_shard_pattern(path) {
-            let mut shard_bufs: Vec<Vec<u8>> = Vec::with_capacity(tot);
+        if let Some((prefix, sep, _cur, tot, pad, ext)) = parse_shard_pattern_ext(path) {
+            let mut shard_paths: Vec<String> = Vec::with_capacity(tot);
+            let mut shard_sizes: Vec<usize> = Vec::with_capacity(tot);
             for si in 1..=tot {
-                let spath = format!("{}-{:05}-of-{:05}.gguf", prefix, si, tot);
-                con.writeln(&format!("  Reading shard {}/{}: {}", si, tot, spath), TextRole::Muted);
-                let b = unsafe { read_large_file(bs, vol, &spath) }
-                    .map_err(|e| format!("Shard {}/{} read failed: {}", si, tot, e))?;
-                shard_bufs.push(b);
+                let spath = format!(
+                    "{}{}{:0width$}-of-{:0width$}{}",
+                    prefix,
+                    sep,
+                    si,
+                    tot,
+                    ext,
+                    width = pad
+                );
+                let sz = unsafe { query_file_size(bs, vol, &spath) }
+                    .map_err(|e| format!("Shard {}/{} stat failed: {}", si, tot, e))?;
+                shard_paths.push(spath);
+                shard_sizes.push(sz);
             }
-            BareModel::from_shards(shard_bufs, eff_ctx)
+            BareModel::from_shard_stream(
+                &shard_sizes,
+                |idx, dst| {
+                    let spath = &shard_paths[idx];
+                    con.writeln(
+                        &format!("  Streaming shard {}/{}: {}", idx + 1, tot, spath),
+                        TextRole::Muted,
+                    );
+                    unsafe { read_file_into(bs, vol, spath, dst) }
+                        .map_err(|e| format!("Shard {}/{} read failed: {}", idx + 1, tot, e))
+                },
+                eff_ctx,
+            )
         } else {
             let bytes = unsafe { read_large_file(bs, vol, path) }?;
             BareModel::from_bytes(bytes, eff_ctx)
@@ -311,11 +333,11 @@ mod uefi_app {
         }
     }
 
-    unsafe fn read_large_file(
+    unsafe fn open_esp_file_sized(
         bs: *mut BootServices,
         sfs: *mut SimpleFileSystemProtocol,
         path: &str,
-    ) -> Result<Vec<u8>, String> {
+    ) -> Result<(*mut FileProtocol, *mut FileProtocol, usize), String> {
         if !unsafe { is_sfs_alive(bs, sfs) } {
             return Err(String::from(
                 "Target USB/ESP volume was disconnected (plug back in and run /usb rescan)",
@@ -351,7 +373,61 @@ mod uefi_app {
             let _ = unsafe { ((*root).close)(root) };
             return Err(format!("Target path on ESP is a directory: {}", path));
         }
-        let file_size = hdr.file_size as usize;
+        let file_size = usize::try_from(hdr.file_size)
+            .map_err(|_| format!("File exceeds 64-bit usize address space: {}", path))?;
+        Ok((root, f, file_size))
+    }
+
+    unsafe fn query_file_size(
+        bs: *mut BootServices,
+        sfs: *mut SimpleFileSystemProtocol,
+        path: &str,
+    ) -> Result<usize, String> {
+        let (root, f, file_size) = unsafe { open_esp_file_sized(bs, sfs, path) }?;
+        let _ = unsafe { ((*f).close)(f) };
+        let _ = unsafe { ((*root).close)(root) };
+        Ok(file_size)
+    }
+
+    unsafe fn read_file_into(
+        bs: *mut BootServices,
+        sfs: *mut SimpleFileSystemProtocol,
+        path: &str,
+        dst: &mut [u8],
+    ) -> Result<(), String> {
+        let (root, f, file_size) = unsafe { open_esp_file_sized(bs, sfs, path) }?;
+        if file_size != dst.len() {
+            let _ = unsafe { ((*f).close)(f) };
+            let _ = unsafe { ((*root).close)(root) };
+            return Err(format!(
+                "Shard size changed on ESP for {} ({} vs {})",
+                path,
+                file_size,
+                dst.len()
+            ));
+        }
+        let mut got = 0usize;
+        while got < file_size {
+            let mut chunk = (file_size - got).min(16 * 1024 * 1024);
+            let r = unsafe { ((*f).read)(f, &mut chunk, dst.as_mut_ptr().add(got)) };
+            if is_err(r) || chunk == 0 {
+                let _ = unsafe { ((*f).close)(f) };
+                let _ = unsafe { ((*root).close)(root) };
+                return Err(format!("Truncated or failed read of {} ({}/{})", path, got, file_size));
+            }
+            got += chunk;
+        }
+        let _ = unsafe { ((*f).close)(f) };
+        let _ = unsafe { ((*root).close)(root) };
+        Ok(())
+    }
+
+    unsafe fn read_large_file(
+        bs: *mut BootServices,
+        sfs: *mut SimpleFileSystemProtocol,
+        path: &str,
+    ) -> Result<Vec<u8>, String> {
+        let (root, f, file_size) = unsafe { open_esp_file_sized(bs, sfs, path) }?;
         let mut data = Vec::new();
         if data.try_reserve_exact(file_size).is_err() {
             let _ = unsafe { ((*f).close)(f) };
@@ -513,8 +589,19 @@ mod uefi_app {
     ) -> String {
         let (live_b, peak_b) = allocator_stats();
         let ghz = tsc_ghz_x100();
+        let ram_disp = if ram_mb >= 1_048_576 {
+            format!("{} MB ({:.2} TB)", ram_mb, (ram_mb as f64) / 1_048_576.0)
+        } else {
+            format!("{} MB", ram_mb)
+        };
+        let vram_b = gpu_mgr.total_usable_vram_bytes();
+        let vram_disp = if vram_b >= (1u64 << 40) {
+            format!("{:.2} TB", (vram_b as f64) / 1_099_511_627_776.0)
+        } else {
+            format!("{:.1} MB", (vram_b as f64) / 1_048_576.0)
+        };
         format!(
-            "CPU: {} ({}) | SMP: {}/{} cores | TSC: {}.{:02} GHz\nSIMD Ring-0: AVX2={} FMA={} F16C={} AVX512={} (XCR0={})\nProfile: {} | Config: {} | RAM: {} MB (live={} MB, peak={} MB)\nDevices: GPU={} (verified_vram={}, {:.1} MB) NVMe={} AHCI={} Audio={} USB-Host={} USB-Dev={} NIC={} Pointer={}\nInput: Kbd={} | PS/2={} | Pointer(Simple={}, Abs={})\nGPU Engine: {} | Audio: {}",
+            "CPU: {} ({}) | SMP: {}/{} cores | TSC: {}.{:02} GHz\nSIMD Ring-0: AVX2={} FMA={} F16C={} AVX512={} (XCR0={})\nProfile: {} | Config: {} | RAM: {} (live={} MB, peak={} MB)\nDevices: GPU={} (verified_vram={}, {}) NVMe={} AHCI={} Audio={} USB-Host={} USB-Dev={} NIC={} Pointer={}\nInput: Kbd={} | PS/2={} | Pointer(Simple={}, Abs={})\nGPU Engine: {} | Audio: {}",
             caps.brand,
             caps.vendor,
             pool.enabled_cpus,
@@ -528,12 +615,12 @@ mod uefi_app {
             caps.ring0_avx_enabled,
             hub.profile.tier_label,
             cfg.source_label,
-            ram_mb,
+            ram_disp,
             live_b / (1024 * 1024),
             peak_b / (1024 * 1024),
             gpu_mgr.gpu_count().max(hub.count_class(DeviceClass::Gpu)),
             gpu_mgr.verified_gpu_count(),
-            (gpu_mgr.total_usable_vram_bytes() as f64) / 1_048_576.0,
+            vram_disp,
             hub.count_class(DeviceClass::StorageNvme),
             hub.count_class(DeviceClass::StorageSata),
             hub.count_class(DeviceClass::AudioHda) + hub.count_class(DeviceClass::AudioAc97),

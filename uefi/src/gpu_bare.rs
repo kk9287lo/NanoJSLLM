@@ -962,8 +962,12 @@ fn align_up_u64(v: u64, align: u64) -> u64 {
     v.saturating_add(mask) & !mask
 }
 
-fn classify_rebar_label(vram_bar_bytes: u64) -> &'static str {
-    if vram_bar_bytes >= (512 << 20) {
+pub fn classify_rebar_label(vram_bar_bytes: u64) -> &'static str {
+    if vram_bar_bytes >= (512 << 30) {
+        "ReBAR-Terascale"
+    } else if vram_bar_bytes >= (64 << 30) {
+        "ReBAR-64bit-HBM"
+    } else if vram_bar_bytes >= (512 << 20) {
         "ReBAR-Full"
     } else if vram_bar_bytes >= (256 << 20) {
         "256MB-Aperture"

@@ -404,6 +404,7 @@ pub fn metal_supported_quant_dtype(dtype: u32) -> Option<&'static str> {
 pub struct MetalDeviceInfo {
     pub name: String,
     pub unified_memory_mb: usize,
+    pub max_buffer_bytes: u64,
     pub has_unified_memory: bool,
     pub supports_quant_kernels: bool,
 }
@@ -573,6 +574,7 @@ mod mac {
                 let sel_name = sel_registerName(b"name\0".as_ptr() as *const c_char);
                 let sel_utf8 = sel_registerName(b"UTF8String\0".as_ptr() as *const c_char);
                 let sel_mem = sel_registerName(b"recommendedMaxWorkingSetSize\0".as_ptr() as *const c_char);
+                let sel_max_buf = sel_registerName(b"maxBufferLength\0".as_ptr() as *const c_char);
                 let sel_uni = sel_registerName(b"hasUnifiedMemory\0".as_ptr() as *const c_char);
                 let sel_queue = sel_registerName(b"newCommandQueue\0".as_ptr() as *const c_char);
 
@@ -589,6 +591,11 @@ mod mac {
                 };
                 let max_mem = if msg_responds(dev.as_ptr(), sel_responds, sel_mem) != 0 {
                     msg_u64(dev.as_ptr(), sel_mem)
+                } else {
+                    0
+                };
+                let max_buf = if msg_responds(dev.as_ptr(), sel_responds, sel_max_buf) != 0 {
+                    msg_u64(dev.as_ptr(), sel_max_buf)
                 } else {
                     0
                 };
@@ -637,6 +644,7 @@ mod mac {
                     info: MetalDeviceInfo {
                         name,
                         unified_memory_mb: (max_mem / 1_048_576) as usize,
+                        max_buffer_bytes: if max_buf > 0 { max_buf } else { max_mem.max(1 << 30) },
                         has_unified_memory: has_unified,
                         supports_quant_kernels: true,
                     },
@@ -685,7 +693,40 @@ mod mac {
         }
 
         /// Execute quantized or F32 GEMV (`out[rows] = W[rows, cols] * x[cols]`) on Apple Metal GPU.
+        /// Automatically row-shards giant >maxBufferLength matrices so 512 GB - 1 TB+ Unified Memory models never fail MTLBuffer caps.
         pub fn matvec_quant(
+            &self,
+            dtype: u32,
+            w_bytes: &[u8],
+            x: &[f32],
+            rows: usize,
+            cols: usize,
+            out: &mut [f32],
+        ) -> Result<(), String> {
+            let need_w = validate_metal_quant_shape(dtype, w_bytes.len(), rows, cols)?;
+            if x.len() < cols || out.len() < rows {
+                return Err("Invalid Metal X/Y buffer length".to_string());
+            }
+            let max_buf = (self.info.max_buffer_bytes as usize).max(256 * 1_048_576);
+            if need_w > max_buf && rows > 1 {
+                let row_b = need_w / rows;
+                let rows_per_shard = (max_buf / row_b.max(1)).max(1).min(rows);
+                if rows_per_shard < rows {
+                    let mut r0 = 0usize;
+                    while r0 < rows {
+                        let rc = (rows - r0).min(rows_per_shard);
+                        let b0 = r0 * row_b;
+                        let b1 = (r0 + rc) * row_b;
+                        self.matvec_quant_single(dtype, &w_bytes[b0..b1], x, rc, cols, &mut out[r0..r0 + rc])?;
+                        r0 += rc;
+                    }
+                    return Ok(());
+                }
+            }
+            self.matvec_quant_single(dtype, &w_bytes[..need_w], x, rows, cols, out)
+        }
+
+        fn matvec_quant_single(
             &self,
             dtype: u32,
             w_bytes: &[u8],

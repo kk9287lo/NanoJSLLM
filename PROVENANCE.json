@@ -4,11 +4,11 @@
     "kk9287lo",
     "Phoenix_APT"
   ],
-  "build_id": "86369598481b55a14c43f55a78fed8cf",
-  "public_key": "c0310734bb7b1169441626a43ceb17fa219552a24cddc61b559bedad08c3c61f",
+  "build_id": "fb9fc413c05711b9737f55dfa97b64ea",
+  "public_key": "b624c92b53027686c25a13a47e9592803500ec3ea7fde6ec262aceb283cfcaca",
   "files": {
     "nanojsllm.js": {
-      "content_sha256": "2d4a64078e41b82b5bce6346fa2ccf7e34a9b137a8debc7e25a3d524772c92c4",
+      "content_sha256": "649a1f7bb2a2894f05cd2dc86aa6e393da043ae3693a099d5a6ae3c3d4bc324e",
       "layers": 1
     },
     "i18n.js": {
@@ -24,15 +24,15 @@
       "layers": 1
     },
     "bin/nanojsllm.mjs": {
-      "content_sha256": "3185e351b51fa13e63b73fadb468053cd7b3f6cb4270bcd0bd21ea0952962532",
+      "content_sha256": "33048c86870638e4a2e07068a6538ccda6d3e80c2fbc9aa66aa0bb97b04aa4e0",
       "layers": 1
     },
     "index.html": {
-      "content_sha256": "af9b4bc1d862ab23934fe59950ec2092f8e1e37ce04186e6b63a5b528c95823a",
+      "content_sha256": "43603e9ec08c25f0e31497b683aaf86063868c736ed61fb7352b35ca522e1a5a",
       "layers": 5
     },
     "chat.html": {
-      "content_sha256": "6dc02148a41b9a18a6243adcc22af7edf3f9532755f3a639307b84de1bf1400a",
+      "content_sha256": "cfd015424fa2301f078e6ab7e26c2a74abd6c8c6ec15e813bce85e3488d95051",
       "layers": 5
     },
     "editor.html": {
@@ -60,11 +60,11 @@
       "layers": 1
     },
     "test/nanojsllm.test.js": {
-      "content_sha256": "5fe833f8bb1fe136d851ec2b6676e332a9861401450628aa1d7da47b9a2c56e7",
+      "content_sha256": "c0999f05f3a44bb9970f24938816452d71f11c420694cadb3d0bbc8d2fd09668",
       "layers": 1
     },
     "src/runtime.js": {
-      "content_sha256": "fc9cd78d7c6828d5c3c235fa239dedffede500134d40c399e1e008dbac53c29a",
+      "content_sha256": "2b72755bab3f3d302d31ffbccd28212f53f66237278a7f316b1a604eb8cea48e",
       "layers": 1
     },
     "src/quant.js": {
@@ -76,7 +76,7 @@
       "layers": 1
     },
     "src/engine.js": {
-      "content_sha256": "b50dac712339231b6da50e7de436d1a9040fcc3dbe6bb6ada014104266ede512",
+      "content_sha256": "ccdf288c04676f37d77d9a0e74a526b99f96206c9d5e67e2000fbadc6833dda1",
       "layers": 1
     },
     "src/editor.js": {

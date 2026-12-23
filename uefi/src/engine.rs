@@ -964,28 +964,49 @@ impl BareTokenizer {
                 ));
                 return out;
             }
+            let strength = if self.token_to_id.contains_key("<|eom|>") { 8u32 } else { 0u32 };
             let sys_body = if system.is_empty() {
-                String::from(
-                    "You are an open source large language model trained by Meta Superintelligence Labs\n\nKnowledge cutoff: 2026-02-28.\n\nReasoning strength: 0.\n\n# Valid recipients: \"self\", \"commentary\", \"user\".",
+                format!(
+                    "You are an open source large language model trained by Meta Superintelligence Labs\n\nKnowledge cutoff: 2026-02-28.\n\nReasoning strength: {}.\n\n# Valid recipients: \"self\", \"commentary\", \"user\".",
+                    strength
                 )
             } else {
                 format!(
-                    "You are an open source large language model trained by Meta Superintelligence Labs\n\nKnowledge cutoff: 2026-02-28.\n\n{}\n\nReasoning strength: 0.\n\n# Valid recipients: \"self\", \"commentary\", \"user\".",
-                    system
+                    "You are an open source large language model trained by Meta Superintelligence Labs\n\nKnowledge cutoff: 2026-02-28.\n\n{}\n\nReasoning strength: {}.\n\n# Valid recipients: \"self\", \"commentary\", \"user\".",
+                    system, strength
                 )
             };
             let mut out = format!("<|start|>system<|message|>{}<|eot|>", sys_body);
             for &(role, msg) in history {
                 if role == "assistant" {
-                    out.push_str(&format!("<|start|>assistant to=user<|message|>{}<|eot|>", msg));
+                    let clean = if let Some(idx) = msg.rfind("<|start|>assistant to=user<|message|>") {
+                        &msg[idx + "<|start|>assistant to=user<|message|>".len()..]
+                    } else if msg.trim_start().starts_with("<think>") {
+                        if let Some(cp) = msg.find("</think>") {
+                            let after = msg[cp + "</think>".len()..].trim_start();
+                            if !after.is_empty() { after } else { msg }
+                        } else {
+                            msg
+                        }
+                    } else {
+                        msg
+                    };
+                    out.push_str(&format!("<|start|>assistant to=user<|message|>{}<|eot|>", clean));
                 } else {
                     out.push_str(&format!("<|start|>user<|message|>{}<|eot|>", msg));
                 }
             }
-            out.push_str(&format!(
-                "<|start|>user<|message|>{}<|eot|><|start|>assistant to=user<|message|>",
-                user
-            ));
+            if self.token_to_id.contains_key("<|eom|>") {
+                out.push_str(&format!(
+                    "<|start|>user<|message|>{}<|eot|><|start|>assistant",
+                    user
+                ));
+            } else {
+                out.push_str(&format!(
+                    "<|start|>user<|message|>{}<|eot|><|start|>assistant to=user<|message|>",
+                    user
+                ));
+            }
             return out;
         }
         if tpl.contains("<|im_start|>") || self.token_to_id.contains_key("<|im_start|>") {
@@ -1403,56 +1424,126 @@ fn read_f32_tensor(raw: &[u8], tr: TensorRef) -> Vec<f32> {
     out
 }
 
-/// Detect standard multi-shard GGUF filename suffix (`-00001-of-00003.gguf`),
-/// returning `(prefix_without_shard, shard_1based, total_shards)`.
-/// Safe for arbitrary UTF-8 filenames and case-insensitive FAT32 names (`-00001-OF-00003.GGUF`).
-pub fn parse_shard_pattern(path: &str) -> Option<(String, usize, usize)> {
+/// Detect multi-shard GGUF filename suffix (`-001-of-004.gguf` up to `-008192-of-008192.gguf`, 3..=6 digits),
+/// returning `(prefix_without_shard, sep_char, shard_1based, total_shards, digit_width, ext_str)`.
+/// Safe for arbitrary UTF-8 filenames and case-insensitive FAT32 names (`-00001-OF-00512.GGUF`).
+pub fn parse_shard_pattern_ext(path: &str) -> Option<(String, char, usize, usize, usize, String)> {
     let pb = path.as_bytes();
-    if pb.len() < 21 || !pb[pb.len() - 5..].eq_ignore_ascii_case(b".gguf") {
+    if pb.len() < 16 || !pb[pb.len() - 5..].eq_ignore_ascii_case(b".gguf") {
         return None;
     }
     let stem_len = pb.len() - 5;
-    let tail_start = stem_len.checked_sub(15)?;
-    if tail_start == 0 || !path.is_char_boundary(tail_start) {
-        return None;
+    let ext = String::from(&path[stem_len..]);
+    for pad in [5usize, 4, 6, 3] {
+        let need_tail = 1 + pad + 4 + pad;
+        let Some(tail_start) = stem_len.checked_sub(need_tail) else {
+            continue;
+        };
+        if tail_start == 0 || !path.is_char_boundary(tail_start) {
+            continue;
+        }
+        let tail = &pb[tail_start..stem_len];
+        let sep = tail[0];
+        if (sep != b'-' && sep != b'_')
+            || !tail[1 + pad..1 + pad + 4].eq_ignore_ascii_case(b"-of-")
+            || !tail[1..1 + pad].iter().all(|b| b.is_ascii_digit())
+            || !tail[1 + pad + 4..need_tail].iter().all(|b| b.is_ascii_digit())
+        {
+            continue;
+        }
+        let idx: usize = core::str::from_utf8(&tail[1..1 + pad]).ok()?.parse().ok()?;
+        let tot: usize = core::str::from_utf8(&tail[1 + pad + 4..need_tail]).ok()?.parse().ok()?;
+        if idx == 0 || tot < 2 || tot > 8192 || idx > tot {
+            continue;
+        }
+        return Some((String::from(&path[..tail_start]), sep as char, idx, tot, pad, ext));
     }
-    let tail = &pb[tail_start..stem_len];
-    if tail[0] != b'-'
-        || !tail[6..10].eq_ignore_ascii_case(b"-of-")
-        || !tail[1..6].iter().all(|b| b.is_ascii_digit())
-        || !tail[10..15].iter().all(|b| b.is_ascii_digit())
-    {
-        return None;
-    }
-    let idx: usize = core::str::from_utf8(&tail[1..6]).ok()?.parse().ok()?;
-    let tot: usize = core::str::from_utf8(&tail[10..15]).ok()?.parse().ok()?;
-    if idx == 0 || tot < 2 || idx > tot {
-        return None;
-    }
-    Some((String::from(&path[..tail_start]), idx, tot))
+    None
+}
+
+/// Detect standard multi-shard GGUF filename suffix (`-00001-of-00003.gguf` .. `-000001-of-008192.gguf`),
+/// returning `(prefix_without_shard, shard_1based, total_shards)`.
+pub fn parse_shard_pattern(path: &str) -> Option<(String, usize, usize)> {
+    parse_shard_pattern_ext(path).map(|(pfx, _sep, idx, tot, _pad, _ext)| (pfx, idx, tot))
 }
 
 impl BareModel {
-    /// Load a multi-shard GGUF model (bypassing FAT32's 4 GiB per-file limit so 7B/14B/32B models
-    /// split into <= 2 GiB shards boot directly from FAT32 USB into physical RAM).
-    pub fn from_shards(shards: Vec<Vec<u8>>, max_ctx: usize) -> Result<Self, String> {
-        if shards.is_empty() {
+    /// Zero-duplication direct multi-shard GGUF loader for up to 1TB+ physical RAM (`1..=8192` shards).
+    /// Allocates ONE single 32-byte-aligned contiguous buffer of `sum(shard_sizes)` (`1.0x` model size peak RAM,
+    /// eliminating the 2.0x RAM spike of holding `Vec<Vec<u8>>` alongside `merged: Vec<u8>`) and invokes
+    /// `read_shard_into(shard_idx, &mut merged[base..base+len])` directly into the final slice!
+    pub fn from_shard_stream<F>(
+        shard_sizes: &[usize],
+        mut read_shard_into: F,
+        max_ctx: usize,
+    ) -> Result<Self, String>
+    where
+        F: FnMut(usize, &mut [u8]) -> Result<(), String>,
+    {
+        if shard_sizes.is_empty() {
             return Err(String::from("No GGUF shards provided"));
         }
-        if shards.len() == 1 {
-            return Self::from_bytes(shards.into_iter().next().unwrap(), max_ctx);
+        if shard_sizes.len() == 1 {
+            let sz = shard_sizes[0];
+            let mut single = Vec::new();
+            single
+                .try_reserve_exact(sz)
+                .map_err(|_| format!("Out of physical RAM allocating {} bytes", sz))?;
+            single.resize(sz, 0u8);
+            read_shard_into(0, &mut single)?;
+            return Self::from_bytes(single, max_ctx);
         }
+
+        let mut bases: Vec<(usize, usize)> = Vec::with_capacity(shard_sizes.len());
+        let mut total_bytes = 0usize;
+        for (si, &sz) in shard_sizes.iter().enumerate() {
+            if sz < 24 {
+                return Err(format!("Shard {} is too small ({} bytes)", si + 1, sz));
+            }
+            let base_in_merged = total_bytes
+                .checked_add(31)
+                .map(|v| v & !31)
+                .ok_or_else(|| String::from("Multi-shard alignment overflow"))?;
+            total_bytes = base_in_merged
+                .checked_add(sz)
+                .ok_or_else(|| String::from("Multi-shard total size overflow"))?;
+            bases.push((base_in_merged, sz));
+        }
+
+        let mut merged = Vec::new();
+        merged
+            .try_reserve_exact(total_bytes)
+            .map_err(|_| {
+                format!(
+                    "Out of physical RAM allocating {} shards ({} bytes)",
+                    shard_sizes.len(),
+                    total_bytes
+                )
+            })?;
+        merged.resize(total_bytes, 0u8);
+        for (si, &(base_in_merged, sz)) in bases.iter().enumerate() {
+            read_shard_into(si, &mut merged[base_in_merged..base_in_merged + sz])?;
+        }
+
+        Self::parse_merged_shards(merged, &bases, max_ctx)
+    }
+
+    fn parse_merged_shards(
+        merged: Vec<u8>,
+        bases: &[(usize, usize)],
+        max_ctx: usize,
+    ) -> Result<Self, String> {
         struct ShardDir {
             base_in_merged: usize,
             shard_len: usize,
             data_start_rel: usize,
             tensors: Vec<(String, u32, usize, usize, usize, usize, usize)>,
         }
-        let mut total_bytes = 0usize;
         let mut meta: BTreeMap<String, MetaVal> = BTreeMap::new();
-        let mut dirs: Vec<ShardDir> = Vec::with_capacity(shards.len());
+        let mut dirs: Vec<ShardDir> = Vec::with_capacity(bases.len());
 
-        for (si, sh) in shards.iter().enumerate() {
+        for (si, &(base_in_merged, shard_len)) in bases.iter().enumerate() {
+            let sh = &merged[base_in_merged..base_in_merged + shard_len];
             let base = detect_gguf_base(sh)?;
             let mut r = Reader::new(sh, base);
             if r.take(4)? != b"GGUF" {
@@ -1467,7 +1558,6 @@ impl BareModel {
             if n_tensors > 262_144 {
                 return Err(format!("Shard {} invalid tensor count {}", si + 1, n_tensors));
             }
-            // Per GGUF spec, each shard defaults to alignment=32 unless THAT shard specifies general.alignment
             let mut local_align = 32usize;
             for _ in 0..n_kv {
                 let key = r.string()?;
@@ -1520,32 +1610,12 @@ impl BareModel {
             if data_start_rel > sh.len() {
                 return Err(format!("Shard {} truncated before tensor data", si + 1));
             }
-            // Align every shard start to 32 bytes in merged RAM so SIMD / F32 reads stay aligned
-            let base_in_merged = total_bytes
-                .checked_add(31)
-                .map(|v| v & !31)
-                .ok_or_else(|| String::from("Multi-shard alignment overflow"))?;
             dirs.push(ShardDir {
                 base_in_merged,
-                shard_len: sh.len(),
+                shard_len,
                 data_start_rel,
                 tensors: raw_tensors,
             });
-            total_bytes = base_in_merged
-                .checked_add(sh.len())
-                .ok_or_else(|| String::from("Multi-shard total size overflow"))?;
-        }
-
-        // Concatenate shard byte buffers with 32-byte alignment padding
-        let mut merged = Vec::new();
-        merged
-            .try_reserve_exact(total_bytes)
-            .map_err(|_| format!("Out of physical RAM merging {} shards ({} bytes)", shards.len(), total_bytes))?;
-        for (sd, sh) in dirs.iter().zip(shards.into_iter()) {
-            if merged.len() < sd.base_in_merged {
-                merged.resize(sd.base_in_merged, 0u8);
-            }
-            merged.extend_from_slice(&sh);
         }
 
         let mut tensors: BTreeMap<String, TensorRef> = BTreeMap::new();
@@ -1602,6 +1672,33 @@ impl BareModel {
             }
         }
         Self::build_from_parsed(merged, meta, tensors, max_ctx)
+    }
+
+    /// Load a multi-shard GGUF model from in-memory shard buffers (`Vec<Vec<u8>>`).
+    pub fn from_shards(shards: Vec<Vec<u8>>, max_ctx: usize) -> Result<Self, String> {
+        if shards.is_empty() {
+            return Err(String::from("No GGUF shards provided"));
+        }
+        if shards.len() == 1 {
+            return Self::from_bytes(shards.into_iter().next().unwrap(), max_ctx);
+        }
+        let sizes: Vec<usize> = shards.iter().map(|s| s.len()).collect();
+        let mut iter = shards.into_iter();
+        Self::from_shard_stream(
+            &sizes,
+            |si, dst| {
+                let sh = iter
+                    .next()
+                    .ok_or_else(|| format!("Missing shard {}", si + 1))?;
+                if sh.len() != dst.len() {
+                    return Err(format!("Shard {} size mismatch", si + 1));
+                }
+                dst.copy_from_slice(&sh);
+                drop(sh);
+                Ok(())
+            },
+            max_ctx,
+        )
     }
 
     /// Load any GGUF v2/v3 or PHOTON v1 model directly from raw physical memory (`Vec<u8>`).
@@ -4041,6 +4138,39 @@ impl BareSession {
         let mut full = String::new();
         let mut pending_utf8: Vec<u8> = Vec::new();
         let mut gen_count = 0usize;
+        let atem_ids = if m.arch == "muse-glimmer"
+            || m.arch == "muse_glimmer"
+            || (m.tok.chat_template.contains("<|eot|>") && m.tok.chat_template.contains("<|message|>"))
+        {
+            match (
+                m.tok.token_to_id.get("<|start|>"),
+                m.tok.token_to_id.get("<|message|>"),
+                m.tok.token_to_id.get("<|eom|>"),
+            ) {
+                (Some(&st), Some(&ms), Some(&eo)) => Some((st, ms, eo)),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        let mut atem_in_hdr = false;
+        let mut atem_in_think = false;
+        let mut atem_hdr = String::new();
+        let mut atem_hdr_toks = 0usize;
+        if let Some((st_id, msg_id, eom_id)) = atem_ids {
+            let tail = &p_slice[p_slice.len().saturating_sub(32)..];
+            if tail.last() != Some(&msg_id) {
+                if let Some(sp) = tail.iter().rposition(|&id| id == st_id) {
+                    let after = &tail[sp + 1..];
+                    if !after.contains(&msg_id) && !after.contains(&eom_id) {
+                        atem_in_hdr = true;
+                        for &tid in after {
+                            atem_hdr.push_str(&String::from_utf8_lossy(&m.tok.decode_token_bytes(tid)));
+                        }
+                    }
+                }
+            }
+        }
         for _ in 0..cfg.max_tokens {
             if let Some(ref mut mask_fn) = logit_mask {
                 mask_fn(&mut self.logits, &full);
@@ -4049,8 +4179,52 @@ impl BareSession {
             if m.tok.is_eos(next) {
                 break;
             }
-            pending_utf8.extend_from_slice(&m.tok.decode_token_bytes(next));
-            let piece = drain_valid_utf8(&mut pending_utf8);
+            let tok_b = m.tok.decode_token_bytes(next);
+            let piece = if let Some((st_id, msg_id, eom_id)) = atem_ids {
+                if next == eom_id || next == st_id {
+                    let mut p = drain_valid_utf8(&mut pending_utf8);
+                    if !pending_utf8.is_empty() {
+                        p.push_str(&String::from_utf8_lossy(&pending_utf8));
+                        pending_utf8.clear();
+                    }
+                    if atem_in_think {
+                        p.push_str(if p.ends_with('\n') || full.ends_with('\n') { "</think>\n\n" } else { "\n</think>\n\n" });
+                        atem_in_think = false;
+                    } else if next == eom_id && !atem_in_hdr && !full.is_empty() && !full.ends_with('\n') {
+                        p.push_str("\n\n");
+                    }
+                    atem_in_hdr = true;
+                    atem_hdr.clear();
+                    atem_hdr_toks = 0;
+                    p
+                } else if atem_in_hdr {
+                    if next == msg_id {
+                        let ht = atem_hdr.trim();
+                        let is_self = ht == "to=self" || ht.ends_with(" to=self");
+                        atem_in_hdr = false;
+                        atem_hdr.clear();
+                        atem_hdr_toks = 0;
+                        atem_in_think = is_self;
+                        if is_self { String::from("<think>\n") } else { String::new() }
+                    } else {
+                        atem_hdr.push_str(&String::from_utf8_lossy(&tok_b));
+                        atem_hdr_toks += 1;
+                        if atem_hdr_toks > 64 {
+                            atem_in_hdr = false;
+                            atem_hdr_toks = 0;
+                            core::mem::take(&mut atem_hdr)
+                        } else {
+                            String::new()
+                        }
+                    }
+                } else {
+                    pending_utf8.extend_from_slice(&tok_b);
+                    drain_valid_utf8(&mut pending_utf8)
+                }
+            } else {
+                pending_utf8.extend_from_slice(&tok_b);
+                drain_valid_utf8(&mut pending_utf8)
+            };
             gen_count += 1;
             recent.push(next);
             if !piece.is_empty() {

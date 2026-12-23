@@ -8345,10 +8345,20 @@ assert.strictEqual(NanoJSLLM.parse(ggufU8, { maxBytes: 16 }).why, 'file');
       assert.ok(lastAtemStr.includes('Reasoning strength: 0.'), 'ATEM reasoning_effort=none must emit Reasoning strength: 0.');
       assert.ok(lastAtemStr.endsWith('<|start|>assistant to=user<|message|>'), 'ATEM reasoning_effort=none without tools must end with <|start|>assistant to=user<|message|>');
 
-      // ATEM with omitted reasoning_effort without tools -> Reasoning strength: 0. + <|start|>assistant to=user<|message|>
+      // ATEM with omitted reasoning_effort (default) -> Reasoning strength: 8. + <|start|>assistant (matching Betelgeuse enable_thinking=true so Muse-Glimmer-1.5-30B never echoes!)
       NanoJSLLM.formatChat(mkAtemModel(), msgs);
-      assert.ok(lastAtemStr.includes('Reasoning strength: 0.'), 'ATEM omitted effort without tools must emit Reasoning strength: 0.');
-      assert.ok(lastAtemStr.endsWith('<|start|>assistant to=user<|message|>'));
+      assert.ok(lastAtemStr.includes('Reasoning strength: 8.'), 'ATEM omitted effort must emit Reasoning strength: 8.');
+      assert.ok(lastAtemStr.endsWith('<|start|>assistant'), 'ATEM omitted effort must leave recipient open (<|start|>assistant)');
+      assert.ok(lastAtemStr.includes('Meta Superintelligence Labs'), 'ATEM system prompt must include canonical Meta Superintelligence Labs preamble');
+
+      // ATEM multi-turn history must strip <think>...</think> from prior assistant messages
+      NanoJSLLM.formatChat(mkAtemModel(), [
+        { role: 'user', content: 'Hi' },
+        { role: 'assistant', content: '<think>\ninternal thought\n</think>\n\nHello!' },
+        { role: 'user', content: 'Next' }
+      ]);
+      assert.ok(lastAtemStr.includes('<|start|>assistant to=user<|message|>Hello!<|eot|>'), 'ATEM history must strip <think> span');
+      assert.ok(!lastAtemStr.includes('internal thought'), 'ATEM history must not leak prior thoughts');
 
       // ATEM canonical Rust strength scale (low=8, medium=32, high=256, xhigh=512)
       for (const [eff, want] of [['low', 8], ['medium', 32], ['high', 256], ['xhigh', 512]]) {
@@ -9036,6 +9046,70 @@ assert.strictEqual(NanoJSLLM.parse(ggufU8, { maxBytes: 16 }).why, 'file');
     }
   }
 
+  // 131. Terascale 1TB+ RAM & 1TB+ GPU Scaling (64-bit safe budgets, >512 layers up to 4096L, dynamic 1TB WebGPU cap)
+  {
+    const ONE_TB = 1099511627776; // 1024 GiB exact
+    const prof1TB = NanoJSLLM.edgeProfile({
+      env: 'node',
+      ramTotal: ONE_TB,
+      ramFree: Math.floor(ONE_TB * 0.92),
+      vramTotal: ONE_TB,
+      vramFree: Math.floor(ONE_TB * 0.94),
+      maxBuffer: 4294967296,
+      gpuName: '8x NVIDIA H200 (1.13 TB)'
+    });
+    assert.strictEqual(prof1TB.tier, 'workstation');
+    assert.strictEqual(prof1TB.maxCtx, 131072, '1TB host must unlock 131072 default context ceiling');
+    assert.ok(prof1TB.ramBudget >= 750 * 1073741824, '1TB RAM budget must not be clamped to 4GB single-buffer limit: ' + prof1TB.ramBudget);
+    assert.ok(prof1TB.vramBudget >= 900 * 1073741824, '1TB VRAM budget must not be clamped to 4GB single-buffer limit: ' + prof1TB.vramBudget);
+    assert.ok(prof1TB.budgetBytes >= 900 * 1073741824, '1TB recommendedMaxModelBytes must reflect full 1TB+ scale');
+
+    // Synthetic 1024-layer (>512L) 820 GB Terascale MoE footprint plan on 1TB VRAM + 1TB RAM
+    const teraTensors = [
+      { name: 'token_embd.weight', shape: [262144, 16384], dtype: 'Q8_0', nbytes: 4563402752 }, // >4 GiB auto-sharded!
+      { name: 'output.weight', shape: [262144, 16384], dtype: 'Q8_0', nbytes: 4563402752 }
+    ];
+    for (let l = 0; l < 1024; l++) {
+      teraTensors.push(
+        { name: `blk.${l}.attn_q.weight`, shape: [16384, 16384], dtype: 'Q4_K', nbytes: 150994944 },
+        { name: `blk.${l}.attn_k.weight`, shape: [2048, 16384], dtype: 'Q8_0', nbytes: 35651584 },
+        { name: `blk.${l}.attn_v.weight`, shape: [2048, 16384], dtype: 'Q8_0', nbytes: 35651584 },
+        { name: `blk.${l}.attn_output.weight`, shape: [16384, 16384], dtype: 'Q4_K', nbytes: 150994944 },
+        { name: `blk.${l}.ffn_gate_inp.weight`, shape: [1024, 16384], dtype: 'F32', nbytes: 67108864 },
+        { name: `blk.${l}.ffn_gate_up_exps.weight`, shape: [1024, 4096, 16384], dtype: 'Q4_K', nbytes: 268435456 },
+        { name: `blk.${l}.ffn_down_exps.weight`, shape: [1024, 16384, 2048], dtype: 'Q4_K', nbytes: 134217728 }
+      );
+    }
+    const teraBy = Object.create(null);
+    for (let i = 0; i < teraTensors.length; i++) teraBy[teraTensors[i].name] = teraTensors[i];
+    const fp1TB = NanoJSLLM.estimateFootprint({
+      ok: true,
+      meta: {
+        'general.architecture': 'qwen3moe',
+        'qwen3moe.block_count': 1024,
+        'qwen3moe.embedding_length': 16384,
+        'qwen3moe.attention.head_count': 128,
+        'qwen3moe.attention.head_count_kv': 16,
+        'qwen3moe.context_length': 32768
+      },
+      tensors: teraTensors,
+      by: teraBy
+    }, { webgpu: true, vramMB: 1048576, ramMB: 1048576, ctx: 8192 });
+    assert.strictEqual(fp1TB.ok, true);
+    assert.strictEqual(fp1TB.L, 1024);
+    assert.ok(fp1TB.weights.totalBytes > 800 * 1073741824, 'synthetic model must exceed 800 GiB');
+    assert.ok(fp1TB.weights.shardedTensors >= 2, '>2 GiB embedding/head matrices must be flagged for auto-sharding');
+    assert.strictEqual(fp1TB.recommendation.residentLayers, 1024, 'all 1024 layers must fit in 1TB VRAM');
+    assert.strictEqual(fp1TB.recommendation.mode, 'webgpu-resident');
+    assert.strictEqual(fp1TB.recommendation.oomRisk, 'low');
+
+    const eng1TB = NanoJSLLM.createEngine({ vramBudgetMB: 1048576 });
+    const budRes = eng1TB.setVramBudget(1048576);
+    assert.strictEqual(budRes.ok, true);
+    assert.strictEqual(budRes.vramBudgetMB, 1048576);
+    assert.strictEqual(budRes.totalCapBytes, ONE_TB);
+  }
+
   console.log('All NanoJSLLM tests passed!');
 })();
-/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiI4NjM2OTU5ODQ4MWI1NWExNGM0M2Y1NWE3OGZlZDhjZiIsImNvbnRlbnRfc2hhMjU2IjoiNWZlODMzZjhiYjFmZTEzNmQ4NTFlYzJiNjY3NmUzMzJhOTg2MTQwMTQ1MDYyOGFhMWQ3ZGE0N2I5YTJjNTZlNyIsImZpbGUiOiJ0ZXN0L25hbm9qc2xsbS50ZXN0LmpzIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiYzAzMTA3MzRiYjdiMTE2OTQ0MTYyNmE0M2NlYjE3ZmEyMTk1NTJhMjRjZGRjNjFiNTU5YmVkYWQwOGMzYzYxZiIsInNpZ25hdHVyZSI6ImQ5ODYzMDcyZjFlODUzMmUxYzlhMTMyODU0ZTFmZjM4ZTgyNTBiMDRiNjc3NGFjMGZiYzYxNjA3MGU3NWJjMGU3MTkxNzBmNTA4ODBlZWQ2MzI3YWExZGM1NzVmNWFlMjkxYmYxYjFiMjM0Y2JmYTY0ZTYzNGU3Zjc0YmMwYjBkIn0 */
+/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJmYjlmYzQxM2MwNTcxMWI5NzM3ZjU1ZGZhOTdiNjRlYSIsImNvbnRlbnRfc2hhMjU2IjoiYzA5OTlmMDVmM2E0NGJiOTk3MGYyNDkzODgxNjQ1MmQ3MWYxMWM0MjA2OTRjYWRiM2QwYmJjOGQyZmQwOTY2OCIsImZpbGUiOiJ0ZXN0L25hbm9qc2xsbS50ZXN0LmpzIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiYjYyNGM5MmI1MzAyNzY4NmMyNWExM2E0N2U5NTkyODAzNTAwZWMzZWE3ZmRlNmVjMjYyYWNlYjI4M2NmY2FjYSIsInNpZ25hdHVyZSI6IjIyZDY5MThiMzRmODMxNzdhZjczZmFlMDU0MmRjZmQ4NTA5ZjYwNTllMzA3ZjlmMmY4OTczNTA1MGNlMzAzMDc4MWJmZWYzYzJkNDhkNTkzOTlhZWI4Y2ZkMDQ1ZGJiZGI5NDQzMDlkNDMyOWM4ZWVmODQ0OTEyZDRjZTVmOTA1In0 */

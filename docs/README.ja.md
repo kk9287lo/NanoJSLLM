@@ -146,7 +146,7 @@ npm run verify:watermark                     # 29 ファイル（53 層）Ed2551
 
 - バージョン: `v2.0.0`（`2026-12-23`、[`RELEASE_NOTES.md`](../RELEASE_NOTES.md)、[`CHANGELOG.md`](../CHANGELOG.md)、[`VERIFIED_MODELS.md`](../VERIFIED_MODELS.md) を参照）
 - 作者: `kk9287lo`（別名 `Phoenix_APT`）
-- Build ID: `86369598481b55a14c43f55a78fed8cf`
+- Build ID: `fb9fc413c05711b9737f55dfa97b64ea`
 - Ed25519 公開鍵: `c0310734bb7b1169441626a43ceb17fa219552a24cddc61b559bedad08c3c61f`
 
 ## サポート

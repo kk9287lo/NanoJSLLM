@@ -146,7 +146,7 @@ Alle 29 Quell-/HTML-Dateien (53 Schichten) und 3 enthaltenen Modelle (9 Schichte
 
 - Version: `v2.0.0` (`2026-12-23`, siehe [`RELEASE_NOTES.md`](../RELEASE_NOTES.md), [`CHANGELOG.md`](../CHANGELOG.md) und [`VERIFIED_MODELS.md`](../VERIFIED_MODELS.md))
 - Autor: `kk9287lo` (a.k.a. `Phoenix_APT`)
-- Build ID: `86369598481b55a14c43f55a78fed8cf`
+- Build ID: `fb9fc413c05711b9737f55dfa97b64ea`
 - Ed25519 Public Key: `c0310734bb7b1169441626a43ceb17fa219552a24cddc61b559bedad08c3c61f`
 
 ## Unterstützung

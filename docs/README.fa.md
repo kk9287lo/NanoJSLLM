@@ -146,7 +146,7 @@ npm run verify:watermark                     # راستی‌آزمایی وات�
 
 - نسخه: `v2.0.0` (`2026-12-23`، ببینید [`RELEASE_NOTES.md`](../RELEASE_NOTES.md)، [`CHANGELOG.md`](../CHANGELOG.md) و [`VERIFIED_MODELS.md`](../VERIFIED_MODELS.md))
 - نویسنده: `kk9287lo` (معروف به `Phoenix_APT`)
-- شناسه ساخت (Build ID): `86369598481b55a14c43f55a78fed8cf`
+- شناسه ساخت (Build ID): `fb9fc413c05711b9737f55dfa97b64ea`
 - کلید عمومی Ed25519: `c0310734bb7b1169441626a43ceb17fa219552a24cddc61b559bedad08c3c61f`
 
 ## حمایت

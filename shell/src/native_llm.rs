@@ -1172,6 +1172,233 @@ fn unwrap_photon_slice(data: &[u8]) -> Option<(usize, usize)> {
     }
 }
 
+/// Strip internal `<think>...</think>` or raw ATEM `to=self<|message|>...<|eom|>` reasoning spans
+/// from prior assistant turns before re-encoding multi-turn chat history.
+pub fn clean_assistant_history_content(raw: &str) -> &str {
+    let mut s = raw;
+    if let Some(idx) = s.rfind("<|start|>assistant to=user<|message|>") {
+        s = &s[idx + "<|start|>assistant to=user<|message|>".len()..];
+    } else if let Some(idx) = s.rfind("to=user<|message|>") {
+        if s.contains("<|eom|>")
+            || s.starts_with(" to=self<|message|>")
+            || s.starts_with("to=self<|message|>")
+        {
+            s = &s[idx + "to=user<|message|>".len()..];
+        }
+    }
+    if let Some(eot) = s.strip_suffix("<|eot|>") {
+        s = eot;
+    }
+    if let Some(eom) = s.strip_suffix("<|eom|>") {
+        s = eom;
+    }
+    let trimmed_start = s.trim_start();
+    if trimmed_start.starts_with("<think>") {
+        if let Some(close_pos) = trimmed_start.find("</think>") {
+            let after = trimmed_start[close_pos + "</think>".len()..].trim_start();
+            if !after.is_empty() {
+                return after;
+            }
+        }
+    }
+    s
+}
+
+/// Zero-overhead streaming normalizer for Muse-Glimmer / Muse-Spark ATEM multi-message turns:
+/// - Converts internal ` to=self<|message|>...<|eom|>` spans into clean `<think>\n...\n</think>\n\n`.
+/// - Strips raw `<|start|>assistant to=user<|message|>` / `to=commentary<|message|>` / `to=<tool><|message|>`
+///   envelope headers while preserving user-facing prose and `<atem:function_calls>` tool payloads intact.
+/// - Complete zero-cost passthrough (`active == false`) for all non-ATEM models and raw non-chat token prompts.
+pub struct AtemStreamNormalizer {
+    active: bool,
+    st_id: usize,
+    msg_id: usize,
+    eom_id: usize,
+    in_header: bool,
+    in_self_think: bool,
+    last_was_nl: bool,
+    emitted_body: bool,
+    hdr_buf: String,
+    hdr_toks: usize,
+}
+
+impl AtemStreamNormalizer {
+    pub fn new(model: &NativeModel, prompt_ids: &[usize]) -> Self {
+        if !model.is_atem_model() {
+            return Self {
+                active: false,
+                st_id: usize::MAX,
+                msg_id: usize::MAX,
+                eom_id: usize::MAX,
+                in_header: false,
+                in_self_think: false,
+                last_was_nl: false,
+                emitted_body: false,
+                hdr_buf: String::new(),
+                hdr_toks: 0,
+            };
+        }
+        let (Some(&st_id), Some(&msg_id), Some(&eom_id)) = (
+            model.tok_to_id.get("<|start|>"),
+            model.tok_to_id.get("<|message|>"),
+            model.tok_to_id.get("<|eom|>"),
+        ) else {
+            return Self {
+                active: false,
+                st_id: usize::MAX,
+                msg_id: usize::MAX,
+                eom_id: usize::MAX,
+                in_header: false,
+                in_self_think: false,
+                last_was_nl: false,
+                emitted_body: false,
+                hdr_buf: String::new(),
+                hdr_toks: 0,
+            };
+        };
+
+        let mut in_header = false;
+        let mut in_self_think = false;
+        let mut hdr_buf = String::new();
+        let tail_start = prompt_ids.len().saturating_sub(32);
+        let tail = &prompt_ids[tail_start..];
+        if tail.last() == Some(&msg_id) {
+            let mut pre = String::new();
+            let sub = &tail[..tail.len() - 1];
+            let after_st = if let Some(p) = sub.iter().rposition(|&id| id == st_id) {
+                &sub[p + 1..]
+            } else {
+                sub
+            };
+            for &tid in after_st {
+                pre.push_str(&String::from_utf8_lossy(&model.decode_token_bytes(tid)));
+            }
+            let pt = pre.trim();
+            if pt == "to=self" || pt.ends_with(" to=self") {
+                in_self_think = true;
+            }
+        } else if let Some(st_pos) = tail.iter().rposition(|&id| id == st_id) {
+            let after_st = &tail[st_pos + 1..];
+            if !after_st.contains(&msg_id) && !after_st.contains(&eom_id) {
+                in_header = true;
+                for &tid in after_st {
+                    hdr_buf.push_str(&String::from_utf8_lossy(&model.decode_token_bytes(tid)));
+                }
+            }
+        }
+
+        Self {
+            active: true,
+            st_id,
+            msg_id,
+            eom_id,
+            in_header,
+            in_self_think,
+            last_was_nl: false,
+            emitted_body: false,
+            hdr_buf,
+            hdr_toks: 0,
+        }
+    }
+
+    #[inline]
+    fn flush_pending(pending_utf8: &mut Vec<u8>) -> String {
+        let mut out = drain_valid_utf8(pending_utf8);
+        if !pending_utf8.is_empty() {
+            out.push_str(&String::from_utf8_lossy(pending_utf8));
+            pending_utf8.clear();
+        }
+        out
+    }
+
+    #[inline]
+    pub fn push_token(&mut self, tok_id: usize, tok_bytes: &[u8], pending_utf8: &mut Vec<u8>) -> String {
+        if !self.active {
+            pending_utf8.extend_from_slice(tok_bytes);
+            return drain_valid_utf8(pending_utf8);
+        }
+        if tok_id == self.eom_id {
+            let mut out = Self::flush_pending(pending_utf8);
+            if !out.is_empty() {
+                self.last_was_nl = out.ends_with('\n');
+                self.emitted_body = true;
+            }
+            if self.in_self_think {
+                if self.last_was_nl {
+                    out.push_str("</think>\n\n");
+                } else {
+                    out.push_str("\n</think>\n\n");
+                }
+                self.in_self_think = false;
+                self.last_was_nl = true;
+            } else if !self.in_header && self.emitted_body && !self.last_was_nl {
+                out.push_str("\n\n");
+                self.last_was_nl = true;
+            }
+            self.in_header = true;
+            self.emitted_body = false;
+            self.hdr_buf.clear();
+            self.hdr_toks = 0;
+            return out;
+        }
+        if tok_id == self.st_id {
+            let mut out = Self::flush_pending(pending_utf8);
+            if !out.is_empty() {
+                self.last_was_nl = out.ends_with('\n');
+            }
+            if self.in_self_think {
+                if self.last_was_nl {
+                    out.push_str("</think>\n\n");
+                } else {
+                    out.push_str("\n</think>\n\n");
+                }
+                self.in_self_think = false;
+                self.last_was_nl = true;
+            }
+            self.in_header = true;
+            self.emitted_body = false;
+            self.hdr_buf.clear();
+            self.hdr_toks = 0;
+            return out;
+        }
+        if self.in_header {
+            if tok_id == self.msg_id {
+                let h = self.hdr_buf.trim();
+                let is_self = h == "to=self" || h.ends_with(" to=self");
+                self.in_header = false;
+                self.hdr_buf.clear();
+                self.hdr_toks = 0;
+                self.emitted_body = false;
+                if is_self {
+                    self.in_self_think = true;
+                    self.last_was_nl = true;
+                    return "<think>\n".to_string();
+                } else {
+                    self.in_self_think = false;
+                    return String::new();
+                }
+            }
+            self.hdr_buf.push_str(&String::from_utf8_lossy(tok_bytes));
+            self.hdr_toks += 1;
+            if self.hdr_toks > 64 {
+                self.in_header = false;
+                let leaked = std::mem::take(&mut self.hdr_buf);
+                self.hdr_toks = 0;
+                self.last_was_nl = leaked.ends_with('\n');
+                return leaked;
+            }
+            return String::new();
+        }
+        pending_utf8.extend_from_slice(tok_bytes);
+        let piece = drain_valid_utf8(pending_utf8);
+        if !piece.is_empty() {
+            self.last_was_nl = piece.ends_with('\n');
+            self.emitted_body = true;
+        }
+        piece
+    }
+}
+
 impl NativeModel {
     pub fn load_gguf(path: &Path) -> Result<Self, String> {
         let mmap = Arc::new(
@@ -3590,14 +3817,43 @@ impl NativeModel {
                         }
                         prefix_cnt += 1;
                     }
+                    // Multi-GPU 1TB+ spill: if primary GPU 0 stopped at `prefix_cnt < self.blks.len()`,
+                    // pin remaining tail layers `prefix_cnt..L` across secondary GPUs 1..K-1!
+                    if !cache.peers.is_empty() && prefix_cnt < self.blks.len() {
+                        for b in &self.blks[prefix_cnt..] {
+                            collect_tier1_mats(b, &mut blk_mats);
+                            if !blk_mats
+                                .iter()
+                                .all(|m| cuda_gpu::dtype_cols_gpu_supported(m.dtype, m.cols))
+                            {
+                                continue;
+                            }
+                            let grp: Vec<(u64, &[u8])> = blk_mats
+                                .iter()
+                                .map(|m| (m.cache_key(), m.slice_shards(&self.mmap)))
+                                .collect();
+                            let _ = cache.try_pin_group_on_peer(&grp);
+                        }
+                    }
                     pinned_dense_prefix = Some(prefix_cnt);
                 }
             } else {
                 pin(&mut cache, head);
                 for b in &self.blks {
                     collect_tier1_mats(b, &mut blk_mats);
+                    let mut all_primary = true;
                     for m in &blk_mats {
-                        pin(&mut cache, m);
+                        if !pin(&mut cache, m) {
+                            all_primary = false;
+                        }
+                    }
+                    if !all_primary && !cache.peers.is_empty() {
+                        let grp: Vec<(u64, &[u8])> = blk_mats
+                            .iter()
+                            .filter(|m| cuda_gpu::dtype_cols_gpu_supported(m.dtype, m.cols) && !cache.map.contains_key(&m.cache_key()))
+                            .map(|m| (m.cache_key(), m.slice_shards(&self.mmap)))
+                            .collect();
+                        let _ = cache.try_pin_group_on_peer(&grp);
                     }
                 }
             }
@@ -3690,7 +3946,9 @@ impl NativeModel {
             } else if is_oversized_dense
                 || pinned_dense_prefix.map_or(false, |cnt| cnt < self.blks.len())
             {
-                let commit_kv_cap = cuda_gpu::host_avail_commit_bytes()
+                let commit_kv_cap = cache
+                    .rt
+                    .avail_wddm_commit_bytes()
                     .map_or(usize::MAX, |ac| ac.saturating_sub(512 * 1_048_576));
                 let phys_cap = cache
                     .rt
@@ -3797,11 +4055,14 @@ impl NativeModel {
                             down_exps,
                             ..
                         } => {
+                            let mut pinned_primary = false;
                             if cache.used_bytes.saturating_add(need) <= tier2_limit {
                                 let ok_g = pin(&mut cache, ge);
                                 let ok_u = ok_g && pin(&mut cache, ue);
                                 let ok_d = ok_u && pin(&mut cache, down_exps);
-                                if !ok_d {
+                                if ok_d {
+                                    pinned_primary = true;
+                                } else {
                                     if ok_g {
                                         cache.unpin_key(ge.cache_key(), ge.nbytes);
                                     }
@@ -3810,6 +4071,13 @@ impl NativeModel {
                                     }
                                 }
                             }
+                            if !pinned_primary && !cache.peers.is_empty() {
+                                let _ = cache.try_pin_group_on_peer(&[
+                                    (ge.cache_key(), ge.slice_shards(&self.mmap)),
+                                    (ue.cache_key(), ue.slice_shards(&self.mmap)),
+                                    (down_exps.cache_key(), down_exps.slice_shards(&self.mmap)),
+                                ]);
+                            }
                         }
                         FfnKind::Moe {
                             gate_exps: None,
@@ -3817,24 +4085,35 @@ impl NativeModel {
                             down_exps,
                             ..
                         } => {
+                            let mut pinned_primary = false;
                             if cache.used_bytes.saturating_add(need) <= tier2_limit {
                                 let ok_u = pin(&mut cache, ue);
                                 let ok_d = ok_u && pin(&mut cache, down_exps);
-                                if !ok_d && ok_u {
+                                if ok_d {
+                                    pinned_primary = true;
+                                } else if ok_u {
                                     cache.unpin_key(ue.cache_key(), ue.nbytes);
                                 }
+                            }
+                            if !pinned_primary && !cache.peers.is_empty() {
+                                let _ = cache.try_pin_group_on_peer(&[
+                                    (ue.cache_key(), ue.slice_shards(&self.mmap)),
+                                    (down_exps.cache_key(), down_exps.slice_shards(&self.mmap)),
+                                ]);
                             }
                         }
                         _ => {}
                     }
                 }
             }
-            if cache.map.is_empty() {
+            if cache.total_pinned_tensors() == 0 {
                 return None;
             }
-            cache.rt.flush_uploads();
+            cache.flush_all_uploads();
             if total_kvd_per_tok > 0 && gpu_kv_ctx > 0 {
-                let commit_kv_cap = cuda_gpu::host_avail_commit_bytes()
+                let commit_kv_cap = cache
+                    .rt
+                    .avail_wddm_commit_bytes()
                     .map_or(usize::MAX, |ac| ac.saturating_sub(512 * 1_048_576));
                 let phys_cap = cache
                     .rt
@@ -3878,14 +4157,20 @@ impl NativeModel {
                 Some(r) => format!(", Zero-Sync GPU-Resident (kv_ctx={})", r.gpu_kv_ctx),
                 None => self.cuda_ink_tag.get().cloned().unwrap_or_default(),
             };
+            let n_gpus = c.active_gpu_count();
+            let dev_label = if n_gpus > 1 {
+                format!("{}x {}", n_gpus, c.rt.info.name)
+            } else {
+                c.rt.info.name.clone()
+            };
             let msg = format!(
                 "{} SM {}.{} ({:.1} MB pinned / {:.1} MB VRAM budget, {} tensors{})",
-                c.rt.info.name,
+                dev_label,
                 c.rt.info.sm_major,
                 c.rt.info.sm_minor,
-                c.used_bytes as f64 / 1_048_576.0,
-                c.budget_bytes as f64 / 1_048_576.0,
-                c.map.len(),
+                c.total_used_bytes() as f64 / 1_048_576.0,
+                c.total_budget_bytes() as f64 / 1_048_576.0,
+                c.total_pinned_tensors(),
                 res_tag
             );
             supervisor::log_info("cuda", format!("Enabled GPU offload: {}", msg));
@@ -3899,10 +4184,16 @@ impl NativeModel {
 
     pub fn cuda_status(&self) -> Option<(String, usize, usize)> {
         self.cuda_cache.get().and_then(|o| o.as_ref()).map(|c| {
+            let n_gpus = c.active_gpu_count();
+            let label = if n_gpus > 1 {
+                format!("{}x {}", n_gpus, c.rt.info.name)
+            } else {
+                c.rt.info.name.clone()
+            };
             (
-                c.rt.info.name.clone(),
-                c.used_bytes / 1_048_576,
-                c.budget_bytes / 1_048_576,
+                label,
+                c.total_used_bytes() / 1_048_576,
+                c.total_budget_bytes() / 1_048_576,
             )
         })
     }
@@ -4191,7 +4482,7 @@ impl NativeModel {
                                 || b.post_ffn_norm.is_some()
                                 || (sh_g.is_none() && sh_u.is_some() && sh_d.is_some())
                                 || (sh_g.is_some() && self.act == ActKind::Relu2)
-                                || *n_exp > 512 || *top_k > 32 || *top_k == 0
+                                || *n_exp > 2048 || *top_k > 32 || *top_k == 0
                             {
                                 return None;
                             }
@@ -4794,8 +5085,8 @@ impl NativeModel {
     #[inline]
     fn matvec_exec(&self, mat: &QMat, x_eff: &[f32], out: &mut [f32]) {
         if let Some(cc) = self.cuda() {
-            if let Some(d_w) = cc.get_key(mat.cache_key()) {
-                if cc.rt.matmul_resident(mat.dtype, d_w, x_eff, 1, mat.rows, mat.cols, out) {
+            if let Some((rt_t, d_w)) = cc.get_key_rt(mat.cache_key()) {
+                if rt_t.matmul_resident(mat.dtype, d_w, x_eff, 1, mat.rows, mat.cols, out) {
                     self.apply_mat_output_scale(mat, out, 1);
                     return;
                 }
@@ -4848,8 +5139,8 @@ impl NativeModel {
             return;
         }
         if let Some(cc) = self.cuda() {
-            if let Some(d_w) = cc.get_key(mat.cache_key()) {
-                if cc.rt.matmul_resident(mat.dtype, d_w, x_flat, n_tok, mat.rows, mat.cols, out_flat) {
+            if let Some((rt_t, d_w)) = cc.get_key_rt(mat.cache_key()) {
+                if rt_t.matmul_resident(mat.dtype, d_w, x_flat, n_tok, mat.rows, mat.cols, out_flat) {
                     self.apply_mat_output_scale(mat, out_flat, n_tok);
                     return;
                 }
@@ -5162,10 +5453,11 @@ impl NativeModel {
                     if role == "system" {
                         continue;
                     } else if role == "assistant" {
+                        let clean = clean_assistant_history_content(content);
                         ids.push(st_id);
                         ids.extend(self.encode("assistant to=user"));
                         ids.push(msg_id);
-                        ids.extend(self.encode(content));
+                        ids.extend(self.encode(clean));
                         ids.push(eot_id);
                     } else {
                         ids.push(st_id);
@@ -5185,17 +5477,12 @@ impl NativeModel {
                             ids.extend(self.encode("assistant"));
                         }
                     }
-                    Some("low" | "medium" | "high" | "xhigh") => {
-                        // Leave recipient open so model emits ` to=self<|message|>...<|eom|><|start|>assistant to=user<|message|>` or ` to=<tool>`
-                        ids.extend(self.encode("assistant"));
-                    }
                     _ => {
-                        if !has_tools {
-                            ids.extend(self.encode("assistant to=user"));
-                            ids.push(msg_id);
-                        } else {
-                            ids.extend(self.encode("assistant"));
-                        }
+                        // Default (`None`, matching Betelgeuse `enable_thinking = true`) and explicit
+                        // `low` / `medium` / `high` / `xhigh`: leave recipient open (`<|start|>assistant`)
+                        // matching `Reasoning strength: {8|32|256|512}.` so the model emits
+                        // ` to=self<|message|>...<|eom|><|start|>assistant to=user<|message|>...<|eot|>`.
+                        ids.extend(self.encode("assistant"));
                     }
                 }
                 return ids;
@@ -5996,10 +6283,10 @@ impl NativeModel {
             let mut gpu_done = false;
             if self.tensor_scales.is_empty() && self.act == ActKind::Silu && k_cnt > 0 {
                 if let (Some(cc), Some(ge), Some(ue)) = (self.cuda(), gate_exps.as_ref(), up_exps.as_ref()) {
-                    if let (Some(dg), Some(du), Some(dd)) = (
-                        cc.get_key(ge.cache_key()),
-                        cc.get_key(ue.cache_key()),
-                        cc.get_key(down_exps.cache_key()),
+                    if let Some((rt_m, dg, du, dd)) = cc.get_triple_rt(
+                        ge.cache_key(),
+                        ue.cache_key(),
+                        down_exps.cache_key(),
                     ) {
                         let mut jobs: Vec<(u64, u64, u64, f32)> = Vec::with_capacity(k_cnt);
                         for &(eid, w) in probs {
@@ -6010,7 +6297,7 @@ impl NativeModel {
                                 w,
                             ));
                         }
-                        if cc.rt.moe_burst_resident(
+                        if rt_m.moe_burst_resident(
                             &h_flat[..d],
                             d,
                             exp_ff,
@@ -6026,9 +6313,9 @@ impl NativeModel {
                 }
             } else if self.tensor_scales.is_empty() && self.act == ActKind::Relu2 && gate_exps.is_none() && k_cnt > 0 {
                 if let (Some(cc), Some(ue)) = (self.cuda(), up_exps.as_ref()) {
-                    if let (Some(du), Some(dd)) = (
-                        cc.get_key(ue.cache_key()),
-                        cc.get_key(down_exps.cache_key()),
+                    if let Some((rt_m, du, dd)) = cc.get_pair_rt(
+                        ue.cache_key(),
+                        down_exps.cache_key(),
                     ) {
                         let mut jobs_r2: Vec<(u64, u64, f32)> = Vec::with_capacity(k_cnt);
                         for &(eid, w) in probs {
@@ -6038,7 +6325,7 @@ impl NativeModel {
                                 w,
                             ));
                         }
-                        if cc.rt.moe_relu2_burst_resident(
+                        if rt_m.moe_relu2_burst_resident(
                             &h_flat[..d],
                             d,
                             exp_ff,
@@ -6341,10 +6628,10 @@ impl NativeModel {
             } else if let (Some(cc), Some(ge), Some(ue)) =
                 (self.cuda(), gate_exps.as_ref(), up_exps.as_ref())
             {
-                if let (Some(dg), Some(du), Some(dd)) = (
-                    cc.get_key(ge.cache_key()),
-                    cc.get_key(ue.cache_key()),
-                    cc.get_key(down_exps.cache_key()),
+                if let Some((rt_m, dg, du, dd)) = cc.get_triple_rt(
+                    ge.cache_key(),
+                    ue.cache_key(),
+                    down_exps.cache_key(),
                 ) {
                     let mut x_sub: Vec<f32> = Vec::new();
                     let mut mid: Vec<f32> = Vec::new();
@@ -6363,14 +6650,14 @@ impl NativeModel {
                         mid.resize(m * exp_ff, 0.0);
                         u_b.resize(m * exp_ff, 0.0);
                         y_sub.resize(m * d, 0.0);
-                        if !cc.rt.matmul_resident(ge.dtype, dg + (eid * exp_gate_stride) as u64, &x_sub, m, exp_ff, d, &mut mid)
-                            || !cc.rt.matmul_resident(ue.dtype, du + (eid * exp_up_stride) as u64, &x_sub, m, exp_ff, d, &mut u_b)
+                        if !rt_m.matmul_resident(ge.dtype, dg + (eid * exp_gate_stride) as u64, &x_sub, m, exp_ff, d, &mut mid)
+                            || !rt_m.matmul_resident(ue.dtype, du + (eid * exp_up_stride) as u64, &x_sub, m, exp_ff, d, &mut u_b)
                         {
                             ok = false;
                             break;
                         }
                         apply_act_gated(self.act, &mut mid, &u_b);
-                        if !cc.rt.matmul_resident(down_exps.dtype, dd + (eid * exp_down_stride) as u64, &mid, m, d, exp_ff, &mut y_sub) {
+                        if !rt_m.matmul_resident(down_exps.dtype, dd + (eid * exp_down_stride) as u64, &mid, m, d, exp_ff, &mut y_sub) {
                             ok = false;
                             break;
                         }
@@ -6585,8 +6872,8 @@ impl NativeModel {
                 let mut gpu_sh = false;
                 if n_tok == 1 && self.tensor_scales.is_empty() {
                     if let Some(cc) = self.cuda() {
-                        if let (Some(dg), Some(du)) = (cc.get_key(sg.cache_key()), cc.get_key(su.cache_key())) {
-                            gpu_sh = cc.rt.matvec_multi_resident(&h_flat[..d], d, &mut [
+                        if let Some((rt_s, dg, du)) = cc.get_pair_rt(sg.cache_key(), su.cache_key()) {
+                            gpu_sh = rt_s.matvec_multi_resident(&h_flat[..d], d, &mut [
                                 (sg.dtype, dg, sff, &mut scratch.g_buf[..sff]),
                                 (su.dtype, du, sff, &mut scratch.u_buf[..sff]),
                             ]);
@@ -8146,18 +8433,18 @@ impl NativeModel {
                                 } else {
                                     let mut gpu_qkv = false;
                                     if n_tok == 1 && self.tensor_scales.is_empty() && !wq.hadamard_folded && !wk.hadamard_folded {
-                                        if let Some(cc) = self.cuda() {
-                                            if let (Some(dq), Some(dk), Some(wv_m)) = (
-                                                cc.get_key(wq.cache_key()),
-                                                cc.get_key(wk.cache_key()),
-                                                wv.as_ref(),
-                                            ) {
-                                                if !wv_m.hadamard_folded {
-                                                    if let Some(dv) = cc.get_key(wv_m.cache_key()) {
-                                                        if let Some(ref ag) = b.attn_gate {
-                                                            if !ag.hadamard_folded {
-                                                                if let Some(dag) = cc.get_key(ag.cache_key()) {
-                                                                    gpu_qkv = cc.rt.matvec_multi_resident(&scratch.h[..d], d, &mut [
+                                        if let (Some(cc), Some(wv_m)) = (self.cuda(), wv.as_ref()) {
+                                            if !wv_m.hadamard_folded {
+                                                if let Some((rt_q, dq, dk, dv)) = cc.get_triple_rt(
+                                                    wq.cache_key(),
+                                                    wk.cache_key(),
+                                                    wv_m.cache_key(),
+                                                ) {
+                                                    if let Some(ref ag) = b.attn_gate {
+                                                        if !ag.hadamard_folded {
+                                                            if let Some((rt_ag, dag)) = cc.get_key_rt(ag.cache_key()) {
+                                                                if rt_ag.info.device_ordinal == rt_q.info.device_ordinal {
+                                                                    gpu_qkv = rt_q.matvec_multi_resident(&scratch.h[..d], d, &mut [
                                                                         (wq.dtype, dq, wq.rows, &mut scratch.q[..qd]),
                                                                         (wk.dtype, dk, wk.rows, &mut scratch.k[..kvd]),
                                                                         (wv_m.dtype, dv, wv_m.rows, &mut scratch.v[..kvd]),
@@ -8167,13 +8454,13 @@ impl NativeModel {
                                                                 }
                                                             }
                                                         }
-                                                        if !gpu_qkv {
-                                                            gpu_qkv = cc.rt.matvec_multi_resident(&scratch.h[..d], d, &mut [
-                                                                (wq.dtype, dq, wq.rows, &mut scratch.q[..qd]),
-                                                                (wk.dtype, dk, wk.rows, &mut scratch.k[..kvd]),
-                                                                (wv_m.dtype, dv, wv_m.rows, &mut scratch.v[..kvd]),
-                                                            ]);
-                                                        }
+                                                    }
+                                                    if !gpu_qkv {
+                                                        gpu_qkv = rt_q.matvec_multi_resident(&scratch.h[..d], d, &mut [
+                                                            (wq.dtype, dq, wq.rows, &mut scratch.q[..qd]),
+                                                            (wk.dtype, dk, wk.rows, &mut scratch.k[..kvd]),
+                                                            (wv_m.dtype, dv, wv_m.rows, &mut scratch.v[..kvd]),
+                                                        ]);
                                                     }
                                                 }
                                             }
@@ -8206,7 +8493,7 @@ impl NativeModel {
                                                         (wv_m.dtype, wv_m.slice_shards(&self.mmap), wv_m.rows, &mut scratch.v[..kvd]),
                                                     ]);
                                                 }
-                                            } else if n_tok > 1 && self.tensor_scales.is_empty() && self.dim > 256 && self.hadamard.is_none() && !any_had && self.cuda().map_or(true, |cc| cc.get_key(wq.cache_key()).is_none() && cc.get_key(wk.cache_key()).is_none() && cc.get_key(wv_m.cache_key()).is_none()) {
+                                            } else if n_tok > 1 && self.tensor_scales.is_empty() && self.dim > 256 && self.hadamard.is_none() && !any_had && self.cuda().map_or(true, |cc| !cc.has_key_any(wq.cache_key()) && !cc.has_key_any(wk.cache_key()) && !cc.has_key_any(wv_m.cache_key())) {
                                                 let qfam = |dt: u32| match dt {
                                                     2 | 3 | 6 | 7 | 8 | 20 | 39 | 40 => 1u8,
                                                     10 | 11 | 12 | 13 | 14 => 2u8,
@@ -8229,7 +8516,7 @@ impl NativeModel {
                                                     self.matmul_batch(wv_m, &scratch.h[..n_tok * d], n_tok, &mut scratch.v[..n_tok * kvd]);
                                                 }
                                                 if let Some(ref ag) = b.attn_gate {
-                                                    if !ag.hadamard_folded && qfam(ag.dtype) == fq && self.cuda().map_or(true, |cc| cc.get_key(ag.cache_key()).is_none()) {
+                                                    if !ag.hadamard_folded && qfam(ag.dtype) == fq && self.cuda().map_or(true, |cc| !cc.has_key_any(ag.cache_key())) {
                                                         simd_q8::matmul_prepared_batch_into(ag.dtype, ag.slice_shards(&self.mmap), &refs, ag.rows, d, &mut scratch.attn_gate[..n_tok * qd]);
                                                         gate_done = true;
                                                     }
@@ -8508,8 +8795,8 @@ impl NativeModel {
                         let mut gpu_gu = false;
                         if n_tok == 1 && self.tensor_scales.is_empty() && !wg.hadamard_folded && !wu.hadamard_folded {
                             if let Some(cc) = self.cuda() {
-                                if let (Some(dg), Some(du)) = (cc.get_key(wg.cache_key()), cc.get_key(wu.cache_key())) {
-                                    gpu_gu = cc.rt.matvec_multi_resident(&scratch.h[..d], d, &mut [
+                                if let Some((rt_f, dg, du)) = cc.get_pair_rt(wg.cache_key(), wu.cache_key()) {
+                                    gpu_gu = rt_f.matvec_multi_resident(&scratch.h[..d], d, &mut [
                                         (wg.dtype, dg, lff, &mut scratch.g_buf[..lff]),
                                         (wu.dtype, du, lff, &mut scratch.u_buf[..lff]),
                                     ]);
@@ -8523,7 +8810,7 @@ impl NativeModel {
                                     (wg.dtype, wg.slice_shards(&self.mmap), lff, &mut scratch.g_buf[..lff]),
                                     (wu.dtype, wu.slice_shards(&self.mmap), lff, &mut scratch.u_buf[..lff]),
                                 ]);
-                            } else if n_tok > 1 && self.tensor_scales.is_empty() && self.dim > 256 && self.hadamard.is_none() && !gu_had && self.cuda().map_or(true, |cc| cc.get_key(wg.cache_key()).is_none() && cc.get_key(wu.cache_key()).is_none()) {
+                            } else if n_tok > 1 && self.tensor_scales.is_empty() && self.dim > 256 && self.hadamard.is_none() && !gu_had && self.cuda().map_or(true, |cc| !cc.has_key_any(wg.cache_key()) && !cc.has_key_any(wu.cache_key())) {
                                 let qfam = |dt: u32| match dt {
                                     2 | 3 | 6 | 7 | 8 | 20 | 39 | 40 => 1u8,
                                     10 | 11 | 12 | 13 | 14 => 2u8,
@@ -9683,6 +9970,7 @@ impl NativeModel {
         let t_dec0 = Instant::now();
         let mut out_text = String::new();
         let mut pending_utf8: Vec<u8> = Vec::new();
+        let mut atem_norm = AtemStreamNormalizer::new(self, pf_ids);
         let mut reply_ids: Vec<usize> = Vec::with_capacity(max_tokens.min(4096));
         let mut gen_tokens = 0usize;
         let has_lm_lora = sess.has_lm_head_lora();
@@ -9700,7 +9988,7 @@ impl NativeModel {
             && !gpu_res_active
         {
             self.cuda()
-                .and_then(|cc| cc.get_key(head_m.cache_key()).map(|p| (cc, head_m.dtype, p)))
+                .and_then(|cc| cc.get_key_rt(head_m.cache_key()).map(|(rt_h, p)| (rt_h, head_m.dtype, p)))
         } else {
             None
         };
@@ -9944,8 +10232,7 @@ impl NativeModel {
 
             reply_ids.push(next_id);
             sess.drafter.push_token(next_id);
-            pending_utf8.extend(tok_bytes);
-            let piece = drain_valid_utf8(&mut pending_utf8);
+            let piece = atem_norm.push_token(next_id, &tok_bytes, &mut pending_utf8);
             gen_tokens += 1;
             if !piece.is_empty() {
                 out_text.push_str(&piece);
@@ -10143,8 +10430,8 @@ impl NativeModel {
                             sess.cached_ids.push(target_tok);
                         }
                         sess.drafter.push_token(target_tok);
-                        pending_utf8.extend(self.decode_token_bytes(target_tok));
-                        let p = drain_valid_utf8(&mut pending_utf8);
+                        let acc_bytes = self.decode_token_bytes(target_tok);
+                        let p = atem_norm.push_token(target_tok, &acc_bytes, &mut pending_utf8);
                         gen_tokens += 1;
                         if !p.is_empty() {
                             out_text.push_str(&p);
@@ -10287,7 +10574,7 @@ impl NativeModel {
                     let d = self.dim;
                     apply_norm(&sess.scratch.x[..d], &self.out_norm, self.out_norm_b.as_deref(), self.eps, self.ln_eps, &mut sess.scratch.h[..d]);
                     if self.out_bias.is_none() {
-                        if let Some((best_id, _)) = cc.rt.head_argmax_resident(h_dt, d_head, &sess.scratch.h[..d], self.vocab, d) {
+                        if let Some((best_id, _)) = cc.head_argmax_resident(h_dt, d_head, &sess.scratch.h[..d], self.vocab, d) {
                             precomputed_next_id = Some(best_id);
                         }
                     }
@@ -11476,6 +11763,11 @@ mod tests {
             s
         };
 
+        // 0. Default omitted reasoning_effort -> Reasoning strength: 8. + <|start|>assistant (matching Betelgeuse enable_thinking=true!)
+        let s_def = decode_all(&m.format_prompt("Hi"));
+        assert!(s_def.contains("Reasoning strength: 8."), "expected default strength 8: {}", s_def);
+        assert!(s_def.ends_with("<|start|>assistant"), "expected default open assistant suffix: {}", s_def);
+
         // 1. reasoning_effort = Some("none"), has_tools = false -> Reasoning strength: 0. + <|start|>assistant to=user<|message|>
         let s_none = decode_all(&m.format_prompt_with_reasoning("Hi", Some("none"), false));
         assert!(s_none.contains("Reasoning strength: 0."), "expected strength 0: {}", s_none);
@@ -11490,6 +11782,31 @@ mod tests {
         let s_tools = decode_all(&m.format_prompt_with_reasoning("Hi", Some("none"), true));
         assert!(s_tools.contains("Reasoning strength: 0."), "expected strength 0 with tools: {}", s_tools);
         assert!(s_tools.ends_with("<|start|>assistant"), "expected open assistant suffix with tools: {}", s_tools);
+
+        // 3b. AtemStreamNormalizer converts ` to=self<|message|>...<|eom|><|start|>assistant to=user<|message|>...` into `<think>\n...\n</think>\n\n...`
+        //     and `format_chat` strips `<think>...</think>` from prior assistant turns!
+        let pf_open = m.format_prompt("Hi");
+        let mut norm = AtemStreamNormalizer::new(&m, &pf_open);
+        let mut pend = Vec::new();
+        let mut streamed = String::new();
+        let sim_reply = m.encode(" to=self<|message|>Check input.\n<|eom|><|start|>assistant to=user<|message|>Hello!");
+        for tid in sim_reply {
+            let tb = m.decode_token_bytes(tid);
+            streamed.push_str(&norm.push_token(tid, &tb, &mut pend));
+        }
+        assert_eq!(streamed, "<think>\nCheck input.\n</think>\n\nHello!");
+        let multi = m.format_chat(&[
+            ("user".to_string(), "Hi".to_string()),
+            ("assistant".to_string(), streamed),
+            ("user".to_string(), "Next".to_string()),
+        ]);
+        let s_multi = decode_all(&multi);
+        assert!(
+            s_multi.contains("<|start|>assistant to=user<|message|>Hello!<|eot|>"),
+            "multi-turn ATEM history must strip <think> span: {}",
+            s_multi
+        );
+        assert!(!s_multi.contains("Check input."), "prior reasoning must not leak into history: {}", s_multi);
 
         // 4. ReasoningBudgetGuard wired cleanly via NativeSession::set_reasoning_budget
         let mut sess = NativeSession::new(&m, KvQuant::NvFp4);

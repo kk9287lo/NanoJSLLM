@@ -127,6 +127,52 @@ pub fn extract_tool_calls(text: &str) -> Vec<ToolCall> {
         }
         rest = &after[e + "</tool_call>".len()..];
     }
+    if out.is_empty() && text.contains("<atem:function_calls>") {
+        let mut cur = text;
+        while let Some(inv_pos) = cur.find("<atem:invoke") {
+            let after_inv = &cur[inv_pos + "<atem:invoke".len()..];
+            let Some(gt_pos) = after_inv.find('>') else { break };
+            let hdr = &after_inv[..gt_pos];
+            let rest_body = &after_inv[gt_pos + 1..];
+            let Some(end_inv) = rest_body.find("</atem:invoke>") else { break };
+            let inv_body = &rest_body[..end_inv];
+            let name = extract_xml_attr(hdr, "name").unwrap_or_default();
+            if !name.is_empty() {
+                let mut args_parts: Vec<String> = Vec::new();
+                let mut pcur = inv_body;
+                while let Some(pp) = pcur.find("<atem:parameter") {
+                    let pa = &pcur[pp + "<atem:parameter".len()..];
+                    let Some(pgt) = pa.find('>') else { break };
+                    let phdr = &pa[..pgt];
+                    let prest = &pa[pgt + 1..];
+                    let Some(pend) = prest.find("</atem:parameter>") else { break };
+                    let pval = prest[..pend].trim();
+                    if let Some(pname) = extract_xml_attr(phdr, "name") {
+                        let val_json = if (pval.starts_with('{') && pval.ends_with('}'))
+                            || (pval.starts_with('[') && pval.ends_with(']'))
+                            || pval == "true"
+                            || pval == "false"
+                            || pval == "null"
+                            || pval.parse::<f64>().ok().map_or(false, |v| v.is_finite())
+                        {
+                            pval.to_string()
+                        } else {
+                            json_escape(pval)
+                        };
+                        args_parts.push(format!("{}:{}", json_escape(&pname), val_json));
+                    }
+                    pcur = &prest[pend + "</atem:parameter>".len()..];
+                }
+                idx += 1;
+                out.push(ToolCall {
+                    id: format!("call_nano_{}", idx),
+                    name,
+                    arguments_json: format!("{{{}}}", args_parts.join(",")),
+                });
+            }
+            cur = &rest_body[end_inv + "</atem:invoke>".len()..];
+        }
+    }
     if out.is_empty() {
         let trimmed = strip_code_fence(text);
         if let Some(obj) = scan_balanced_json_obj(trimmed) {
@@ -142,6 +188,19 @@ pub fn extract_tool_calls(text: &str) -> Vec<ToolCall> {
         }
     }
     out
+}
+
+fn extract_xml_attr(tag_hdr: &str, attr: &str) -> Option<String> {
+    for q in ['"', '\''] {
+        let pat = format!("{}={}", attr, q);
+        if let Some(p) = tag_hdr.find(&pat) {
+            let after = &tag_hdr[p + pat.len()..];
+            if let Some(e) = after.find(q) {
+                return Some(after[..e].to_string());
+            }
+        }
+    }
+    None
 }
 
 fn parse_tool_call_obj(json: &str) -> Option<(String, String)> {

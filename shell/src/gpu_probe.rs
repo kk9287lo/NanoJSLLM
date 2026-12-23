@@ -175,7 +175,7 @@ pub struct LiveHardwareSnapshot {
 }
 
 struct NvmlHandle {
-    device: *mut c_void,
+    devices: Vec<*mut c_void>,
     initialized: bool,
     nvml_shutdown: unsafe extern "C" fn() -> i32,
     nvml_device_get_name: unsafe extern "C" fn(*mut c_void, *mut u8, u32) -> i32,
@@ -327,14 +327,30 @@ impl NvmlHandle {
         if nvml_init() != NVML_SUCCESS {
             return None;
         }
-        let mut device: *mut c_void = std::ptr::null_mut();
-        if nvml_get_handle(0, &mut device) != NVML_SUCCESS || device.is_null() {
+        let count_fn: Option<unsafe extern "C" fn(*mut u32) -> i32> = sym(b"nvmlDeviceGetCount_v2\0")
+            .or_else(|| sym(b"nvmlDeviceGetCount\0"))
+            .map(|p| std::mem::transmute(p));
+        let mut dev_count = 1u32;
+        if let Some(cf) = count_fn {
+            let mut c = 0u32;
+            if cf(&mut c) == NVML_SUCCESS && c >= 1 {
+                dev_count = c.min(64);
+            }
+        }
+        let mut devices = Vec::with_capacity(dev_count as usize);
+        for idx in 0..dev_count {
+            let mut dev: *mut c_void = std::ptr::null_mut();
+            if nvml_get_handle(idx, &mut dev) == NVML_SUCCESS && !dev.is_null() {
+                devices.push(dev);
+            }
+        }
+        if devices.is_empty() {
             let _ = nvml_shutdown();
             return None;
         }
 
         Some(Self {
-            device,
+            devices,
             initialized: true,
             nvml_shutdown,
             nvml_device_get_name,
@@ -348,63 +364,96 @@ impl NvmlHandle {
 
     fn poll(&self, snap: &mut LiveHardwareSnapshot) -> bool {
         unsafe {
-            let mut mem = NvmlMemory::default();
-            if (self.nvml_device_get_memory_info)(self.device, &mut mem) != NVML_SUCCESS {
+            let mut sum_total = 0u64;
+            let mut sum_used = 0u64;
+            let mut sum_free = 0u64;
+            let mut max_util_gpu = 0u32;
+            let mut max_util_mem = 0u32;
+            let mut max_temp_c = 0u32;
+            let mut sum_power_w = 0.0f32;
+            let mut sum_pcie_tx = 0u32;
+            let mut sum_pcie_rx = 0u32;
+            let mut lead_name: Option<String> = None;
+            let mut lead_vram = 0u64;
+            let mut valid_cnt = 0usize;
+
+            for &dev in &self.devices {
+                let mut mem = NvmlMemory::default();
+                if (self.nvml_device_get_memory_info)(dev, &mut mem) != NVML_SUCCESS {
+                    continue;
+                }
+                valid_cnt += 1;
+                sum_total = sum_total.saturating_add(mem.total);
+                sum_used = sum_used.saturating_add(mem.used);
+                sum_free = sum_free.saturating_add(mem.free);
+
+                if lead_name.is_none() || mem.total > lead_vram {
+                    lead_vram = mem.total;
+                    let mut name_buf = [0u8; 96];
+                    if (self.nvml_device_get_name)(
+                        dev,
+                        name_buf.as_mut_ptr(),
+                        name_buf.len() as u32,
+                    ) == NVML_SUCCESS
+                    {
+                        let nul = name_buf.iter().position(|&b| b == 0).unwrap_or(name_buf.len());
+                        lead_name = Some(String::from_utf8_lossy(&name_buf[..nul]).trim().to_string());
+                    }
+                }
+
+                let mut util = NvmlUtilization::default();
+                if let Some(f) = self.nvml_device_get_utilization_rates {
+                    if f(dev, &mut util) == NVML_SUCCESS {
+                        max_util_gpu = max_util_gpu.max(util.gpu);
+                        max_util_mem = max_util_mem.max(util.memory);
+                    }
+                }
+
+                let mut temp_c = 0u32;
+                if let Some(f) = self.nvml_device_get_temperature {
+                    if f(dev, NVML_TEMPERATURE_GPU, &mut temp_c) == NVML_SUCCESS {
+                        max_temp_c = max_temp_c.max(temp_c);
+                    }
+                }
+
+                let mut power_mw = 0u32;
+                if let Some(f) = self.nvml_device_get_power_usage {
+                    if f(dev, &mut power_mw) == NVML_SUCCESS {
+                        sum_power_w += power_mw as f32 / 1000.0;
+                    }
+                }
+
+                let mut pcie_tx_kib_s = 0u32;
+                let mut pcie_rx_kib_s = 0u32;
+                if let Some(f) = self.nvml_device_get_pcie_throughput {
+                    let _ = f(dev, NVML_PCIE_UTIL_TX_BYTES, &mut pcie_tx_kib_s);
+                    let _ = f(dev, NVML_PCIE_UTIL_RX_BYTES, &mut pcie_rx_kib_s);
+                    sum_pcie_tx = sum_pcie_tx.saturating_add(pcie_tx_kib_s);
+                    sum_pcie_rx = sum_pcie_rx.saturating_add(pcie_rx_kib_s);
+                }
+            }
+            if valid_cnt == 0 {
                 return false;
             }
-            let mut name_buf = [0u8; 96];
-            let name = if (self.nvml_device_get_name)(
-                self.device,
-                name_buf.as_mut_ptr(),
-                name_buf.len() as u32,
-            ) == NVML_SUCCESS
-            {
-                let nul = name_buf.iter().position(|&b| b == 0).unwrap_or(name_buf.len());
-                String::from_utf8_lossy(&name_buf[..nul]).trim().to_string()
+            let base_name = lead_name.unwrap_or_else(|| "NVIDIA GPU".to_string());
+            let name = if valid_cnt > 1 {
+                format!("{}x {}", valid_cnt, base_name)
             } else {
-                "NVIDIA GPU".to_string()
+                base_name
             };
-
-            let mut util = NvmlUtilization::default();
-            if let Some(f) = self.nvml_device_get_utilization_rates {
-                let _ = f(self.device, &mut util);
-            }
-
-            let mut temp_c = 0u32;
-            if let Some(f) = self.nvml_device_get_temperature {
-                let _ = f(self.device, NVML_TEMPERATURE_GPU, &mut temp_c);
-            }
-
-            let mut power_mw = 0u32;
-            let power_w = if let Some(f) = self.nvml_device_get_power_usage {
-                if f(self.device, &mut power_mw) == NVML_SUCCESS {
-                    power_mw as f32 / 1000.0
-                } else {
-                    0.0
-                }
-            } else {
-                0.0
-            };
-
-            let mut pcie_tx_kib_s = 0u32;
-            let mut pcie_rx_kib_s = 0u32;
-            if let Some(f) = self.nvml_device_get_pcie_throughput {
-                let _ = f(self.device, NVML_PCIE_UTIL_TX_BYTES, &mut pcie_tx_kib_s);
-                let _ = f(self.device, NVML_PCIE_UTIL_RX_BYTES, &mut pcie_rx_kib_s);
-            }
 
             snap.available = true;
             snap.name = name;
             snap.backend = "nvml".to_string();
-            snap.vram_total_bytes = mem.total;
-            snap.vram_used_bytes = mem.used;
-            snap.vram_free_bytes = mem.free;
-            snap.gpu_util_pct = util.gpu;
-            snap.gpu_mem_util_pct = util.memory;
-            snap.temperature_c = temp_c;
-            snap.power_w = power_w;
-            snap.pcie_tx_kib_s = pcie_tx_kib_s;
-            snap.pcie_rx_kib_s = pcie_rx_kib_s;
+            snap.vram_total_bytes = sum_total;
+            snap.vram_used_bytes = sum_used;
+            snap.vram_free_bytes = sum_free;
+            snap.gpu_util_pct = max_util_gpu;
+            snap.gpu_mem_util_pct = max_util_mem;
+            snap.temperature_c = max_temp_c;
+            snap.power_w = sum_power_w;
+            snap.pcie_tx_kib_s = sum_pcie_tx;
+            snap.pcie_rx_kib_s = sum_pcie_rx;
             true
         }
     }
