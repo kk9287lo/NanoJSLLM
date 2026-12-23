@@ -655,7 +655,7 @@ impl NemoChonkModel {
     /// and as many Tier-2 `MXFP4` / `Q8_0` LatentMoE expert layers as fit cleanly in VRAM!
     pub fn pin_cuda(&self, cache: &mut CudaModelCache) -> (usize, usize) {
         let pin = |c: &mut CudaModelCache, m: &QMat| -> bool {
-            if !cuda_gpu::dtype_gpu_supported(m.dtype) {
+            if !cuda_gpu::dtype_cols_gpu_supported(m.dtype, m.cols) {
                 return false;
             }
             c.try_pin_key(m.cache_key(), m.slice_shards(&self.mmap))
@@ -743,8 +743,8 @@ impl NemoChonkModel {
             }) = ly.ffn
             {
                 total_moe += 1;
-                if !cuda_gpu::dtype_gpu_supported(up_exps.dtype)
-                    || !cuda_gpu::dtype_gpu_supported(down_exps.dtype)
+                if !cuda_gpu::dtype_cols_gpu_supported(up_exps.dtype, up_exps.cols)
+                    || !cuda_gpu::dtype_cols_gpu_supported(down_exps.dtype, down_exps.cols)
                 {
                     continue;
                 }

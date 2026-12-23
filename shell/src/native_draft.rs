@@ -4762,6 +4762,7 @@ pub fn generate_with_dflash_draft(
         );
         dflash.inject_kv(df_sess, &tap_pf[..c * tap_stride], off, c);
         off += c;
+        target_sess.pos = off;
     }
     target_sess.pos = pf_ids.len();
     target_sess.cached_ids.extend_from_slice(pf_ids);
@@ -4991,8 +4992,8 @@ pub fn generate_with_dflash_draft(
         let committed = 1 + accepted;
         dflash.inject_kv(df_sess, &tap_verify[..committed * tap_stride], base_pos, committed);
         target_sess.pos = base_pos + committed;
-        if target_sess.gpu_kv.is_some() {
-            target_sess.gpu_kv_synced_pos = target_sess.pos;
+        if target_sess.gpu_kv.is_some() && target_sess.gpu_kv_synced_pos > 0 {
+            target_sess.gpu_kv_synced_pos = target_sess.gpu_kv_synced_pos.min(target_sess.pos);
         }
         target_sess.cached_ids.push(next_id);
         target_sess.cached_ids.extend_from_slice(&proposed[..accepted]);
@@ -5118,6 +5119,7 @@ pub fn generate_with_mtp_draft(
         );
         last_hidden.copy_from_slice(&tap_pf[(c - 1) * target.dim..c * target.dim]);
         off += c;
+        target_sess.pos = off;
     }
     target_sess.pos = pf_ids.len();
     target_sess.cached_ids.extend_from_slice(pf_ids);
@@ -5338,8 +5340,8 @@ pub fn generate_with_mtp_draft(
         let committed = 1 + accepted;
         last_hidden.copy_from_slice(&tap_verify[accepted * target.dim..(accepted + 1) * target.dim]);
         target_sess.pos = base_pos + committed;
-        if target_sess.gpu_kv.is_some() {
-            target_sess.gpu_kv_synced_pos = target_sess.pos;
+        if target_sess.gpu_kv.is_some() && target_sess.gpu_kv_synced_pos > 0 {
+            target_sess.gpu_kv_synced_pos = target_sess.gpu_kv_synced_pos.min(target_sess.pos);
         }
         target_sess.cached_ids.push(next_id);
         target_sess.cached_ids.extend_from_slice(&proposed[..accepted]);

@@ -865,7 +865,7 @@ impl DeepSeek41Model {
     /// Pin Tier-1 dense projections (LM-Head + MLA `wq_a/wq_b/wkv/wo_a/wo_b` + Shared Experts + `engram_kv`) in VRAM!
     pub fn pin_cuda(&self, cache: &mut CudaModelCache) -> usize {
         let pin = |c: &mut CudaModelCache, m: &QMat| -> bool {
-            if !cuda_gpu::dtype_gpu_supported(m.dtype) {
+            if !cuda_gpu::dtype_cols_gpu_supported(m.dtype, m.cols) {
                 return false;
             }
             c.try_pin_key(m.cache_key(), m.slice_shards(&self.mmap))

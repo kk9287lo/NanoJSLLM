@@ -60,6 +60,8 @@ struct CliOpts {
     bench_cuda: bool,
     json_object: bool,
     json_schema: Option<String>,
+    reasoning_effort: Option<String>,
+    reasoning_budget: Option<usize>,
     pool_slots: usize,
     native_run: Option<(PathBuf, String)>,
     loras: Vec<(PathBuf, f32)>,
@@ -142,6 +144,8 @@ fn parse_args() -> Result<CliOpts, String> {
         bench_cuda: false,
         json_object: false,
         json_schema: None,
+        reasoning_effort: None,
+        reasoning_budget: None,
         pool_slots: 4,
         native_run: None,
         loras: Vec::new(),
@@ -216,6 +220,30 @@ fn parse_args() -> Result<CliOpts, String> {
             "--json-object" => o.json_object = true,
             "--json-schema" => {
                 o.json_schema = Some(next_arg_raw(&args, &mut i, "--json-schema")?.to_string());
+            }
+            "--reasoning" | "--reasoning-effort" => {
+                let raw = next_arg(&args, &mut i, "--reasoning <off|none|low|medium|high|xhigh>")?;
+                let norm = match raw.trim().to_ascii_lowercase().as_str() {
+                    "off" | "none" | "0" | "false" | "disabled" => "none",
+                    "low" => "low",
+                    "medium" | "med" => "medium",
+                    "high" => "high",
+                    "xhigh" | "extra_high" | "max" => "xhigh",
+                    _ => {
+                        return Err(format!(
+                            "Invalid --reasoning value '{}' (expected off|none|low|medium|high|xhigh)",
+                            raw
+                        ));
+                    }
+                };
+                o.reasoning_effort = Some(norm.to_string());
+            }
+            "--reasoning-budget" => {
+                let raw = next_arg(&args, &mut i, "--reasoning-budget <TOKENS>")?;
+                let b: usize = raw
+                    .parse()
+                    .map_err(|_| format!("Invalid --reasoning-budget value '{}'", raw))?;
+                o.reasoning_budget = Some(b);
             }
             "--pool-slots" => {
                 let raw = next_arg(&args, &mut i, "--pool-slots")?;
@@ -530,6 +558,8 @@ fn print_help() {
            --bench-cuda                   Run zero-crate NVIDIA CUDA PTX GPU benchmark (F32/Q4_0/Q8_0/Q4_K/Q5_K/Q6_K)\n\
            --json-object                  Enforce RFC 8259 JSON object grammar on --native-run\n\
            --json-schema <JSON>           Enforce strict JSON Schema grammar on --native-run\n\
+           --reasoning <LEVEL>            Reasoning effort control (off|none|low|medium|high|xhigh) on --native-run\n\
+           --reasoning-budget <N>         Cap reasoning token budget (UTF-8-safe forced close) on --native-run\n\
            --pool-slots <N>               Prefix-aware LRU KV pool slot count for --serve (default: 4)\n\
            --save-logs <FILE>             Write redacted supervisor diagnostic ring buffer to file on exit\n\
          \n\
@@ -809,6 +839,8 @@ fn run_native_cli(
     gpu_reserve_mb: usize,
     json_object: bool,
     json_schema: Option<&str>,
+    reasoning_effort: Option<&str>,
+    reasoning_budget: Option<usize>,
     loras: &[(PathBuf, f32)],
 ) -> i32 {
     let t0 = std::time::Instant::now();
@@ -855,8 +887,31 @@ fn run_native_cli(
     } else {
         None
     };
-    let ids = m.format_prompt(prompt);
+    let disabled = reasoning_budget == Some(0)
+        || matches!(
+            reasoning_effort,
+            Some(r)
+                if matches!(
+                    r.trim().to_ascii_lowercase().as_str(),
+                    "off" | "none" | "0" | "false" | "disabled"
+                )
+        );
+    let eff_reasoning_effort: Option<&str> = if disabled {
+        Some("none")
+    } else if reasoning_effort.is_some() {
+        reasoning_effort
+    } else if reasoning_budget.map_or(false, |b| b > 0) && m.is_atem_model() {
+        Some("low")
+    } else {
+        None
+    };
+    let ids = m.format_prompt_with_reasoning(prompt, eff_reasoning_effort, false);
     let mut sess = native_llm::NativeSession::new(&m, native_spec::KvQuant::parse(kv_quant));
+    if let Some(b) = reasoning_budget {
+        if b > 0 && !disabled {
+            sess.set_reasoning_budget(&m, Some(b));
+        }
+    }
     for (lp, sc) in loras {
         match native_lora::LoraAdapter::load_from_file(lp) {
             Ok(ad) => {
@@ -1411,7 +1466,23 @@ fn main() {
                             gpu_msg
                         );
                         let mut t_sess = native_llm::NativeSession::new(&target, kvq);
-                        let prompt_ids = target.format_prompt(prompt);
+                        let r_dis = opts.reasoning_budget == Some(0)
+                            || opts.reasoning_effort.as_deref() == Some("none");
+                        let eff_r = if r_dis {
+                            Some("none")
+                        } else if opts.reasoning_effort.is_some() {
+                            opts.reasoning_effort.as_deref()
+                        } else if opts.reasoning_budget.map_or(false, |b| b > 0) && target.is_atem_model() {
+                            Some("low")
+                        } else {
+                            None
+                        };
+                        if let Some(b) = opts.reasoning_budget {
+                            if b > 0 && !r_dis {
+                                t_sess.set_reasoning_budget(&target, Some(b));
+                            }
+                        }
+                        let prompt_ids = target.format_prompt_with_reasoning(prompt, eff_r, false);
                         let mut sp = native_spec::SampleParams::default();
                         sp.temperature = opts.temperature;
                         let (_txt, st) = native_draft::generate_with_dflash_draft(
@@ -1463,7 +1534,23 @@ fn main() {
                             let _ = draft_m.enable_cuda(reserve);
                         }
                         let mut t_sess = native_llm::NativeSession::new(&target, kvq);
-                        let prompt_ids = target.format_prompt(prompt);
+                        let r_dis = opts.reasoning_budget == Some(0)
+                            || opts.reasoning_effort.as_deref() == Some("none");
+                        let eff_r = if r_dis {
+                            Some("none")
+                        } else if opts.reasoning_effort.is_some() {
+                            opts.reasoning_effort.as_deref()
+                        } else if opts.reasoning_budget.map_or(false, |b| b > 0) && target.is_atem_model() {
+                            Some("low")
+                        } else {
+                            None
+                        };
+                        if let Some(b) = opts.reasoning_budget {
+                            if b > 0 && !r_dis {
+                                t_sess.set_reasoning_budget(&target, Some(b));
+                            }
+                        }
+                        let prompt_ids = target.format_prompt_with_reasoning(prompt, eff_r, false);
                         let mut sp = native_spec::SampleParams::default();
                         sp.temperature = opts.temperature;
                         let (_txt, st) = native_draft::generate_with_standalone_draft(
@@ -1489,10 +1576,62 @@ fn main() {
                         return;
                     }
                     Ok(native_draft::NativeDrafter::Mtp(mtp)) => {
+                        let target = match NativeModel::load_gguf(model_p) {
+                            Ok(m) => Arc::new(m),
+                            Err(e) => {
+                                eprintln!("[Native Draft Error] {}", e);
+                                let _ = flush_save_logs(log_out_path.as_deref());
+                                std::process::exit(1);
+                            }
+                        };
+                        if opts.use_gpu {
+                            let reserve = if opts.gpu_reserve_mb > 0 { opts.gpu_reserve_mb } else { 512 };
+                            let _ = target.enable_cuda(reserve);
+                        }
                         println!(
                             "[MTP Drafter Loaded] arch={} layers={} hidden={} target_dim={}",
                             mtp.arch, mtp.layers, mtp.hidden_dim, mtp.target_dim
                         );
+                        let mut t_sess = native_llm::NativeSession::new(&target, kvq);
+                        let r_dis = opts.reasoning_budget == Some(0)
+                            || opts.reasoning_effort.as_deref() == Some("none");
+                        let eff_r = if r_dis {
+                            Some("none")
+                        } else if opts.reasoning_effort.is_some() {
+                            opts.reasoning_effort.as_deref()
+                        } else if opts.reasoning_budget.map_or(false, |b| b > 0) && target.is_atem_model() {
+                            Some("low")
+                        } else {
+                            None
+                        };
+                        if let Some(b) = opts.reasoning_budget {
+                            if b > 0 && !r_dis {
+                                t_sess.set_reasoning_budget(&target, Some(b));
+                            }
+                        }
+                        let prompt_ids = target.format_prompt_with_reasoning(prompt, eff_r, false);
+                        let mut sp = native_spec::SampleParams::default();
+                        sp.temperature = opts.temperature;
+                        let (_txt, st) = native_draft::generate_with_mtp_draft(
+                            &target,
+                            &mut t_sess,
+                            &mtp,
+                            &prompt_ids,
+                            opts.max_tokens,
+                            4,
+                            &sp,
+                            |p| {
+                                print!("{}", p);
+                                let _ = io::stdout().flush();
+                                true
+                            },
+                        );
+                        println!(
+                            "\n[MTP Draft] gen={} spec={}/{} ({:.1} tok/s)",
+                            st.gen_tokens, st.spec_accepted, st.spec_proposed, st.tok_per_sec
+                        );
+                        let _ = flush_save_logs(log_out_path.as_deref());
+                        return;
                     }
                     Err(e) => {
                         eprintln!("[Draft Warning] {} (falling back to standard decode)", e);
@@ -1510,6 +1649,8 @@ fn main() {
             opts.gpu_reserve_mb,
             opts.json_object,
             opts.json_schema.as_deref(),
+            opts.reasoning_effort.as_deref(),
+            opts.reasoning_budget,
             &opts.loras,
         );
         let _ = flush_save_logs(log_out_path.as_deref());

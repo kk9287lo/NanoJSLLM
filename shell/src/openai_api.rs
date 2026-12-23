@@ -1122,7 +1122,7 @@ impl SessionPool {
         &mut self,
         sess: &mut NativeSession,
         last_used: u64,
-        model: Option<&NativeModel>,
+        _model: Option<&NativeModel>,
         protect_key: Option<&str>,
     ) {
         if self.ssd_store.is_none() {
@@ -1137,11 +1137,9 @@ impl SessionPool {
         if self.spilled.iter().any(|e| e.cached_ids == eff_ids) {
             return;
         }
-        // Lazy GPU->CPU sync ONLY when actually spilling to NVMe!
-        if let Some(m) = model {
-            if sess.gpu_kv_synced_pos > 0 {
-                m.sync_gpu_kv_to_cpu(sess);
-            }
+        // Lazy GPU->CPU sync ONLY when actually spilling to NVMe (self-contained on NativeSession!)
+        if sess.gpu_kv_synced_pos > 0 {
+            sess.sync_gpu_kv_to_cpu();
         }
         let Some(ref st) = self.ssd_store else {
             return;
@@ -1332,12 +1330,10 @@ impl SessionPool {
                         }
                     }
                     if let Some(dst_idx) = fork_target {
-                        // Lazy GPU->CPU sync on source slot right before prefix copy!
-                        if let Some(m) = model {
-                            if let Some(ref mut src_s) = self.slots[idx].session {
-                                if src_s.gpu_kv_synced_pos > 0 {
-                                    m.sync_gpu_kv_to_cpu(src_s);
-                                }
+                        // Lazy GPU->CPU sync on source slot right before prefix copy (works even when model == None)!
+                        if let Some(ref mut src_s) = self.slots[idx].session {
+                            if src_s.gpu_kv_synced_pos > 0 {
+                                src_s.sync_gpu_kv_to_cpu();
                             }
                         }
                         let (src_kv_ok, prefix_ids) = {

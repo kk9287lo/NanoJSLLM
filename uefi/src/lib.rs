@@ -1649,4 +1649,358 @@ mod tests {
             assert_eq!(s_samp.sample(&samp_cfg, &[1, 2, 3, 2, 1]), 3);
         }
     }
+
+    #[test]
+    fn uefi_muse_glimmer_embd_norm_attn_gate_post_norm_eps_and_swa_bool_array() {
+        let dim = 64usize;
+        let ff = 128usize;
+        let toks = [
+            "<unk>",
+            "<|bos|>",
+            "<|eos|>",
+            "<|start|>",
+            "<|message|>",
+            "<|eot|>",
+            "<|thought|>",
+            "user",
+            "assistant",
+            "123",
+            "4",
+            "1234",
+            "1",
+            "2",
+            "3",
+            "don't",
+            "don",
+            "'t",
+            "\u{010A}\u{010A}",
+            "<0xF0>",
+            "<0x9F>",
+            "<0x9A>",
+            "<0x80>",
+            "Hi",
+            "!",
+        ];
+        let vocab = toks.len();
+        let mk_vals = |n: usize, seed: usize| -> Vec<f32> {
+            (0..n)
+                .map(|i| (((i.wrapping_mul(17).wrapping_add(seed * 31)) % 97) as f32 - 48.0) * 0.015)
+                .collect()
+        };
+        let mk_ones = |n: usize| -> Vec<f32> { vec![1.0f32; n] };
+        let mut tensors: Vec<(String, Vec<usize>, Vec<f32>)> = Vec::new();
+        tensors.push((String::from("token_embd.weight"), vec![dim, vocab], mk_vals(vocab * dim, 1)));
+        tensors.push((String::from("output_norm.weight"), vec![dim], mk_ones(dim)));
+        tensors.push((String::from("output.weight"), vec![dim, vocab], mk_vals(vocab * dim, 2)));
+        // Heterogeneous head dims: global `attention.key_length = 8` (hd = 8),
+        // Layer 0 (SWA, RoPE active with freq_base_swa): l_hd = 16 > global hd = 8 (q_dim = 64, kv_dim = 32, l_rope_dim = 16 > global rope_dim = 8),
+        // Layer 1 (non-SWA global NoPE): l_hd = 8 (q_dim = 32, kv_dim = 16).
+        for (l, l_hd) in [(0usize, 16usize), (1usize, 8usize)] {
+            let p = format!("blk.{}", l);
+            let q_dim = 4 * l_hd;
+            let kv_dim = 2 * l_hd;
+            tensors.push((format!("{}.attn_norm.weight", p), vec![dim], mk_ones(dim)));
+            tensors.push((format!("{}.attn_q.weight", p), vec![dim, q_dim], mk_vals(q_dim * dim, 10 + l)));
+            tensors.push((format!("{}.attn_k.weight", p), vec![dim, kv_dim], mk_vals(kv_dim * dim, 20 + l)));
+            tensors.push((format!("{}.attn_v.weight", p), vec![dim, kv_dim], mk_vals(kv_dim * dim, 30 + l)));
+            tensors.push((format!("{}.attn_q_norm.weight", p), vec![l_hd], mk_ones(l_hd)));
+            tensors.push((format!("{}.attn_k_norm.weight", p), vec![l_hd], mk_ones(l_hd)));
+            tensors.push((format!("{}.attn_gate.weight", p), vec![dim, q_dim], mk_vals(q_dim * dim, 35 + l)));
+            tensors.push((format!("{}.attn_output.weight", p), vec![q_dim, dim], mk_vals(dim * q_dim, 40 + l)));
+            tensors.push((format!("{}.post_attention_norm.weight", p), vec![dim], vec![1.1f32; dim]));
+            tensors.push((format!("{}.ffn_norm.weight", p), vec![dim], mk_ones(dim)));
+            tensors.push((format!("{}.ffn_gate.weight", p), vec![dim, ff], mk_vals(ff * dim, 50 + l)));
+            tensors.push((format!("{}.ffn_up.weight", p), vec![dim, ff], mk_vals(ff * dim, 60 + l)));
+            tensors.push((format!("{}.ffn_down.weight", p), vec![ff, dim], mk_vals(dim * ff, 70 + l)));
+            tensors.push((format!("{}.post_ffw_norm.weight", p), vec![dim], vec![0.9f32; dim]));
+        }
+
+        let push_s = |b: &mut Vec<u8>, s: &str| {
+            b.extend_from_slice(&(s.len() as u64).to_le_bytes());
+            b.extend_from_slice(s.as_bytes());
+        };
+        let push_kv_s = |b: &mut Vec<u8>, k: &str, v: &str| {
+            push_s(b, k);
+            b.extend_from_slice(&8u32.to_le_bytes());
+            push_s(b, v);
+        };
+        let push_kv_u = |b: &mut Vec<u8>, k: &str, v: u32| {
+            push_s(b, k);
+            b.extend_from_slice(&4u32.to_le_bytes());
+            b.extend_from_slice(&v.to_le_bytes());
+        };
+        let push_kv_f = |b: &mut Vec<u8>, k: &str, v: f32| {
+            push_s(b, k);
+            b.extend_from_slice(&6u32.to_le_bytes());
+            b.extend_from_slice(&v.to_le_bytes());
+        };
+        let push_kv_b = |b: &mut Vec<u8>, k: &str, v: bool| {
+            push_s(b, k);
+            b.extend_from_slice(&7u32.to_le_bytes());
+            b.push(if v { 1 } else { 0 });
+        };
+
+        let mut buf = Vec::new();
+        buf.extend_from_slice(b"GGUF");
+        buf.extend_from_slice(&3u32.to_le_bytes());
+        buf.extend_from_slice(&(tensors.len() as u64).to_le_bytes());
+        buf.extend_from_slice(&21u64.to_le_bytes()); // n_kv
+
+        push_kv_s(&mut buf, "general.architecture", "muse-glimmer");
+        push_kv_s(&mut buf, "general.name", "synthetic-muse-glimmer");
+        push_kv_u(&mut buf, "muse-glimmer.embedding_length", dim as u32);
+        push_kv_u(&mut buf, "muse-glimmer.block_count", 2);
+        push_kv_u(&mut buf, "muse-glimmer.attention.head_count", 4);
+        push_kv_u(&mut buf, "muse-glimmer.attention.head_count_kv", 2);
+        push_kv_u(&mut buf, "muse-glimmer.attention.key_length", 8); // global hd = 8 < layer 0 l_hd = 16!
+        push_kv_u(&mut buf, "muse-glimmer.feed_forward_length", ff as u32);
+        push_kv_u(&mut buf, "muse-glimmer.context_length", 64);
+        push_kv_u(&mut buf, "muse-glimmer.attention.sliding_window", 4);
+        push_kv_f(&mut buf, "muse-glimmer.rope.freq_base", 10000.0);
+        push_kv_f(&mut buf, "muse-glimmer.rope.freq_base_swa", 5000.0);
+        push_kv_f(&mut buf, "muse-glimmer.logit_scale", 0.196116);
+        push_s(&mut buf, "muse-glimmer.attention.sliding_window_pattern");
+        buf.extend_from_slice(&9u32.to_le_bytes()); // ARRAY
+        buf.extend_from_slice(&7u32.to_le_bytes()); // BOOL
+        buf.extend_from_slice(&2u64.to_le_bytes());
+        buf.push(1);
+        buf.push(0);
+        push_kv_s(&mut buf, "tokenizer.ggml.model", "gpt2");
+        push_kv_s(&mut buf, "tokenizer.ggml.pre", "llama4");
+        push_kv_b(&mut buf, "tokenizer.ggml.ignore_merges", true);
+        push_kv_u(&mut buf, "tokenizer.ggml.bos_token_id", 1);
+        push_kv_u(&mut buf, "tokenizer.ggml.eos_token_id", 5);
+        push_s(&mut buf, "tokenizer.ggml.tokens");
+        buf.extend_from_slice(&9u32.to_le_bytes());
+        buf.extend_from_slice(&8u32.to_le_bytes());
+        buf.extend_from_slice(&(vocab as u64).to_le_bytes());
+        for t in &toks {
+            push_s(&mut buf, t);
+        }
+        // Merges contains "123 4", proving pre="llama4" splits "1234" into "123" + "4" BEFORE merges,
+        // and omits "1 2"/"12 3", proving ignore_merges=true matches whole piece "123" directly!
+        push_s(&mut buf, "tokenizer.ggml.merges");
+        buf.extend_from_slice(&9u32.to_le_bytes());
+        buf.extend_from_slice(&8u32.to_le_bytes());
+        buf.extend_from_slice(&1u64.to_le_bytes());
+        push_s(&mut buf, "123 4");
+
+        let mut rel_off = 0usize;
+        let mut offsets = Vec::with_capacity(tensors.len());
+        for (name, dims, vals) in &tensors {
+            rel_off = (rel_off + 31) & !31;
+            offsets.push(rel_off);
+            push_s(&mut buf, name);
+            buf.extend_from_slice(&(dims.len() as u32).to_le_bytes());
+            for &d in dims {
+                buf.extend_from_slice(&(d as u64).to_le_bytes());
+            }
+            buf.extend_from_slice(&0u32.to_le_bytes());
+            buf.extend_from_slice(&(rel_off as u64).to_le_bytes());
+            rel_off += vals.len() * 4;
+        }
+        while buf.len() % 32 != 0 {
+            buf.push(0);
+        }
+        let data_start = buf.len();
+        buf.resize(data_start + rel_off, 0u8);
+        for ((_, _, vals), &off) in tensors.iter().zip(&offsets) {
+            for (i, &v) in vals.iter().enumerate() {
+                let p = data_start + off + i * 4;
+                buf[p..p + 4].copy_from_slice(&v.to_le_bytes());
+            }
+        }
+
+        let model = BareModel::from_bytes(buf, 64).expect("BareModel muse-glimmer load");
+        assert!(model.embd_norm, "muse-glimmer must enable embd_norm");
+        assert!((model.post_norm_eps - 1e-8).abs() < 1e-12);
+        assert!((model.logit_scale - 0.196116).abs() < 1e-6);
+        assert!(!model.rope_neox, "muse-glimmer uses classic interleaved RoPE");
+        assert_eq!(model.hd, 8, "global hd from attention.key_length = 8");
+        assert_eq!(model.layers[0].hd, 16, "layer 0 inferred l_hd = 16 > global hd = 8");
+        assert_eq!(model.layers[0].rope_dim, 16, "layer 0 l_rope_dim = 16 > global hd = 8");
+        assert!(model.rope_dim >= 16, "m.rope_dim sized >= max_layer_rope_dim (16)");
+        assert!(!model.rope_cos_swa.is_empty(), "SWA RoPE table built for freq_base_swa");
+        assert!((model.layers[0].attn_scale - 0.25).abs() < 1e-6, "layer 0 attn_scale = 1/sqrt(16)");
+        assert!((model.layers[1].attn_scale - (1.0 / sqrt_f32(8.0))).abs() < 1e-6, "layer 1 attn_scale = 1/sqrt(8)");
+        assert!(model.layers[0].is_swa && model.layers[0].swa_window == 4 && !model.layers[0].no_rope);
+        assert!(!model.layers[1].is_swa && model.layers[1].swa_window == 0 && model.layers[1].no_rope);
+        assert!(model.layers[0].w_attn_gate.is_some());
+
+        // 1. Verify `tokenizer.ggml.pre = "llama4"` + `ignore_merges = true` + `<0xXX>` byte fallback
+        assert_eq!(
+            model.tok.encode("1234", false),
+            vec![9, 10],
+            "pre='llama4' + ignore_merges=true must split '1234' into '123' (9) + '4' (10)"
+        );
+        assert_eq!(
+            model.tok.encode("don't\n\n🚀", false),
+            vec![15, 18, 19, 20, 21, 22],
+            "pre='llama4' keeps \"don't\" (15) and \"\\n\\n\" (18) whole and falls back to <0xF0..0x80> (19..=22) for 🚀"
+        );
+        let rocket_bytes: Vec<u8> = [19u32, 20, 21, 22]
+            .iter()
+            .flat_map(|&id| model.tok.decode_token_bytes(id))
+            .collect();
+        assert_eq!(core::str::from_utf8(&rocket_bytes).ok(), Some("🚀"));
+
+        // 2. Verify canonical ATEM `format_chat` (`Reasoning strength: 0.` + `<|start|>assistant to=user<|message|>`)
+        let chat = model.tok.format_chat("Sys", "Hi!");
+        assert!(chat.contains("Meta Superintelligence Labs"));
+        assert!(chat.contains("\n\nSys\n\nReasoning strength: 0.\n\n# Valid recipients: \"self\", \"commentary\", \"user\".<|eot|>"));
+        assert!(chat.ends_with("<|start|>user<|message|>Hi!<|eot|><|start|>assistant to=user<|message|>"));
+        assert!(!chat.contains("<|thought|>"));
+        let chat_empty_sys = model.tok.format_chat("", "Hi!");
+        assert!(chat_empty_sys.contains("Knowledge cutoff: 2026-02-28.\n\nReasoning strength: 0."));
+        assert!(chat_empty_sys.ends_with("<|start|>assistant to=user<|message|>"));
+
+        // 3. Verify M=8 `prefill_batch_with_gpu` vs sequential `step_with_gpu` exact parity & zero OOB panic
+        //    with l_hd = 16 > global hd = 8 (l_rope_dim = 16 > global rope_dim = 8) and SWA RoPE!
+        let caps = detect_cpu();
+        let use_avx2 = caps.avx2 && caps.fma && caps.ring0_avx_enabled;
+        let pool = MpPool::single_core();
+        let prompt = [1u32, 3, 7, 4, 9, 10, 23, 5]; // M = 8 tokens!
+
+        let mut s_seq = BareSession::new(&model, KvQuant::F32);
+        for (i, &t) in prompt.iter().enumerate() {
+            s_seq.step_with_gpu(&model, &pool, None, t, i + 1 == prompt.len(), use_avx2, caps.f16c);
+        }
+        let mut s_bat = BareSession::new(&model, KvQuant::F32);
+        s_bat.prefill_batch_with_gpu(&model, &pool, None, &prompt, true, use_avx2, caps.f16c);
+
+        for i in 0..vocab {
+            let diff = (s_seq.logits[i] - s_bat.logits[i]).abs();
+            assert!(
+                s_seq.logits[i].is_finite() && diff < 1e-5,
+                "UEFI muse-glimmer M=8 prefill_batch vs step_with_gpu mismatch at {}: {} vs {}",
+                i,
+                s_seq.logits[i],
+                s_bat.logits[i]
+            );
+        }
+
+        // 4. Verify `sliding_window == 0` preserves `is_swa` / global NoPE distinction, `no_rope_layer_interval`,
+        //    weighted `token_embd_norm.weight` (+ `.bias`), and `pre = "llama3"` contraction split (`"don"` + `"'t"`)!
+        let mut t2 = tensors.clone();
+        t2.push((String::from("token_embd_norm.weight"), vec![dim], vec![1.05f32; dim]));
+        t2.push((String::from("token_embd_norm.bias"), vec![dim], vec![0.02f32; dim]));
+        let mut buf2 = Vec::new();
+        buf2.extend_from_slice(b"GGUF");
+        buf2.extend_from_slice(&3u32.to_le_bytes());
+        buf2.extend_from_slice(&(t2.len() as u64).to_le_bytes());
+        buf2.extend_from_slice(&14u64.to_le_bytes());
+        push_kv_s(&mut buf2, "general.architecture", "llama4");
+        push_kv_u(&mut buf2, "llama4.embedding_length", dim as u32);
+        push_kv_u(&mut buf2, "llama4.block_count", 2);
+        push_kv_u(&mut buf2, "llama4.attention.head_count", 4);
+        push_kv_u(&mut buf2, "llama4.attention.head_count_kv", 2);
+        push_kv_u(&mut buf2, "llama4.attention.key_length", 8);
+        push_kv_u(&mut buf2, "llama4.feed_forward_length", ff as u32);
+        push_kv_u(&mut buf2, "llama4.context_length", 64);
+        push_kv_u(&mut buf2, "llama4.rope.no_rope_layer_interval", 2);
+        push_kv_s(&mut buf2, "tokenizer.ggml.model", "gpt2");
+        push_kv_s(&mut buf2, "tokenizer.ggml.pre", "llama3");
+        push_kv_u(&mut buf2, "tokenizer.ggml.bos_token_id", 1);
+        push_kv_u(&mut buf2, "tokenizer.ggml.eos_token_id", 5);
+        push_s(&mut buf2, "tokenizer.ggml.tokens");
+        buf2.extend_from_slice(&9u32.to_le_bytes());
+        buf2.extend_from_slice(&8u32.to_le_bytes());
+        buf2.extend_from_slice(&(vocab as u64).to_le_bytes());
+        for t in &toks {
+            push_s(&mut buf2, t);
+        }
+        let mut rel2 = 0usize;
+        let mut offs2 = Vec::with_capacity(t2.len());
+        for (name, dims, vals) in &t2 {
+            rel2 = (rel2 + 31) & !31;
+            offs2.push(rel2);
+            push_s(&mut buf2, name);
+            buf2.extend_from_slice(&(dims.len() as u32).to_le_bytes());
+            for &d in dims {
+                buf2.extend_from_slice(&(d as u64).to_le_bytes());
+            }
+            buf2.extend_from_slice(&0u32.to_le_bytes());
+            buf2.extend_from_slice(&(rel2 as u64).to_le_bytes());
+            rel2 += vals.len() * 4;
+        }
+        while buf2.len() % 32 != 0 {
+            buf2.push(0);
+        }
+        let ds2 = buf2.len();
+        buf2.resize(ds2 + rel2, 0u8);
+        for ((_, _, vals), &off) in t2.iter().zip(&offs2) {
+            for (i, &v) in vals.iter().enumerate() {
+                let p = ds2 + off + i * 4;
+                buf2[p..p + 4].copy_from_slice(&v.to_le_bytes());
+            }
+        }
+        let m2 = BareModel::from_bytes(buf2, 64).expect("BareModel llama4 embd_norm_w + no_rope_interval load");
+        assert!(m2.embd_norm && m2.embd_norm_w.is_some() && m2.embd_norm_b.is_some());
+        assert!(!m2.layers[0].no_rope, "layer 0 ((0+1)%2 != 0) uses RoPE");
+        assert!(m2.layers[1].no_rope, "layer 1 ((1+1)%2 == 0) uses NoPE via no_rope_layer_interval=2");
+        assert_eq!(
+            m2.tok.encode("don't", false),
+            vec![16, 17],
+            "pre='llama3' splits \"don't\" into \"don\" (16) + \"'t\" (17)"
+        );
+        let mut s2_seq = BareSession::new(&m2, KvQuant::F32);
+        for (i, &t) in prompt.iter().enumerate() {
+            s2_seq.step_with_gpu(&m2, &pool, None, t, i + 1 == prompt.len(), use_avx2, caps.f16c);
+        }
+        let mut s2_bat = BareSession::new(&m2, KvQuant::F32);
+        s2_bat.prefill_batch_with_gpu(&m2, &pool, None, &prompt, true, use_avx2, caps.f16c);
+        for i in 0..vocab {
+            let diff = (s2_seq.logits[i] - s2_bat.logits[i]).abs();
+            assert!(s2_seq.logits[i].is_finite() && diff < 1e-5);
+        }
+
+        // 5. Verify `muse-glimmer` with `sliding_window == 0` (omitted) still sets `is_swa` & NoPE only on global layers!
+        let mut buf3 = Vec::new();
+        buf3.extend_from_slice(b"GGUF");
+        buf3.extend_from_slice(&3u32.to_le_bytes());
+        buf3.extend_from_slice(&(tensors.len() as u64).to_le_bytes());
+        buf3.extend_from_slice(&8u64.to_le_bytes());
+        push_kv_s(&mut buf3, "general.architecture", "muse-glimmer");
+        push_kv_u(&mut buf3, "muse-glimmer.embedding_length", dim as u32);
+        push_kv_u(&mut buf3, "muse-glimmer.block_count", 2);
+        push_kv_u(&mut buf3, "muse-glimmer.attention.head_count", 4);
+        push_kv_u(&mut buf3, "muse-glimmer.attention.head_count_kv", 2);
+        push_kv_u(&mut buf3, "muse-glimmer.attention.sliding_window", 0);
+        push_s(&mut buf3, "muse-glimmer.attention.sliding_window_pattern");
+        buf3.extend_from_slice(&9u32.to_le_bytes());
+        buf3.extend_from_slice(&7u32.to_le_bytes());
+        buf3.extend_from_slice(&2u64.to_le_bytes());
+        buf3.push(1);
+        buf3.push(0);
+        push_s(&mut buf3, "tokenizer.ggml.tokens");
+        buf3.extend_from_slice(&9u32.to_le_bytes());
+        buf3.extend_from_slice(&8u32.to_le_bytes());
+        buf3.extend_from_slice(&(vocab as u64).to_le_bytes());
+        for t in &toks {
+            push_s(&mut buf3, t);
+        }
+        for ((name, dims, _), &off) in tensors.iter().zip(&offsets) {
+            push_s(&mut buf3, name);
+            buf3.extend_from_slice(&(dims.len() as u32).to_le_bytes());
+            for &d in dims {
+                buf3.extend_from_slice(&(d as u64).to_le_bytes());
+            }
+            buf3.extend_from_slice(&0u32.to_le_bytes());
+            buf3.extend_from_slice(&(off as u64).to_le_bytes());
+        }
+        while buf3.len() % 32 != 0 {
+            buf3.push(0);
+        }
+        let ds3 = buf3.len();
+        buf3.resize(ds3 + rel_off, 0u8);
+        for ((_, _, vals), &off) in tensors.iter().zip(&offsets) {
+            for (i, &v) in vals.iter().enumerate() {
+                let p = ds3 + off + i * 4;
+                buf3[p..p + 4].copy_from_slice(&v.to_le_bytes());
+            }
+        }
+        let m3 = BareModel::from_bytes(buf3, 64).expect("muse-glimmer swa=0 load");
+        assert!(m3.layers[0].is_swa && !m3.layers[0].no_rope, "layer 0 must keep RoPE even when sliding_window == 0");
+        assert!(!m3.layers[1].is_swa && m3.layers[1].no_rope, "layer 1 must be NoPE global layer");
+    }
 }

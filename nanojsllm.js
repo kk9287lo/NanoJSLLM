@@ -3816,8 +3816,8 @@
     const hasSpmSpace = !tokToId.has('\u0120') && !tokToId.has('\u0120the') && (tokToId.has('\u2581') || tokToId.has('\u2581the') || tokToId.has('\u2581a') || tokToId.has('\u2581\u306e'));
     const isSpm = !isPlamoTok && (tokModel === 'llama' || isUgmTok || tokModel.startsWith('gemma') || hasSpmSpace || (!Array.isArray(strMerges) && (Array.isArray(scores) || ArrayBuffer.isView(scores))));
     const addSpacePrefix = md['tokenizer.ggml.add_space_prefix'] !== false;
-    const isGpt4oPre = tokPre === 'inkling2' || tokPre === 'gpt4o' || tokPre === 'minimax-m2' || tokPre === 'o200k' || tokPre === 'tekken-num3' || tokPre === 'pixtral';
-    const isIgnoreMerges = !!(md['tokenizer.ggml.ignore_merges'] || tokPre === 'inkling2' || tokPre === 'gpt4o' || tokPre === 'minimax-m2' || tokPre === 'llama3' || tokPre === 'llama-v3' || tokPre === 'llama-bpe' || tokPre === 'lfm2' || tokPre === 'qwen4' || tokPre === 'minicpm5' || tokPre === 'tekken' || tokPre === 'tekken-num3' || tokPre === 'pixtral');
+    const isGpt4oPre = tokPre === 'inkling2' || tokPre === 'gpt4o' || tokPre === 'llama4' || tokPre === 'joyai-llm' || tokPre === 'minimax-m2' || tokPre === 'o200k' || tokPre === 'tekken-num3' || tokPre === 'pixtral';
+    const isIgnoreMerges = !!(md['tokenizer.ggml.ignore_merges'] || tokPre === 'inkling2' || tokPre === 'gpt4o' || tokPre === 'llama4' || tokPre === 'joyai-llm' || tokPre === 'minimax-m2' || tokPre === 'llama3' || tokPre === 'llama-v3' || tokPre === 'llama-bpe' || tokPre === 'lfm2' || tokPre === 'qwen4' || tokPre === 'minicpm5' || tokPre === 'tekken' || tokPre === 'tekken-num3' || tokPre === 'pixtral');
     let _gpt4oRe = null;
     if (isGpt4oPre) {
       try {
@@ -4072,9 +4072,17 @@
             const id = tokToId.get(sym);
             if (id !== undefined) ids.push(id);
             else {
-              for (const b of u8of(sym)) {
-                const hx = '<0x' + b.toString(16).toUpperCase().padStart(2, '0') + '>';
-                if (tokToId.has(hx)) ids.push(tokToId.get(hx));
+              for (const ch of sym) {
+                const b = GPT2_U2B.get(ch);
+                if (b !== undefined) {
+                  const hx = '<0x' + b.toString(16).toUpperCase().padStart(2, '0') + '>';
+                  if (tokToId.has(hx)) ids.push(tokToId.get(hx));
+                } else {
+                  for (const ub of u8of(ch)) {
+                    const hx = '<0x' + ub.toString(16).toUpperCase().padStart(2, '0') + '>';
+                    if (tokToId.has(hx)) ids.push(tokToId.get(hx));
+                  }
+                }
               }
             }
           }
@@ -4108,6 +4116,10 @@
           const str = t.replace(/\u2581/g, ' ');
           for (const u of u8of(str)) bs.push(u);
           continue;
+        }
+        if ((ttypes && ttypes[id] === 6) || (t.length === 6 && t.startsWith('<0x') && t.endsWith('>'))) {
+          const bv = parseInt(t.slice(3, 5), 16);
+          if (!isNaN(bv) && bv >= 0 && bv < 256 && ((ttypes && ttypes[id] === 6) || !tokToId.has(GPT2_B2U[bv]))) { bs.push(bv); continue; }
         }
         for (const ch of t) {
           const b = GPT2_U2B.get(ch);
@@ -7501,7 +7513,7 @@
         let maxQD = D, maxKvD = M.kvDim || D, maxFF = M.FF || D, maxQkvR = 0, kvTotBytes = 0;
         for (let l = 0; l < L; l++) {
           const B = M.blk[l];
-          if (!B || B.rwkv || B.shortconv || B.mamba2 || B.deltanet || B.mla || B.moe || B.noAttn || B.noFfn || B.parallelAttnFfn || B.noRope || B.n1b || B.n2b || B.qGateInterleaved || B.attnGate || (B.kvSrc !== undefined && B.kvSrc >= 0) || B.pleGate || B.gB || B.uB || B.dB || !B.n1 || !B.n2) return null;
+          if (!B || B.rwkv || B.shortconv || B.mamba2 || B.deltanet || B.mla || B.moe || B.noAttn || B.noFfn || B.parallelAttnFfn || B.n1b || B.n2b || B.qGateInterleaved || B.attnGate || (B.kvSrc !== undefined && B.kvSrc >= 0) || B.pleGate || B.gB || B.uB || B.dB || !B.n1 || !B.n2) return null;
           if (!B.fusedSwiglu && !B.g) return null;
           if (B.lsc !== undefined && B.lsc !== 1) return null;
           const lhd = B.hd || M.hd, lHkv = B.H_kv || M.H_kv || H, lqD = B.qDim || D, lkvD = B.kvDim || M.kvDim || D;
@@ -7574,8 +7586,8 @@
           const rDimCfg = useSwaRope ? (M.ropeDimSwa || 0) : (M.ropeDim || 0);
           const rotDim = (rDimCfg > 0 && rDimCfg < lhd) ? rDimCfg : lhd;
           const ropeHalf = rotDim >> 1;
-          const qFlags = (M.ropeNeox ? 1 : 0) | (qnPtr ? 2 : 0) | (!M.noRope && (useSwaRope ? cosSwaPtr : cosPtr) ? 8 : 0);
-          const kFlags = (M.ropeNeox ? 1 : 0) | (knPtr ? 2 : 0) | (!M.noRope && (useSwaRope ? cosSwaPtr : cosPtr) ? 8 : 0);
+          const qFlags = (M.ropeNeox ? 1 : 0) | (qnPtr ? 2 : 0) | (!M.noRope && !B.noRope && (useSwaRope ? cosSwaPtr : cosPtr) ? 8 : 0);
+          const kFlags = (M.ropeNeox ? 1 : 0) | (knPtr ? 2 : 0) | (!M.noRope && !B.noRope && (useSwaRope ? cosSwaPtr : cosPtr) ? 8 : 0);
           layers[l] = {
             lhd: lhd, lHkv: lHkv, lqD: lqD, lkvD: lkvD, lgqa: lgqa, ff: ff, win: B.win || 0,
             sc1Bits: _fBits(M.attnScale > 0 ? M.attnScale : (1 / Math.sqrt(lhd))),
@@ -7591,7 +7603,7 @@
         const wr = {
           arenaGen: gen, M: M, D: D, L: L, H: H, V: V, vu: M.V_unpad || V, ctx: ctx,
           isGelu: M.act === 'gelu', vNorm: !!M.vNorm,
-          epsBits: _fBits(M.eps), resScBits: _fBits(M.residualScale || 1),
+          epsBits: _fBits(M.eps), postEpsBits: _fBits(M.postNormEps || M.eps), resScBits: _fBits(M.residualScale || 1),
           logitScale: M.logitScale || 1, logitSoftCap: M.logitSoftCap || 0,
           hasLogitPost: (M.logitScale > 0 && M.logitScale !== 1) || (M.logitSoftCap > 0),
           mO: { k: O.k, p1: entO.p1, p2: entO.p2, r: O.r, c: O.c },
@@ -7651,7 +7663,7 @@
         if (!wr || wr.arenaGen !== arenaGen) return false;
         syncViews();
         const f32 = cachedF32;
-        const D = wr.D, L = wr.L, H = wr.H, epsBits = wr.epsBits, resScBits = wr.resScBits;
+        const D = wr.D, L = wr.L, H = wr.H, epsBits = wr.epsBits, postEpsBits = wr.postEpsBits, resScBits = wr.resScBits;
         const xPtr = wr.xPtr, hPtr = wr.hPtr, tPtr = wr.tPtr, aPtr = wr.aPtr, gPtr = wr.gPtr, uPtr = wr.uPtr, scPtr = wr.scPtr;
         const xW = xPtr >> 2;
         if (ArrayBuffer.isView(xIn)) f32.set(xIn.length === D ? xIn : xIn.subarray(0, D), xW);
@@ -7691,7 +7703,7 @@
           const t0 = (ly.win > 0 && pos >= ly.win) ? (pos - ly.win + 1) : 0;
           ex.kv_attn_f32(qP, ly.kCachePtr, ly.vCachePtr, scPtr, aPtr, H, ly.lgqa, ly.lhd, kvD, t0, pos, ly.sc1Bits);
           _callKern(ly.mO.k, ly.mO.p1, ly.mO.p2, aPtr, tPtr, ly.mO.r, ly.mO.c);
-          if (ly.panPtr) ex.rms_f32(tPtr, ly.panPtr, tPtr, D, epsBits);
+          if (ly.panPtr) ex.rms_f32(tPtr, ly.panPtr, tPtr, D, postEpsBits);
           if (ly.obPtr) ex.vec_add_f32(tPtr, ly.obPtr, D);
           ex.add_rms_f32(xPtr, tPtr, ly.n2Ptr, hPtr, D, epsBits, resScBits);
           if (ly.fusedSwiglu) {
@@ -7705,7 +7717,7 @@
             else ex.swiglu_f32(gPtr, uPtr, gPtr, ly.ff);
           }
           _callKern(ly.mD.k, ly.mD.p1, ly.mD.p2, gPtr, tPtr, ly.mD.r, ly.mD.c);
-          if (ly.pfnPtr) ex.rms_f32(tPtr, ly.pfnPtr, tPtr, D, epsBits);
+          if (ly.pfnPtr) ex.rms_f32(tPtr, ly.pfnPtr, tPtr, D, postEpsBits);
           ex.res_add_f32(xPtr, tPtr, D, resScBits);
         }
         if (xOut) {
@@ -7722,7 +7734,7 @@
         const lW = wr.logitsPtr >> 2;
         if (ArrayBuffer.isView(logitsOut)) logitsOut.set(f32.subarray(lW, lW + vu), 0);
         else for (let i = 0; i < vu; i++) logitsOut[i] = f32[lW + i];
-        if (wr.logitScale > 0 && wr.logitScale !== 1) { const invS = 1 / wr.logitScale; for (let i = 0; i < vu; i++) logitsOut[i] *= invS; }
+        if (wr.logitScale > 0 && wr.logitScale !== 1) { const ls = wr.logitScale; for (let i = 0; i < vu; i++) logitsOut[i] *= ls; }
         if (wr.logitSoftCap > 0) { const cap = wr.logitSoftCap, inv = 1 / cap; for (let i = 0; i < vu; i++) logitsOut[i] = Math.tanh(logitsOut[i] * inv) * cap; }
         for (let i = vu; i < wr.V; i++) logitsOut[i] = -1e30;
         return -1;
@@ -8621,6 +8633,8 @@
       const isRwkv = /^rwkv/i.test(arch);
       const isInkling2 = /^inkling2/i.test(arch);
       const isQwen4Exp = /^qwen4exp/i.test(arch);
+      const isGranite = /^granite/i.test(arch);
+      const rawLogitScale = numMeta(g('logit_scale'), 1);
       const actMeta = String(g('activation') || g('feed_forward.activation') || g('hidden_act') || g('ffn_act') || '').toLowerCase();
       const actResolved = (actMeta.includes('relu2') || actMeta.includes('relu_squared') || actMeta.includes('sqr_relu')) ? 'relu2'
         : (actMeta.includes('gelu') || actMeta.includes('geglu')) ? 'gelu'
@@ -8644,9 +8658,13 @@
       const nLayersMeta = (nextnLayers > 0 && rawBlockCount > nextnLayers) ? (rawBlockCount - nextnLayers) : rawBlockCount;
       let swaPattern = null;
       if (Array.isArray(rawSwa) || ArrayBuffer.isView(rawSwa)) swaPattern = Array.from(rawSwa).map(Boolean);
-      else if (typeof rawSwa === 'number' && rawSwa > 0 && nLayersMeta > 0) {
-        swaPattern = new Array(nLayersMeta);
-        for (let li = 0; li < nLayersMeta; li++) swaPattern[li] = (li % rawSwa) < (rawSwa - 1);
+      else if (typeof rawSwa === 'number' && rawSwa > 0) {
+        if (nLayersMeta > 0) {
+          swaPattern = new Array(nLayersMeta);
+          for (let li = 0; li < nLayersMeta; li++) swaPattern[li] = (li % rawSwa) < (rawSwa - 1);
+        } else {
+          swaPattern = rawSwa;
+        }
       } else if (isMuseGlimmer && nLayersMeta > 0) {
         swaPattern = new Array(nLayersMeta);
         for (let li = 0; li < nLayersMeta; li++) swaPattern[li] = ((li + 1) % 4) !== 0;
@@ -8674,7 +8692,7 @@
         bidirectional: isBert,
         embScale: numMeta(g('embedding_scale'), isGemma ? -1 : 1),
         residualScale: numMeta(g('residual_scale'), 1),
-        logitScale: numMeta(g('logit_scale'), 1),
+        logitScale: (isGranite && rawLogitScale > 0 && rawLogitScale !== 1) ? (1 / rawLogitScale) : rawLogitScale,
         logitSoftCap: numMeta(g('final_logit_softcapping'), 0),
         act: actResolved,
         attnScale: numMeta(g('attention.scale', 'attention_scale'), isGemma4 ? 1.0 : 0),
@@ -8931,11 +8949,14 @@
     }
     return out;
   };
+  const _isSwaLayer = (cfg, l) => Array.isArray(cfg.swaPattern)
+    ? !!cfg.swaPattern[l]
+    : (cfg.swaPattern > 1 ? (((l + 1) % cfg.swaPattern) !== 0) : (cfg.isMuseGlimmer ? (((l + 1) % 4) !== 0) : (!cfg.isInkling2 && cfg.slidingWindow > 0)));
   const _inferHeadGeometry = (m, cfg, D, L) => {
     let H = cfg.heads || 0, H_kv = cfg.kvHeads || 0, hd = cfg.keyLen || 0;
     let refIdx = -1;
-    if (cfg.swaPattern) {
-      for (let i = 0; i < L; i++) { if (!cfg.swaPattern[i] && tens(m, 'blk.' + i + '.attn_q.weight')) { refIdx = i; break; } }
+    if (cfg.swaPattern || cfg.isMuseGlimmer) {
+      for (let i = 0; i < L; i++) { if (!_isSwaLayer(cfg, i) && tens(m, 'blk.' + i + '.attn_q.weight')) { refIdx = i; break; } }
     }
     if (refIdx < 0) {
       for (let i = 0; i < L; i++) {
@@ -8960,7 +8981,7 @@
     }
     if (qT && qT.shape.length === 2) {
       const qR = qT.shape[0], kR = (kT && kT.shape.length === 2) ? kT.shape[0] : 0;
-      const refSwa = !!(cfg.swaPattern && cfg.swaPattern[refIdx]);
+      const refSwa = _isSwaLayer(cfg, refIdx);
       if (!hd && qnT && qnT.n >= 2 && qnT.n <= qR && (qR % qnT.n) === 0 && (!kR || (kR % qnT.n) === 0)) hd = qnT.n;
       if (!hd && H > 0) {
         if (!refSwa && qR % H === 0) {
@@ -9013,11 +9034,12 @@
     const n2 = parallelAttnFfn ? (n2Raw || n1) : n2Raw;
     const n2b = parallelAttnFfn ? (n2Raw ? n2bRaw : n1b) : n2bRaw;
     if ((!n1 && hasAttnOrSsm) || (!n1 && !n2) || (!hasAttnOrSsm && !hasFfnOrMoe) || (hasAttnOrSsm && hasFfnOrMoe && !n2)) return null;
-    const swa = !!(cfg.swaPattern && cfg.swaPattern[i]);
-    const lhd = (swa && cfg.keyLenSwa) ? cfg.keyLenSwa : hd;
+    const isSwaLayer = _isSwaLayer(cfg, i);
+    const swa = !!(isSwaLayer && (cfg.slidingWindow > 0 || cfg.keyLenSwa > 0 || cfg.sharedKvLayers > 0 || (cfg.thetaSwa && cfg.thetaSwa !== cfg.theta)));
+    const lhd = (isSwaLayer && cfg.keyLenSwa) ? cfg.keyLenSwa : hd;
     const lHkv = (cfg.kvHeadsArr && cfg.kvHeadsArr[i] > 0) ? cfg.kvHeadsArr[i] : H_kv;
     const lqDim = H * lhd, lkvDim = lHkv * lhd;
-    const lNoRope = !!((cfg.ropeDimArr && cfg.ropeDimArr[i] === 0) || (cfg.noRopeInterval > 0 && ((i + 1) % cfg.noRopeInterval) === 0) || (cfg.isMuseGlimmer && !swa));
+    const lNoRope = !!((cfg.ropeDimArr && cfg.ropeDimArr[i] === 0) || (cfg.noRopeInterval > 0 && ((i + 1) % cfg.noRopeInterval) === 0) || (cfg.isMuseGlimmer && !isSwaLayer));
     const b = { n1: n1 || n2, n1b: n1b, n2: n2, n2b: n2b, parallelAttnFfn: parallelAttnFfn, noRope: lNoRope, swa: swa, hd: lhd, H_kv: lHkv, qDim: lqDim, kvDim: lkvDim, win: swa ? (cfg.slidingWindow || 0) : 0 };
     if (!hasAttnOrSsm) {
       b.noAttn = true;
@@ -9581,14 +9603,15 @@
         _slabMap = mySlabs;
         try {
         const p = 'blk.' + i + '.';
-        const swa = !!(cfg.swaPattern && cfg.swaPattern[i]);
-        const lhd = (swa && cfg.keyLenSwa) ? cfg.keyLenSwa : hd;
+        const isSwaLayer = _isSwaLayer(cfg, i);
+        const swa = !!(isSwaLayer && (cfg.slidingWindow > 0 || cfg.keyLenSwa > 0 || cfg.sharedKvLayers > 0 || (cfg.thetaSwa && cfg.thetaSwa !== cfg.theta) || cfg.isInkling2));
+        const lhd = (isSwaLayer && cfg.keyLenSwa) ? cfg.keyLenSwa : hd;
         const lHkv = (cfg.kvHeadsArr && cfg.kvHeadsArr[i] > 0) ? cfg.kvHeadsArr[i] : H_kv;
         const lqDim = H * lhd, lkvDim = lHkv * lhd;
         const hasHc = hcDim > 0 && !!tens(m, p + 'hc_attn_norm.weight');
         const hasFfnNorm = !!tens(m, p + 'ffn_norm.weight');
         const hasPostAttnNorm = !!tens(m, p + 'post_attention_norm.weight');
-        const inkFullAttn = !!(cfg.isInkling2 && !swa && !tens(m, p + 'attn_norm.weight'));
+        const inkFullAttn = !!(cfg.isInkling2 && !isSwaLayer && !tens(m, p + 'attn_norm.weight'));
         const [n1, n1b, n2Raw, n2bRaw, scIn, ssmIn, dnQkv, dnQkvGate] = await Promise.all([
           (hasHc || inkFullAttn) ? null : readN(p + 'attn_norm'),
           (hasHc || inkFullAttn) ? null : readF1(p + 'attn_norm.bias', D),
@@ -9604,7 +9627,7 @@
         const parallelAttnFfn = !hasHc && hasAttnOrSsm && hasFfnOrMoe && (cfg.parallelResidual === true || (cfg.parallelResidual === null && !hasFfnNorm && !hasPostAttnNorm));
         const n2 = parallelAttnFfn ? (n2Raw || n1) : n2Raw;
         const n2b = parallelAttnFfn ? (n2Raw ? n2bRaw : n1b) : n2bRaw;
-        const lNoRope = !!((cfg.ropeDimArr && cfg.ropeDimArr[i] === 0) || (cfg.noRopeInterval > 0 && ((i + 1) % cfg.noRopeInterval) === 0) || (cfg.isMuseGlimmer && !swa));
+        const lNoRope = !!((cfg.ropeDimArr && cfg.ropeDimArr[i] === 0) || (cfg.noRopeInterval > 0 && ((i + 1) % cfg.noRopeInterval) === 0) || (cfg.isMuseGlimmer && !isSwaLayer));
         const b = { n1: n1 || n2, n1b: n1b, n2: n2, n2b: n2b, parallelAttnFfn: parallelAttnFfn, noRope: lNoRope, swa: swa, hd: lhd, H_kv: lHkv, qDim: lqDim, kvDim: lkvDim, win: swa ? (cfg.slidingWindow || 0) : 0 };
         if (hasHc) {
           const [haN, haDI, haD, haI, haU, hfN, hfDI, hfD, hfI, hfU] = await Promise.all([
@@ -9930,11 +9953,13 @@
         /* 2GB超ブラウザ省メモリモード: 各層の重みは推論時に File.slice() で1層ずつ先読み・解放 */
         for (let i = 0; i < L; i++) {
           const p = 'blk.' + i + '.';
-          const swa = !!(cfg.swaPattern && cfg.swaPattern[i]);
-          const lhd = (swa && cfg.keyLenSwa) ? cfg.keyLenSwa : hd;
+          const isSwaLayer = _isSwaLayer(cfg, i);
+          const swa = !!(isSwaLayer && (cfg.slidingWindow > 0 || cfg.keyLenSwa > 0 || cfg.sharedKvLayers > 0 || (cfg.thetaSwa && cfg.thetaSwa !== cfg.theta) || cfg.isInkling2));
+          const lhd = (isSwaLayer && cfg.keyLenSwa) ? cfg.keyLenSwa : hd;
           const lHkv = (cfg.kvHeadsArr && cfg.kvHeadsArr[i] > 0) ? cfg.kvHeadsArr[i] : H_kv;
           const lqDim = H * lhd, lkvDim = lHkv * lhd;
-          const stub = { _lazy: true, swa: swa, hd: lhd, H_kv: lHkv, qDim: lqDim, kvDim: lkvDim, win: swa ? (cfg.slidingWindow || 0) : 0 };
+          const lNoRope = !!((cfg.ropeDimArr && cfg.ropeDimArr[i] === 0) || (cfg.noRopeInterval > 0 && ((i + 1) % cfg.noRopeInterval) === 0) || (cfg.isMuseGlimmer && !isSwaLayer));
+          const stub = { _lazy: true, noRope: lNoRope, swa: swa, hd: lhd, H_kv: lHkv, qDim: lqDim, kvDim: lkvDim, win: swa ? (cfg.slidingWindow || 0) : 0 };
           if (tens(m, p + 'shortconv.in_proj.weight')) {
             const scInT = tens(m, p + 'shortconv.in_proj.weight'), scConvT = tens(m, p + 'shortconv.conv.weight'), scOutT = tens(m, p + 'shortconv.out_proj.weight');
             stub.shortconv = { K: scConvT ? Math.max(1, (scConvT.n / D) | 0) : 4, inProj: { r: scInT.shape[0], c: scInT.shape[1] }, outProj: scOutT ? { r: scOutT.shape[0], c: scOutT.shape[1] } : { r: D, c: D } };
@@ -12133,7 +12158,7 @@
         if (hasLora) _applyRuntimeLoRAs(M, -1, 'lm_head', h, S.logits, D, (M.O || M.E).r);
         const vu = M.V_unpad || M.V;
         if (M.outB) for (let i = 0; i < vu; i++) S.logits[i] += M.outB[i];
-        if (M.logitScale > 0 && M.logitScale !== 1) { const invS = 1 / M.logitScale; for (let i = 0; i < vu; i++) S.logits[i] *= invS; }
+        if (M.logitScale > 0 && M.logitScale !== 1) { const ls = M.logitScale; for (let i = 0; i < vu; i++) S.logits[i] *= ls; }
         if (M.logitSoftCap > 0) { const cap = M.logitSoftCap, inv = 1 / cap; for (let i = 0; i < vu; i++) { const v = S.logits[i]; if (Number.isFinite(v)) S.logits[i] = Math.tanh(v * inv) * cap; } }
         for (let i = vu; i < M.V; i++) S.logits[i] = -1e30;
       }
@@ -17343,7 +17368,7 @@
       const _f32Tmp = new Float32Array(1), _u32Tmp = new Uint32Array(_f32Tmp.buffer);
       const _f32Bits = (v) => { _f32Tmp[0] = v; return _u32Tmp[0]; };
       const initResident = (M, resOpts) => {
-        if (!M || !M.ok || M._lazyLayers || M.hcCount > 1 || M.q4Ple || M.inkling2 || M.act === 'relu2' || M.bidirectional || M.posEmb || M.embNormW || M.nfB || M.outB || M.noRope) return null;
+        if (!M || !M.ok || M._lazyLayers || M.hcCount > 1 || M.q4Ple || M.inkling2 || M.act === 'relu2' || M.bidirectional || M.nfB || M.outB || M.noRope) return null;
         resOpts = resOpts || {};
         const D = M.D, L = M.L, H = M.H, V = M.V, FF = M.FF, ctx = M.ctx;
         const maxQDim = M.maxQDim || D, maxKvDim = M.maxKvDim || M.kvDim || D;
@@ -17361,7 +17386,7 @@
         let totalLayerWB = 0, maxLayerWB = 0;
         for (let l = 0; l < L; l++) {
           const b = M.blk[l];
-          if (!b || b.mla || b.shortconv || b.mamba2 || b.rwkv || b.noAttn || b.noFfn || b.parallelAttnFfn || b.noRope || b.qkvB || b.n1b || b.n2b || b.gB || b.uB || b.dB || (b.moe && (b.moe.noGate || (b.moe.shared && !b.moe.shared.g)))) return null;
+          if (!b || b.mla || b.shortconv || b.mamba2 || b.rwkv || b.noAttn || b.noFfn || b.parallelAttnFfn || b.qkvB || b.n1b || b.n2b || b.gB || b.uB || b.dB || (b.moe && (b.moe.noGate || (b.moe.shared && !b.moe.shared.g)))) return null;
           if (b.moe) {
             if (b.deltanet || (M.pleDim > 0) || !b.moe.router || b.moe.router.hdmd || (b.moe.shared && b.moe.shared.gateW)) return null;
             if (b.u && ((!b.g && !b.fusedSwiglu) || !b.d)) return null;
@@ -17540,6 +17565,7 @@
         const gCosSwa = M.cosSwa ? mkStgF32(M.cosSwa) : gCos;
         const gSinSwa = M.sinSwa ? mkStgF32(M.sinSwa) : gSin;
         const uRmsD = mkUniU32([D, _f32Bits(M.eps)]);
+        const uRmsPostD = (M.postNormEps && M.postNormEps !== M.eps) ? mkUniU32([D, _f32Bits(M.postNormEps)]) : uRmsD;
         const uActFfn = mkUniU32([FF, M.act === 'gelu' ? 1 : 0]);
         const bgActFfn = device.createBindGroup({ layout: _P.pipeActMul.getBindGroupLayout(0), entries: [
           { binding: 0, resource: { buffer: uActFfn } },
@@ -17648,10 +17674,10 @@
             const cCos = b.swa ? gCosSwa : gCos, cSin = b.swa ? gSinSwa : gSin;
             const rDimCfg = b.swa ? (M.ropeDimSwa || 0) : (M.ropeDim || 0);
             const rotDim = (rDimCfg > 0 && rDimCfg < lhd) ? rDimCfg : lhd;
-            const neoxBit = M.ropeNeox ? 1 : 0;
+            const neoxBit = M.ropeNeox ? 1 : 0, lRopeBit = (M.noRope || b.noRope) ? 0 : 8;
             const gQn = b.qn ? mkStgF32(b.qn) : gDummyRO;
             const gQb = b.qb ? mkStgF32(b.qb) : gDummyRO;
-            const uQHead = mkUniU32([H, lhd, rotDim, neoxBit | (b.qn ? 2 : 0) | 8 | (b.qb ? 32 : 0), lkvD, epsBits, 0, 0]);
+            const uQHead = mkUniU32([H, lhd, rotDim, neoxBit | (b.qn ? 2 : 0) | lRopeBit | (b.qb ? 32 : 0), lkvD, epsBits, 0, 0]);
             bgQHead = device.createBindGroup({ layout: _P.pipeHeadRopeKv.getBindGroupLayout(0), entries: [
               { binding: 0, resource: { buffer: uQHead } }, { binding: 1, resource: { buffer: uDyn } },
               { binding: 2, resource: { buffer: gQ } }, { binding: 3, resource: { buffer: gQn } },
@@ -17661,7 +17687,7 @@
             if (!isShared) {
               const gKn = b.kn ? mkStgF32(b.kn) : gDummyRO;
               const gKb = b.kb ? mkStgF32(b.kb) : gDummyRO;
-              const uKHead = mkUniU32([lHkv, lhd, rotDim, neoxBit | (b.kn ? 2 : 0) | 8 | 16 | (b.kb ? 32 : 0) | q8KvBit, lkvD, epsBits, 0, 0]);
+              const uKHead = mkUniU32([lHkv, lhd, rotDim, neoxBit | (b.kn ? 2 : 0) | lRopeBit | 16 | (b.kb ? 32 : 0) | q8KvBit, lkvD, epsBits, 0, 0]);
               bgKHead = device.createBindGroup({ layout: _P.pipeHeadRopeKv.getBindGroupLayout(0), entries: [
                 { binding: 0, resource: { buffer: uKHead } }, { binding: 1, resource: { buffer: uDyn } },
                 { binding: 2, resource: { buffer: gK } }, { binding: 3, resource: { buffer: gKn } },
@@ -17705,7 +17731,7 @@
           let bgPan = null, bgPfn = null, bgResAttn = bgResT, bgResFfn = bgResT, gOb = gDummyRO;
           if (b.pan) {
             const gPan = mkStgF32(b.pan);
-            bgPan = device.createBindGroup({ layout: _P.pipeRms.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uRmsD } }, { binding: 1, resource: { buffer: gT } }, { binding: 2, resource: { buffer: gPan } }, { binding: 3, resource: { buffer: gT2 } }] });
+            bgPan = device.createBindGroup({ layout: _P.pipeRms.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uRmsPostD } }, { binding: 1, resource: { buffer: gT } }, { binding: 2, resource: { buffer: gPan } }, { binding: 3, resource: { buffer: gT2 } }] });
             bgResAttn = bgResT2;
           }
           if (b.ob) {
@@ -17721,7 +17747,7 @@
           ] });
           if (b.pfn) {
             const gPfn = mkStgF32(b.pfn);
-            bgPfn = device.createBindGroup({ layout: _P.pipeRms.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uRmsD } }, { binding: 1, resource: { buffer: gT } }, { binding: 2, resource: { buffer: gPfn } }, { binding: 3, resource: { buffer: gT2 } }] });
+            bgPfn = device.createBindGroup({ layout: _P.pipeRms.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uRmsPostD } }, { binding: 1, resource: { buffer: gT } }, { binding: 2, resource: { buffer: gPfn } }, { binding: 3, resource: { buffer: gT2 } }] });
           }
           const hasPleLayer = !!(pleDim > 0 && b.pleGate && b.pleProj && gPle);
           const lscCurBits = _f32Bits(b.lsc !== undefined ? b.lsc : 1.0);
@@ -17806,7 +17832,7 @@
             }
             if (b.pfn) {
               gPfnMoeW = mkStgF32(b.pfn);
-              bgPfnMoe = device.createBindGroup({ layout: _P.pipeRms.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uRmsD } }, { binding: 1, resource: { buffer: mCur } }, { binding: 2, resource: { buffer: gPfnMoeW } }, { binding: 3, resource: { buffer: gT2 } }] });
+              bgPfnMoe = device.createBindGroup({ layout: _P.pipeRms.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uRmsPostD } }, { binding: 1, resource: { buffer: mCur } }, { binding: 2, resource: { buffer: gPfnMoeW } }, { binding: 3, resource: { buffer: gT2 } }] });
               mCur = gT2;
             }
             const uResMoe = mkUniU32([D, resScBits, _f32Bits(b.lsc !== undefined ? b.lsc : 1.0), 0]);
@@ -17840,9 +17866,9 @@
         const hasLogitPost = (M.logitScale > 0 && M.logitScale !== 1) || (M.logitSoftCap > 0);
         let bgLogitPost = null;
         if (hasLogitPost) {
-          const invSc = (M.logitScale > 0 && M.logitScale !== 1) ? (1 / M.logitScale) : 1;
+          const ls = (M.logitScale > 0 && M.logitScale !== 1) ? M.logitScale : 1;
           const cap = M.logitSoftCap > 0 ? M.logitSoftCap : 0;
-          const uLgPost = mkUniU32([V, _f32Bits(invSc), _f32Bits(cap), _f32Bits(cap > 0 ? 1 / cap : 0)]);
+          const uLgPost = mkUniU32([V, _f32Bits(ls), _f32Bits(cap), _f32Bits(cap > 0 ? 1 / cap : 0)]);
           bgLogitPost = device.createBindGroup({ layout: _P.pipeLogitPost.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uLgPost } }, { binding: 1, resource: { buffer: gLogits } }] });
         }
         const nVUnpad = (M.V_unpad > 0 && M.V_unpad <= V) ? M.V_unpad : V;
@@ -17954,16 +17980,16 @@
               const bgN1 = device.createBindGroup({ layout: _P.pipeRms.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uRmsD } }, { binding: 1, resource: { buffer: gX4 } }, { binding: 2, resource: { buffer: gN1 } }, { binding: 3, resource: { buffer: gH4 } }] });
               const bgN2 = device.createBindGroup({ layout: _P.pipeRms.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uRmsD } }, { binding: 1, resource: { buffer: gX4 } }, { binding: 2, resource: { buffer: gN2 } }, { binding: 3, resource: { buffer: gH4 } }] });
               const cCos = b.swa ? gCosSwa : gCos, cSin = b.swa ? gSinSwa : gSin;
-              const rDimCfg = b.swa ? (M.ropeDimSwa || 0) : (M.ropeDim || 0), rotDim = (rDimCfg > 0 && rDimCfg < lhd) ? rDimCfg : lhd, neoxBit = M.ropeNeox ? 1 : 0;
+              const rDimCfg = b.swa ? (M.ropeDimSwa || 0) : (M.ropeDim || 0), rotDim = (rDimCfg > 0 && rDimCfg < lhd) ? rDimCfg : lhd, neoxBit = M.ropeNeox ? 1 : 0, lRopeBit = (M.noRope || b.noRope) ? 0 : 8;
               const gQn = b.qn ? mkB4F32(b.qn) : gDummyRO;
               const gQb = b.qb ? mkB4F32(b.qb) : gDummyRO;
-              const uQHead = mkB4Uni([H, lhd, rotDim, neoxBit | (b.qn ? 2 : 0) | 8 | (b.qb ? 32 : 0), lkvD, epsBits, 0, 0]);
+              const uQHead = mkB4Uni([H, lhd, rotDim, neoxBit | (b.qn ? 2 : 0) | lRopeBit | (b.qb ? 32 : 0), lkvD, epsBits, 0, 0]);
               const bgQHead = device.createBindGroup({ layout: _P.pipeHeadRopeKv.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uQHead } }, { binding: 1, resource: { buffer: uDyn } }, { binding: 2, resource: { buffer: gQ4 } }, { binding: 3, resource: { buffer: gQn } }, { binding: 4, resource: { buffer: cCos } }, { binding: 5, resource: { buffer: cSin } }, { binding: 6, resource: { buffer: gDummyRW } }, { binding: 7, resource: { buffer: gQb } }] });
               let bgKHead = null, bgVHead = null;
               if (!isShared) {
                 const gKn = b.kn ? mkB4F32(b.kn) : gDummyRO;
                 const gKb = b.kb ? mkB4F32(b.kb) : gDummyRO;
-                const uKHead = mkB4Uni([lHkv, lhd, rotDim, neoxBit | (b.kn ? 2 : 0) | 8 | 16 | (b.kb ? 32 : 0) | q8KvBit, lkvD, epsBits, 0, 0]);
+                const uKHead = mkB4Uni([lHkv, lhd, rotDim, neoxBit | (b.kn ? 2 : 0) | lRopeBit | 16 | (b.kb ? 32 : 0) | q8KvBit, lkvD, epsBits, 0, 0]);
                 bgKHead = device.createBindGroup({ layout: _P.pipeHeadRopeKv.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uKHead } }, { binding: 1, resource: { buffer: uDyn } }, { binding: 2, resource: { buffer: gK4 } }, { binding: 3, resource: { buffer: gKn } }, { binding: 4, resource: { buffer: cCos } }, { binding: 5, resource: { buffer: cSin } }, { binding: 6, resource: { buffer: gKCache[l] } }, { binding: 7, resource: { buffer: gKb } }] });
                 const gVb = b.vb ? mkB4F32(b.vb) : gDummyRO;
                 const uVHead = mkB4Uni([lHkv, lhd, rotDim, (M.vNorm ? 4 : 0) | 16 | (b.vb ? 32 : 0) | vKvBit, lkvD, epsBits, 0, 0]);
@@ -17975,7 +18001,7 @@
               const uAttn = mkB4Uni([H, lHkv, lhd, lkvD, b.win || 0, _f32Bits(sc1), ctx, attnKvMode, tBetaBits4, tOrig4, 0, 0]);
               const bgAttn = device.createBindGroup({ layout: _P.pipeGqaAttn.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uAttn } }, { binding: 1, resource: { buffer: uDyn } }, { binding: 2, resource: { buffer: gQ4 } }, { binding: 3, resource: { buffer: gKCache[l] } }, { binding: 4, resource: { buffer: gVCache[l] } }, { binding: 5, resource: { buffer: gSc4 } }, { binding: 6, resource: { buffer: gA4 } }] });
               let bgPan = null, bgPfn = null, bgResAttn = bgResT4, bgResFfn = bgResT4, bgFusedFfnNextN1_4 = null;
-              if (b.pan) { const gPan = mkB4F32(b.pan); bgPan = device.createBindGroup({ layout: _P.pipeRms.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uRmsD } }, { binding: 1, resource: { buffer: gT4 } }, { binding: 2, resource: { buffer: gPan } }, { binding: 3, resource: { buffer: gT24 } }] }); bgResAttn = bgResT24; }
+              if (b.pan) { const gPan = mkB4F32(b.pan); bgPan = device.createBindGroup({ layout: _P.pipeRms.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uRmsPostD } }, { binding: 1, resource: { buffer: gT4 } }, { binding: 2, resource: { buffer: gPan } }, { binding: 3, resource: { buffer: gT24 } }] }); bgResAttn = bgResT24; }
               const uFusedAttn4 = mkB4Uni([D, resScBits, oneBits, epsBits, 0, 0, 0, 0]);
               const bgFusedAttnN2_4 = device.createBindGroup({ layout: _P.pipeFusedAddRms.getBindGroupLayout(0), entries: [
                 { binding: 0, resource: { buffer: uFusedAttn4 } }, { binding: 1, resource: { buffer: gX4 } },
@@ -17984,7 +18010,7 @@
               ] });
               if (!b.moe) {
                 const lsc4Bits = _f32Bits(b.lsc !== undefined ? b.lsc : 1.0);
-                if (b.pfn) { const gPfn = mkB4F32(b.pfn); bgPfn = device.createBindGroup({ layout: _P.pipeRms.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uRmsD } }, { binding: 1, resource: { buffer: gT4 } }, { binding: 2, resource: { buffer: gPfn } }, { binding: 3, resource: { buffer: gT24 } }] }); }
+                if (b.pfn) { const gPfn = mkB4F32(b.pfn); bgPfn = device.createBindGroup({ layout: _P.pipeRms.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uRmsPostD } }, { binding: 1, resource: { buffer: gT4 } }, { binding: 2, resource: { buffer: gPfn } }, { binding: 3, resource: { buffer: gT24 } }] }); }
                 if (b.lsc !== undefined) { const uResLsc4 = mkB4Uni([4 * D, resScBits, lsc4Bits, 0]); bgResFfn = device.createBindGroup({ layout: _P.pipeResAdd.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uResLsc4 } }, { binding: 1, resource: { buffer: gX4 } }, { binding: 2, resource: { buffer: b.pfn ? gT24 : gT4 } }, { binding: 3, resource: { buffer: gDummyRO } }] }); }
                 else if (b.pfn) bgResFfn = bgResT24;
                 if (!hasMoe && (l + 1 < L)) {
@@ -18035,9 +18061,9 @@
                 if (mHead4) {
                   bgNf4 = device.createBindGroup({ layout: _P.pipeRms.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uRmsD } }, { binding: 1, resource: { buffer: gX4 } }, { binding: 2, resource: { buffer: gNf } }, { binding: 3, resource: { buffer: gH4 } }] });
                   if (hasLogitPost) {
-                    const invSc = (M.logitScale > 0 && M.logitScale !== 1) ? (1 / M.logitScale) : 1;
+                    const ls = (M.logitScale > 0 && M.logitScale !== 1) ? M.logitScale : 1;
                     const cap = M.logitSoftCap > 0 ? M.logitSoftCap : 0;
-                    const uLgPost4 = mkB4Uni([4 * V, _f32Bits(invSc), _f32Bits(cap), _f32Bits(cap > 0 ? 1 / cap : 0)]);
+                    const uLgPost4 = mkB4Uni([4 * V, _f32Bits(ls), _f32Bits(cap), _f32Bits(cap > 0 ? 1 / cap : 0)]);
                     bgLogitPost4 = device.createBindGroup({ layout: _P.pipeLogitPost.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uLgPost4 } }, { binding: 1, resource: { buffer: gLogits4 } }] });
                   }
                   const gArgVal4 = mkB4(4 * 256 * 4, GPUBufferUsage.STORAGE);
@@ -18112,7 +18138,7 @@
         };
         resExtraVramBytes += ownedBytes;
         const rsObj = {
-          resId: resId, M: M, D: D, L: L, H: H, V: V, FF: FF, pleDim: pleDim, hotL: hotL, streamingLayers: hotL < L, hasDn: hasDn, hasMoe: hasMoe, maxNExp: maxNExp, maxMoeFf: maxMoeFf, isGelu: M.act === 'gelu', resScBits: resScBits, oneBits: oneBits, uRmsD: uRmsD, gDummyRO: gDummyRO, gKCache: gKCache, gVCache: gVCache,
+          resId: resId, M: M, D: D, L: L, H: H, V: V, FF: FF, pleDim: pleDim, hotL: hotL, streamingLayers: hotL < L, hasDn: hasDn, hasMoe: hasMoe, maxNExp: maxNExp, maxMoeFf: maxMoeFf, isGelu: M.act === 'gelu', resScBits: resScBits, oneBits: oneBits, uRmsD: uRmsD, uRmsPostD: uRmsPostD, gDummyRO: gDummyRO, gKCache: gKCache, gVCache: gVCache,
           kvQuant: useK8V4 ? 'k8v4' : (useQ8Kv ? 'q8' : 'f16'), vramBudgetMB: vramBudgetBytes ? Math.round(vramBudgetBytes / (1024 * 1024)) : (resOpts.vramBudgetMB > 0 ? Math.round(resOpts.vramBudgetMB) : 0), userVramBudgetB: resOpts.vramBudgetMB > 0 ? Math.floor(resOpts.vramBudgetMB * 1048576) : 0, hasGpuPle: !!(mPleModelProj && bgPleFinish), hasBatch4: !!b4, hasSpecB4: !!(b4 && b4.mHead4), hasTopK: !!bgTopK1, topKCap: topKCap, topKIds: bgTopK1 ? new Uint32Array(64) : null, topKVals: bgTopK1 ? new Float32Array(64) : null, b4: b4, owned: owned, _ownedBytes: ownedBytes, dynArr: new Uint32Array(4), pleF32: pleDim > 0 ? new Float32Array(L * pleDim) : null, _resObj: { ok: true, argmax: -1, topKCount: 0 },
           gX: gX, gH: gH, gT: gT, gT2: gT2, gK: gK, gV: gV, gDenseOut: gDenseOut, gHMoe: gHMoe, gRLogits: gRLogits, gRRead: gRRead, gMoeGu: gMoeGu, gMoeU: gMoeU, gMoeMid: gMoeMid, gMoeTmp: gMoeTmp, gMoeOut: gMoeOut, gMoeGu8: gMoeGu8, gMoeU8: gMoeU8, gMoeMid8: gMoeMid8, gMoeTmp8: gMoeTmp8, gMoeRoute8: gMoeRoute8, uMoeAct8: uMoeAct8, uMoeRed8: uMoeRed8, bgMoeSw8: bgMoeSw8, bgMoeAct8: bgMoeAct8, bgMoeRed8: bgMoeRed8, route8U32: hasMoe ? new Uint32Array(32) : null, moeSlots: moeSlots, mpf: null, slabSc: null, _slabBufs: [], _totMoeSlabB: -1,
           gPle: gPle, gPleTok: gPleTok, mPleModelProj: mPleModelProj, bgPleFinish: bgPleFinish, gLogits: gLogits, gLogitsRead: gLogitsRead, gArgBest: gArgBest, gArgRead: gArgRead, gTopKBest: gTopKBest, gTopKRead: gTopKRead, uDyn: uDyn, gDynTable: gDynTable, gXPrefill: null, capXPrefill: 0, gPlePrefill: null, capPlePrefill: 0,
@@ -18594,7 +18620,7 @@
             bgAddDual = device.createBindGroup({ layout: _P.pipeAccum.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uAdd16 } }, { binding: 1, resource: { buffer: gDense16 } }, { binding: 2, resource: { buffer: mCur } }] });
           }
           if (ly.gPfnMoeW) {
-            bgPfn = device.createBindGroup({ layout: _P.pipeRms.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: rs.uRmsD } }, { binding: 1, resource: { buffer: mCur } }, { binding: 2, resource: { buffer: ly.gPfnMoeW } }, { binding: 3, resource: { buffer: gT216 } }] });
+            bgPfn = device.createBindGroup({ layout: _P.pipeRms.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: rs.uRmsPostD || rs.uRmsD } }, { binding: 1, resource: { buffer: mCur } }, { binding: 2, resource: { buffer: ly.gPfnMoeW } }, { binding: 3, resource: { buffer: gT216 } }] });
             mCur = gT216;
           }
           const uRM = mkMUni([N * D, rs.resScBits, ly.lscBits, 0]);
@@ -18890,7 +18916,7 @@
           if (B.qn) rmsHead(cs.q, M.H, lhd, B.qn, M.eps);
           if (B.kn) rmsHead(cs.k, lHkv, lhd, B.kn, M.eps);
           if (M.vNorm) rmsHeadNoWeight(cs.v, lHkv, lhd, M.eps);
-          if (!M.noRope) { ropeAt(M, cs.q, pos, M.H, lhd, rCos, rSin); ropeAt(M, cs.k, pos, lHkv, lhd, rCos, rSin); }
+          if (!M.noRope && !B.noRope) { ropeAt(M, cs.q, pos, M.H, lhd, rCos, rSin); ropeAt(M, cs.k, pos, lHkv, lhd, rCos, rSin); }
           kvWrite(cs, l, pos, lkvD);
           kvAttn(cs, l, pos, M, lkvD, lhd, lgqa, B.win || 0);
           await pool.mvAsync(B.o, cs.a, t);
@@ -18984,7 +19010,7 @@
             if (B.qn) rmsHead(cs.q, M.H, lhd, B.qn, M.eps);
             if (B.kn) rmsHead(cs.k, lHkv, lhd, B.kn, M.eps);
             if (M.vNorm) rmsHeadNoWeight(cs.v, lHkv, lhd, M.eps);
-            if (!M.noRope) { ropeAt(M, cs.q, pos, M.H, lhd, rCos, rSin); ropeAt(M, cs.k, pos, lHkv, lhd, rCos, rSin); }
+            if (!M.noRope && !B.noRope) { ropeAt(M, cs.q, pos, M.H, lhd, rCos, rSin); ropeAt(M, cs.k, pos, lHkv, lhd, rCos, rSin); }
             kvWrite(cs, l, pos, lkvD);
             kvAttn(cs, l, pos, M, lkvD, lhd, lgqa, B.win || 0);
             for (let i = 0; i < lqD; i++) AFlat[qb + i] = cs.a[i];
@@ -21205,9 +21231,9 @@
           device.queue.writeBuffer(uX, 0, xArr.buffer, xArr.byteOffset, xArr.byteLength);
           const hasPost = (logitScale > 0 && logitScale !== 1) || (logitSoftCap > 0);
           if (hasPost) {
-            const invSc = (logitScale > 0 && logitScale !== 1) ? (1 / logitScale) : 1;
+            const ls = (logitScale > 0 && logitScale !== 1) ? logitScale : 1;
             const cap = logitSoftCap > 0 ? logitSoftCap : 0;
-            hArg.lgArr[0] = nV; hArg.lgArr[1] = _f32Bits(invSc); hArg.lgArr[2] = _f32Bits(cap); hArg.lgArr[3] = _f32Bits(cap > 0 ? 1 / cap : 0);
+            hArg.lgArr[0] = nV; hArg.lgArr[1] = _f32Bits(ls); hArg.lgArr[2] = _f32Bits(cap); hArg.lgArr[3] = _f32Bits(cap > 0 ? 1 / cap : 0);
             device.queue.writeBuffer(hArg.uLgPost, 0, hArg.lgArr);
           }
           hArg.argArr[0] = nV; hArg.argArr[1] = W.r >>> 0;
@@ -21840,8 +21866,8 @@
                     hArgGen = ioGen;
                   }
                   if (hasPost) {
-                    const invSc = (M.logitScale > 0 && M.logitScale !== 1) ? (1 / M.logitScale) : 1, cap = M.logitSoftCap > 0 ? M.logitSoftCap : 0;
-                    hArg.lgArr[0] = nV; hArg.lgArr[1] = _f32Bits(invSc); hArg.lgArr[2] = _f32Bits(cap); hArg.lgArr[3] = _f32Bits(cap > 0 ? 1 / cap : 0);
+                    const ls = (M.logitScale > 0 && M.logitScale !== 1) ? M.logitScale : 1, cap = M.logitSoftCap > 0 ? M.logitSoftCap : 0;
+                    hArg.lgArr[0] = nV; hArg.lgArr[1] = _f32Bits(ls); hArg.lgArr[2] = _f32Bits(cap); hArg.lgArr[3] = _f32Bits(cap > 0 ? 1 / cap : 0);
                     device.queue.writeBuffer(hArg.uLgPost, 0, hArg.lgArr);
                     pHead.setPipeline(_P.pipeLogitPost); pHead.setBindGroup(0, hArg.bgPost); pHead.dispatchWorkgroups(Math.ceil(nV / 64));
                   }
@@ -21908,7 +21934,7 @@
                   const lv = new Float32Array(uRead.getMappedRange(0, O.r * 4));
                   for (let i = 0; i < M.V; i++) S.logits[i] = lv[i];
                   uRead.unmap();
-                  if (M.logitScale && M.logitScale !== 1) for (let i = 0; i < M.V; i++) S.logits[i] /= M.logitScale;
+                  if (M.logitScale && M.logitScale !== 1) for (let i = 0; i < M.V; i++) S.logits[i] *= M.logitScale;
                   if (M.logitSoftCap > 0) { const c = M.logitSoftCap, ic = 1 / c; for (let i = 0; i < M.V; i++) { const v = S.logits[i]; if (Number.isFinite(v)) S.logits[i] = Math.tanh(v * ic) * c; } }
                   if (vu < M.V) for (let i = vu; i < M.V; i++) S.logits[i] = -1e30;
                 }
@@ -22869,8 +22895,8 @@
     }
   };
   /* ---- 実マルチスレッド Zero-IPC Atomics + Message-Mode 分散 V8 Sandbox + WASM SIMD128 CPU Worker プール (file:// 完全対応・32行L2タイル・Expert-Parallel 常駐) ---- */
-  const _KCODE_MAP = { f: 0, f16: 1, bf16: 2, q: 3, q8: 3, q4: 4, q5_0: 5, mxfp4: 6, nvfp4: 7, q4k: 8, q6k: 9, q5k: 10, q8_0: 11, iq4nl: 12, iq4xs: 13, iq3xxs: 14, iq3s: 15, q3k: 16, q4_1: 17, q5_1: 18, q2k: 19, iq2xxs: 20, iq2xs: 21, iq2s: 22, tq1: 23, tq2: 24 };
-  const _poolRowB1 = (k, c) => k === 'f' ? (c * 4) : (k === 'q4' ? (c >> 1) : ((k === 'q' || k === 'q8') ? c : (k === 'q4k' ? ((c >> 8) * 144) : (k === 'q5k' ? ((c >> 8) * 176) : (k === 'q6k' ? ((c >> 8) * 210) : (k === 'q3k' ? ((c >> 8) * 110) : (k === 'q2k' ? ((c >> 8) * 84) : (k === 'q5_0' ? ((c >> 5) * 22) : (k === 'q8_0' ? ((c >> 5) * 34) : (k === 'q4_1' ? ((c >> 5) * 20) : (k === 'q5_1' ? ((c >> 5) * 24) : (k === 'nvfp4' ? ((c >> 6) * 36) : (k === 'mxfp4' ? ((c >> 5) * 17) : (k === 'iq4nl' ? ((c >> 5) * 18) : (k === 'iq4xs' ? ((c >> 8) * 136) : (k === 'iq3xxs' ? ((c >> 8) * 98) : (k === 'iq3s' ? ((c >> 8) * 110) : (k === 'iq2xxs' ? ((c >> 8) * 66) : (k === 'iq2xs' ? ((c >> 8) * 74) : (k === 'iq2s' ? ((c >> 8) * 82) : (k === 'tq1' ? ((c >> 8) * 54) : (k === 'tq2' ? ((c >> 8) * 66) : (c * 2)))))))))))))))))))))));
+  const _KCODE_MAP = { f: 0, f16: 1, bf16: 2, q: 3, q8: 3, q4: 4, q5_0: 5, mxfp4: 6, nvfp4: 7, q4k: 8, q6k: 9, q5k: 10, q8_0: 11, iq4nl: 12, iq4xs: 13, iq3xxs: 14, iq3s: 15, q3k: 16, q4_1: 17, q5_1: 18, q2k: 19, iq2xxs: 20, iq2xs: 21, iq2s: 22, tq1: 23, tq2: 24, iq1s: 25, iq1m: 26, q2g64: 27 };
+  const _poolRowB1 = (k, c) => k === 'f' ? (c * 4) : (k === 'q4' ? (c >> 1) : ((k === 'q' || k === 'q8') ? c : (k === 'q4k' ? ((c >> 8) * 144) : (k === 'q5k' ? ((c >> 8) * 176) : (k === 'q6k' ? ((c >> 8) * 210) : (k === 'q3k' ? ((c >> 8) * 110) : (k === 'q2k' ? ((c >> 8) * 84) : (k === 'q5_0' ? ((c >> 5) * 22) : (k === 'q8_0' ? ((c >> 5) * 34) : (k === 'q4_1' ? ((c >> 5) * 20) : (k === 'q5_1' ? ((c >> 5) * 24) : (k === 'nvfp4' ? ((c >> 6) * 36) : (k === 'q2g64' ? ((c >> 6) * 18) : (k === 'mxfp4' ? ((c >> 5) * 17) : (k === 'iq4nl' ? ((c >> 5) * 18) : (k === 'iq4xs' ? ((c >> 8) * 136) : (k === 'iq3xxs' ? ((c >> 8) * 98) : (k === 'iq3s' ? ((c >> 8) * 110) : (k === 'iq2xxs' ? ((c >> 8) * 66) : (k === 'iq2xs' ? ((c >> 8) * 74) : (k === 'iq2s' ? ((c >> 8) * 82) : (k === 'iq1s' ? ((c >> 8) * 50) : (k === 'iq1m' ? ((c >> 8) * 56) : (k === 'tq1' ? ((c >> 8) * 54) : (k === 'tq2' ? ((c >> 8) * 66) : (c * 2))))))))))))))))))))))))));
   const createWorkerPool = (opt) => {
     opt = opt || {};
     const hasSAB = typeof SharedArrayBuffer === 'function' && typeof Atomics === 'object';
@@ -22922,9 +22948,75 @@
     const workerCode = [
       'const e8Off=0, ue4Off=1024, f16Off=2048, ioOff=264192, ioBytes=8388608, scOff=ioOff+ioBytes, scBytes=4194304, totalBytes=scOff+scBytes;',
       'const iq4Off=8554496, ksgOff=8554512, sgn8Off=8554640, iqgOff=8556688, ptq1Off=8574096;',
-      'let ex=null, mem=null, memU8=null, memI8=null, memF32=null, f16Tbl=null;',
+      'let ex=null, mem=null, memU8=null, memI8=null, memF32=null, f16Tbl=null, iq1Grid=null;',
       'let myId=0, nW=1, cI32=null, cF32=null, xSab=null, ySab=null, xF32=null, yF32=null, lastSeq=0, spinning=false;',
       'const sMap=new Map(), eMap=new Map();',
+      'const mvJsWorker=(kc,p1,xO,yO,rows,cols)=>{',
+      '  const raw=memU8, x=memF32, y=memF32, xW=xO>>2, yW=yO>>2, T=f16Tbl;',
+      '  if(kc===25){',
+      '    const nbK=cols>>8, rowB=nbK*50, G=iq1Grid;',
+      '    for(let i=0;i<rows;i++){',
+      '      let acc=0, bo=p1+i*rowB, xi=xW;',
+      '      for(let b=0;b<nbK;b++,bo+=50){',
+      '        const d=T[raw[bo]|(raw[bo+1]<<8)];',
+      '        for(let ib=0;ib<8;ib++){',
+      '          const qh=raw[bo+34+ib*2]|(raw[bo+35+ib*2]<<8), dl=d*(2*((qh>>12)&7)+1), delta=(qh&0x8000)?-0.125:0.125;',
+      '          let s1=0;',
+      '          for(let l=0;l<4;l++){ const gi=(raw[bo+2+ib*4+l]|(((qh>>(3*l))&7)<<8))*8; for(let j=0;j<8;j++) s1+=(G[gi+j]+delta)*x[xi++]; }',
+      '          acc+=dl*s1;',
+      '        }',
+      '      }',
+      '      y[yW+i]=acc;',
+      '    }',
+      '  } else if(kc===26){',
+      '    const nbK=cols>>8, rowB=nbK*56, G=iq1Grid;',
+      '    for(let i=0;i<rows;i++){',
+      '      let acc=0, bo=p1+i*rowB, xi=xW;',
+      '      for(let b=0;b<nbK;b++,bo+=56){',
+      '        const sc0=raw[bo+48]|(raw[bo+49]<<8), sc1=raw[bo+50]|(raw[bo+51]<<8), sc2=raw[bo+52]|(raw[bo+53]<<8), sc3=raw[bo+54]|(raw[bo+55]<<8);',
+      '        const d=T[(sc0>>12)|((sc1>>8)&0x00f0)|((sc2>>4)&0x0f00)|(sc3&0xf000)];',
+      '        for(let ib=0;ib<8;ib++){',
+      '          const scv=raw[bo+48+(ib>>1)*2]|(raw[bo+49+(ib>>1)*2]<<8), sh=6*(ib&1);',
+      '          const dl1=d*(2*((scv>>sh)&7)+1), dl2=d*(2*((scv>>(sh+3))&7)+1);',
+      '          const q0=bo+ib*4, qh0=raw[bo+32+ib*2], qh1=raw[bo+33+ib*2];',
+      '          const i0=(raw[q0]|((qh0<<8)&0x700))*8, i1=(raw[q0+1]|((qh0<<4)&0x700))*8, i2=(raw[q0+2]|((qh1<<8)&0x700))*8, i3=(raw[q0+3]|((qh1<<4)&0x700))*8;',
+      '          const d0=(qh0&8)?-0.125:0.125, d1=(qh0&0x80)?-0.125:0.125, d2=(qh1&8)?-0.125:0.125, d3=(qh1&0x80)?-0.125:0.125;',
+      '          let s1=0, s2=0;',
+      '          for(let j=0;j<8;j++) s1+=(G[i0+j]+d0)*x[xi++];',
+      '          for(let j=0;j<8;j++) s1+=(G[i1+j]+d1)*x[xi++];',
+      '          for(let j=0;j<8;j++) s2+=(G[i2+j]+d2)*x[xi++];',
+      '          for(let j=0;j<8;j++) s2+=(G[i3+j]+d3)*x[xi++];',
+      '          acc+=dl1*s1+dl2*s2;',
+      '        }',
+      '      }',
+      '      y[yW+i]=acc;',
+      '    }',
+      '  } else if(kc===27){',
+      '    const nb64=cols>>6, rowB=nb64*18; let i=0, base=p1; const r2=rows-1;',
+      '    for(;i<r2;i+=2,base+=rowB*2){',
+      '      let a0=0, a1=0, bo0=base, bo1=base+rowB;',
+      '      for(let b=0,xo=xW;b<nb64;b++,xo+=64,bo0+=18,bo1+=18){',
+      '        const d0=T[raw[bo0]|(raw[bo0+1]<<8)], d1=T[raw[bo1]|(raw[bo1+1]<<8)]; let s0=0, s1=0;',
+      '        for(let j=0,jo=xo;j<16;j++,jo+=4){',
+      '          const x0=x[jo], x1=x[jo+1], x2=x[jo+2], x3=x[jo+3], u=raw[bo0+2+j], v=raw[bo1+2+j];',
+      '          s0+=((u&3)-1)*x0+(((u>>2)&3)-1)*x1+(((u>>4)&3)-1)*x2+(((u>>6)&3)-1)*x3;',
+      '          s1+=((v&3)-1)*x0+(((v>>2)&3)-1)*x1+(((v>>4)&3)-1)*x2+(((v>>6)&3)-1)*x3;',
+      '        }',
+      '        a0+=d0*s0; a1+=d1*s1;',
+      '      }',
+      '      y[yW+i]=a0; y[yW+i+1]=a1;',
+      '    }',
+      '    for(;i<rows;i++,base+=rowB){',
+      '      let a0=0, bo0=base;',
+      '      for(let b=0,xo=xW;b<nb64;b++,xo+=64,bo0+=18){',
+      '        const d0=T[raw[bo0]|(raw[bo0+1]<<8)]; let s0=0;',
+      '        for(let j=0,jo=xo;j<16;j++,jo+=4){ const u=raw[bo0+2+j]; s0+=((u&3)-1)*x[jo]+(((u>>2)&3)-1)*x[jo+1]+(((u>>4)&3)-1)*x[jo+2]+(((u>>6)&3)-1)*x[jo+3]; }',
+      '        a0+=d0*s0;',
+      '      }',
+      '      y[yW+i]=a0;',
+      '    }',
+      '  }',
+      '};',
       'const callK=(kc,p1,p2,xO,yO,rows,cols)=>{',
       '  if(kc===0) ex.f32(p1,xO,yO,rows,cols);',
       '  else if(kc===1) ex.f16(p1,f16Off,xO,yO,rows,cols);',
@@ -22951,6 +23043,7 @@
       '  else if(kc===22) ex.iq2s(p1,f16Off,xO,yO,rows,cols);',
       '  else if(kc===23) ex.tq1(p1,f16Off,xO,yO,rows,cols);',
       '  else if(kc===24) ex.tq2(p1,f16Off,xO,yO,rows,cols);',
+      '  else if(kc>=25) mvJsWorker(kc,p1,xO,yO,rows,cols);',
       '};',
       'const callKB4=(kc,p1,p2,xO,yO,rows,cols)=>{',
       '  if(kc===8) ex.q4k_b4(p1,f16Off,xO,yO,rows,cols);',
@@ -23268,7 +23361,8 @@
       '    memU8=new Uint8Array(mem.buffer); memI8=new Int8Array(mem.buffer); memF32=new Float32Array(mem.buffer);',
       '    new Float32Array(mem.buffer,e8Off,256).set(m.e8m0);',
       '    new Float32Array(mem.buffer,ue4Off,256).set(m.ue4m3);',
-      '    f16Tbl=new Float32Array(mem.buffer,f16Off,65536); f16Tbl.set(m.f16);',
+      '    new Float32Array(mem.buffer,f16Off,65536).set(m.f16); f16Tbl=new Float32Array(m.f16);',
+      '    if(m.iq1g) iq1Grid=new Int8Array(m.iq1g);',
       '    memI8.set(new Int8Array(m.kv4),iq4Off); memU8.set(new Uint8Array(m.ksg),ksgOff);',
       '    memU8.set(new Uint8Array(m.iqg),iqgOff); const ptq=new Int8Array(m.ptq1);',
       '    for(let sm=0;sm<256;sm++){ for(let sj=0;sj<8;sj++) memU8[sgn8Off+sm*8+sj]=(sm&(1<<sj))?255:0; for(let tr=0;tr<5;tr++) memI8[ptq1Off+tr*256+sm]=ptq[sm*5+tr]; }',
@@ -23499,7 +23593,7 @@
               w.on('message', handleWorkerMsg);
               const aid = nextAckId++;
               inits.push(new Promise((r) => ackPending.set(aid, r)));
-              w.postMessage({ cmd: 'init', id: aid, myId: i, nW: configuredThreads, maxArena: 3072 * 1024 * 1024, wasm: _simd.wasmBytes, e8m0: E8M0_HALF, ue4m3: UE4M3_HALF, f16: f16T, kv4: KVALUES_IQ4NL, iqg: IQ_GRIDS_RAW, ksg: KSIGNS_IQ2XS, ptq1: PTQ1_LUT, ctrlSab: ctrlSab, xSab: ioSabX, ySab: ioSabY });
+              w.postMessage({ cmd: 'init', id: aid, myId: i, nW: configuredThreads, maxArena: 3072 * 1024 * 1024, wasm: _simd.wasmBytes, e8m0: E8M0_HALF, ue4m3: UE4M3_HALF, f16: f16T, kv4: KVALUES_IQ4NL, iqg: IQ_GRIDS_RAW, iq1g: IQ1S_GRID, ksg: KSIGNS_IQ2XS, ptq1: PTQ1_LUT, ctrlSab: ctrlSab, xSab: ioSabX, ySab: ioSabY });
               if (typeof w.unref === 'function') w.unref();
               workers.push(w);
             }
@@ -23524,7 +23618,7 @@
               w.onmessage = (e) => handleWorkerMsg(e.data);
               const aid = nextAckId++;
               inits.push(new Promise((r) => ackPending.set(aid, r)));
-              w.postMessage({ cmd: 'init', id: aid, myId: i, nW: configuredThreads, maxArena: 3072 * 1024 * 1024, wasm: _simd.wasmBytes, e8m0: E8M0_HALF, ue4m3: UE4M3_HALF, f16: f16T, kv4: KVALUES_IQ4NL, iqg: IQ_GRIDS_RAW, ksg: KSIGNS_IQ2XS, ptq1: PTQ1_LUT, ctrlSab: ctrlSab, xSab: ioSabX, ySab: ioSabY });
+              w.postMessage({ cmd: 'init', id: aid, myId: i, nW: configuredThreads, maxArena: 3072 * 1024 * 1024, wasm: _simd.wasmBytes, e8m0: E8M0_HALF, ue4m3: UE4M3_HALF, f16: f16T, kv4: KVALUES_IQ4NL, iqg: IQ_GRIDS_RAW, iq1g: IQ1S_GRID, ksg: KSIGNS_IQ2XS, ptq1: PTQ1_LUT, ctrlSab: ctrlSab, xSab: ioSabX, ySab: ioSabY });
               workers.push(w);
             }
           }
@@ -23553,7 +23647,7 @@
             w.onmessage = (e) => handleWorkerMsg(e.data);
             const aid = nextAckId++;
             inits.push(new Promise((r) => ackPending.set(aid, r)));
-            w.postMessage({ cmd: 'init', id: aid, myId: i, nW: configuredThreads, msgMode: true, wasm: _simd.wasmBytes, e8m0: E8M0_HALF, ue4m3: UE4M3_HALF, f16: f16T, kv4: KVALUES_IQ4NL, iqg: IQ_GRIDS_RAW, ksg: KSIGNS_IQ2XS, ptq1: PTQ1_LUT });
+            w.postMessage({ cmd: 'init', id: aid, myId: i, nW: configuredThreads, msgMode: true, wasm: _simd.wasmBytes, e8m0: E8M0_HALF, ue4m3: UE4M3_HALF, f16: f16T, kv4: KVALUES_IQ4NL, iqg: IQ_GRIDS_RAW, iq1g: IQ1S_GRID, ksg: KSIGNS_IQ2XS, ptq1: PTQ1_LUT });
             workers.push(w);
           }
           activeThreads = workers.length;
@@ -23646,8 +23740,8 @@
       if (k === 'q' || k === 'q8' || k === 'q4' || k === 'q8_0' || k === 'q5_0' || k === 'iq4nl') return (c & 31) === 0 && c <= 262144;
       if (k === 'q4_1' || k === 'q5_1') return (c & 31) === 0 && c >= 768 && c <= 262144;
       if (k === 'mxfp4') return (c & 31) === 0;
-      if (k === 'nvfp4') return (c & 63) === 0;
-      if (k === 'q4k' || k === 'q5k' || k === 'q6k' || k === 'iq4xs' || k === 'iq3xxs' || k === 'iq3s') return (c & 255) === 0 && c <= 262144;
+      if (k === 'nvfp4' || k === 'q2g64') return (c & 63) === 0;
+      if (k === 'q4k' || k === 'q5k' || k === 'q6k' || k === 'iq4xs' || k === 'iq3xxs' || k === 'iq3s' || k === 'iq1s' || k === 'iq1m') return (c & 255) === 0 && c <= 262144;
       if (k === 'q3k' || k === 'q2k' || k === 'iq2xxs' || k === 'iq2xs' || k === 'iq2s' || k === 'tq1' || k === 'tq2') return (c & 255) === 0 && c >= 768 && c <= 262144;
       return false;
     };
@@ -25800,7 +25894,7 @@
       await mvMaybeGpu(b.o, S.a, S.t, gpu, pool);
       if (M._loraMap) _applyRuntimeLoRAs(M, l, 'attn_output', S.a, S.t, lqD, D);
     }
-    if (b.pan) rms(S.t, b.pan, M.eps, S.t);
+    if (b.pan) rms(S.t, b.pan, M.postNormEps || M.eps, S.t);
     if (hasHc) {
       if (b.ob) for (let i = 0; i < D; i++) S.t[i] += b.ob[i];
       _hcCombine(S.resHc, S.t, S._hcInj, M.hcCount, D);
@@ -25881,7 +25975,7 @@
       if (!(await moeFFNAsync(S, b.moe, D, mOut, gpu, isAborted, hMoe, S.x))) return false;
       if (b.pfn2) rms(mOut, b.pfn2, M.eps, mOut);
       for (let i = 0; i < D; i++) dOut[i] += mOut[i];
-      if (b.pfn) rms(dOut, b.pfn, M.eps, dOut);
+      if (b.pfn) rms(dOut, b.pfn, M.postNormEps || M.eps, dOut);
       if (hasHc) _hcCombine(S.resHc, dOut, S._hcInj, M.hcCount, D);
       else if (resSc !== 1) for (let i = 0; i < D; i++) S.x[i] += dOut[i] * resSc;
       else for (let i = 0; i < D; i++) S.x[i] += dOut[i];
@@ -25893,7 +25987,7 @@
         mOut.fill(0);
         if (!(await moeFFNAsync(S, b.moe, D, mOut, gpu, isAborted, hMoe, S.x))) return false;
         if (b.pfn2) rms(mOut, b.pfn2, M.eps, mOut);
-        if (b.pfn) rms(mOut, b.pfn, M.eps, mOut);
+        if (b.pfn) rms(mOut, b.pfn, M.postNormEps || M.eps, mOut);
         for (let i = 0; i < D; i++) S.x[i] += mOut[i] * resSc;
       } else {
         if (!(await moeFFNAsync(S, b.moe, D, S.x, gpu, isAborted, hMoe, hasHc ? S.h : S.x))) return false;
@@ -25916,7 +26010,7 @@
         if (M._loraMap) _applyRuntimeLoRAs(M, l, 'ffn_down', S.g, S.t, ff, D);
         if (b.dB) for (let i = 0; i < D; i++) S.t[i] += b.dB[i];
       }
-      if (b.pfn) rms(S.t, b.pfn, M.eps, S.t);
+      if (b.pfn) rms(S.t, b.pfn, M.postNormEps || M.eps, S.t);
       if (hasHc) _hcCombine(S.resHc, S.t, S._hcInj, M.hcCount, D);
       else if (resSc !== 1) for (let i = 0; i < D; i++) S.x[i] += S.t[i] * resSc;
       else for (let i = 0; i < D; i++) S.x[i] += S.t[i];
@@ -25930,7 +26024,7 @@
       if (!(await _mvYield(b.d, S.g, S.t, gpu, isAborted, pool))) return false;
       if (M._loraMap) _applyRuntimeLoRAs(M, l, 'ffn_down', S.g, S.t, ff, D);
       if (b.dB) for (let i = 0; i < D; i++) S.t[i] += b.dB[i];
-      if (b.pfn) rms(S.t, b.pfn, M.eps, S.t);
+      if (b.pfn) rms(S.t, b.pfn, M.postNormEps || M.eps, S.t);
       if (hasHc) _hcCombine(S.resHc, S.t, S._hcInj, M.hcCount, D);
       else if (resSc !== 1) for (let i = 0; i < D; i++) S.x[i] += S.t[i] * resSc;
       else for (let i = 0; i < D; i++) S.x[i] += S.t[i];
@@ -25965,7 +26059,7 @@
         if (M._loraMap) _applyRuntimeLoRAs(M, l, 'ffn_down', S.g, S.t, ff, D);
         if (b.dB) for (let i = 0; i < D; i++) S.t[i] += b.dB[i];
       }
-      if (b.pfn) rms(S.t, b.pfn, M.eps, S.t);
+      if (b.pfn) rms(S.t, b.pfn, M.postNormEps || M.eps, S.t);
       if (hasHc) _hcCombine(S.resHc, S.t, S._hcInj, M.hcCount, D);
       else if (resSc !== 1) for (let i = 0; i < D; i++) S.x[i] += S.t[i] * resSc;
       else for (let i = 0; i < D; i++) S.x[i] += S.t[i];
@@ -26480,6 +26574,10 @@
     }
     if (!(await _mvYield(M.O, S.h, S.logits, gpu, isAborted, pool))) return false;
     if (M._loraMap) _applyRuntimeLoRAs(M, -1, 'lm_head', S.h, S.logits, D, M.O.r);
+    if (M.logitScale > 0 && M.logitScale !== 1) {
+      const ls = M.logitScale;
+      for (let v = 0; v < V_unpad; v++) S.logits[v] *= ls;
+    }
     if (M.logitSoftCap > 0) {
       const cap = M.logitSoftCap, invCap = 1 / cap;
       for (let v = 0; v < V_unpad; v++) S.logits[v] = cap * Math.tanh(S.logits[v] * invCap);
@@ -26587,6 +26685,8 @@
     else rowOf(M.E, id, S.x);
     if (M._loraMap) _applyRuntimeEmbedLoRA(M, id, S.x);
     if (M.embScale && M.embScale !== 1) for (let i = 0; i < D; i++) S.x[i] *= M.embScale;
+    if (M.posEmb && (pos + 1) * D <= M.posEmb.length) for (let i = 0; i < D; i++) S.x[i] += M.posEmb[pos * D + i];
+    if (M.embNormW) { if (M.embNormB) _ln(S.x, M.embNormW, M.embNormB, M.eps, S.x); else rms(S.x, M.embNormW, M.eps, S.x); }
     if (M.q4Ple && S.pleEmb) {
       await _q4PleGatherAsync(S, M, id);
     } else if (M.pleDim > 0 && M.pleProj && (M.pleReadRow || M.pleE)) {
@@ -26636,8 +26736,6 @@
       const pv = S.ple || (S.ple = new Float64Array(M.L * M.pleDim));
       _finishPle(M, S._pleTok, S.x, pv);
     }
-    if (M.posEmb && (pos + 1) * D <= M.posEmb.length) for (let i = 0; i < D; i++) S.x[i] += M.posEmb[pos * D + i];
-    if (M.embNormW) { if (M.embNormB) _ln(S.x, M.embNormW, M.embNormB, M.eps, S.x); else rms(S.x, M.embNormW, M.eps, S.x); }
     const isBrowser = typeof window !== 'undefined' && typeof document !== 'undefined';
     let lastYield = typeof performance !== 'undefined' ? performance.now() : 0;
     let nextLayerP = lazy && M.L > 0 ? M._loadLayer(0) : null;
@@ -26684,7 +26782,7 @@
       if (!(await _mvYield(O, S.h, S.logits, gpu, isAborted, pool))) return false;
       if (M._loraMap) _applyRuntimeLoRAs(M, -1, 'lm_head', S.h, S.logits, D, O.r);
       if (M.outB) for (let i = 0; i < vu; i++) S.logits[i] += M.outB[i];
-      if (M.logitScale > 0 && M.logitScale !== 1) { const invS = 1 / M.logitScale; for (let i = 0; i < vu; i++) S.logits[i] *= invS; }
+      if (M.logitScale > 0 && M.logitScale !== 1) { const ls = M.logitScale; for (let i = 0; i < vu; i++) S.logits[i] *= ls; }
       if (M.logitSoftCap > 0) { const cap = M.logitSoftCap, inv = 1 / cap; for (let i = 0; i < vu; i++) S.logits[i] = Math.tanh(S.logits[i] * inv) * cap; }
       for (let i = vu; i < M.V; i++) S.logits[i] = -1e30;
     }
@@ -26726,6 +26824,8 @@
     }
     const pos = S.pos;
     for (let i = 0; i < D; i++) S.x[i] = vec[i];
+    if (M.posEmb && (pos + 1) * D <= M.posEmb.length) for (let i = 0; i < D; i++) S.x[i] += M.posEmb[pos * D + i];
+    if (M.embNormW) { if (M.embNormB) _ln(S.x, M.embNormW, M.embNormB, M.eps, S.x); else rms(S.x, M.embNormW, M.eps, S.x); }
     const effPleId = pleTokId !== undefined ? pleTokId : ((M.q4Ple && M.q4Ple.imgTok) || (M.tok && M.tok.sp && M.tok.sp.IMG_PAD) || 0);
     if (M.q4Ple && S.pleEmb) {
       await _q4PleGatherAsync(S, M, effPleId);
@@ -26773,8 +26873,6 @@
       const pv = S.ple || (S.ple = new Float64Array(M.L * M.pleDim));
       _finishPle(M, S._pleTok, S.x, pv);
     }
-    if (M.posEmb && (pos + 1) * D <= M.posEmb.length) for (let i = 0; i < D; i++) S.x[i] += M.posEmb[pos * D + i];
-    if (M.embNormW) { if (M.embNormB) _ln(S.x, M.embNormW, M.embNormB, M.eps, S.x); else rms(S.x, M.embNormW, M.eps, S.x); }
     let nextLayerP = lazy && M.L > 0 ? M._loadLayer(0) : null;
     for (let l = 0; l < M.L; l++) {
       if (isAborted && isAborted()) return false;
@@ -26810,7 +26908,7 @@
       if (!(await _mvYield(O, S.h, S.logits, gpu, isAborted, pool))) return false;
       if (M._loraMap) _applyRuntimeLoRAs(M, -1, 'lm_head', S.h, S.logits, D, O.r);
       if (M.outB) for (let i = 0; i < vu; i++) S.logits[i] += M.outB[i];
-      if (M.logitScale > 0 && M.logitScale !== 1) { const invS = 1 / M.logitScale; for (let i = 0; i < vu; i++) S.logits[i] *= invS; }
+      if (M.logitScale > 0 && M.logitScale !== 1) { const ls = M.logitScale; for (let i = 0; i < vu; i++) S.logits[i] *= ls; }
       if (M.logitSoftCap > 0) { const cap = M.logitSoftCap, inv = 1 / cap; for (let i = 0; i < vu; i++) S.logits[i] = Math.tanh(S.logits[i] * inv) * cap; }
       for (let i = vu; i < M.V; i++) S.logits[i] = -1e30;
     }
@@ -26962,7 +27060,7 @@
             if (!(await _mvTokensExec(b.o, aBuf, cN, Tc, gpu, pool, isAborted))) { releaseCur(); return false; }
             for (let k = 0; k < cN; k++) {
               const xk = Xc.subarray(k * D, (k + 1) * D), tk = Tc.subarray(k * D, (k + 1) * D);
-              if (b.pan) rms(tk, b.pan, M.eps, tk);
+              if (b.pan) rms(tk, b.pan, M.postNormEps || M.eps, tk);
               if (b.ob) for (let i = 0; i < D; i++) xk[i] += (tk[i] + b.ob[i]) * resSc;
               else if (resSc !== 1) for (let i = 0; i < D; i++) xk[i] += tk[i] * resSc;
               else for (let i = 0; i < D; i++) xk[i] += tk[i];
@@ -27002,7 +27100,7 @@
             }
             for (let k = 0; k < cN; k++) {
               const xk = Xc.subarray(k * D, (k + 1) * D), tk = Tc.subarray(k * D, (k + 1) * D);
-              if (b.pfn) rms(tk, b.pfn, M.eps, tk);
+              if (b.pfn) rms(tk, b.pfn, M.postNormEps || M.eps, tk);
               if (resSc !== 1) for (let i = 0; i < D; i++) xk[i] += tk[i] * resSc;
               else for (let i = 0; i < D; i++) xk[i] += tk[i];
               if (b.lsc !== undefined) for (let i = 0; i < D; i++) xk[i] *= b.lsc;
@@ -27051,7 +27149,7 @@
     if (!(await _mvYield(O, S.h, S.logits, gpu, isAborted, (!gpu && M._pool) ? M._pool : null))) return false;
     if (M._loraMap) _applyRuntimeLoRAs(M, -1, 'lm_head', S.h, S.logits, D, O.r);
     if (M.outB) for (let i = 0; i < vu; i++) S.logits[i] += M.outB[i];
-    if (M.logitScale > 0 && M.logitScale !== 1) { const invS = 1 / M.logitScale; for (let i = 0; i < vu; i++) S.logits[i] *= invS; }
+    if (M.logitScale > 0 && M.logitScale !== 1) { const ls = M.logitScale; for (let i = 0; i < vu; i++) S.logits[i] *= ls; }
     if (M.logitSoftCap > 0) { const cap = M.logitSoftCap, inv = 1 / cap; for (let i = 0; i < vu; i++) S.logits[i] = Math.tanh(S.logits[i] * inv) * cap; }
     for (let i = vu; i < M.V; i++) S.logits[i] = -1e30;
     return true;
@@ -27285,7 +27383,7 @@
       if (M._loraMap) _applyRuntimeLoRAsTokens(M, l, 'attn_output', aBuf, count, lqD, TAll, D);
       for (let k = 0; k < count; k++) {
         const xk = X.subarray(k * D, (k + 1) * D), tk = TAll.subarray(k * D, (k + 1) * D);
-        if (b.pan) rms(tk, b.pan, M.eps, tk);
+        if (b.pan) rms(tk, b.pan, M.postNormEps || M.eps, tk);
         if (b.ob) for (let i = 0; i < D; i++) xk[i] += (tk[i] + b.ob[i]) * resSc;
         else if (resSc !== 1) for (let i = 0; i < D; i++) xk[i] += tk[i] * resSc;
         else for (let i = 0; i < D; i++) xk[i] += tk[i];
@@ -27366,7 +27464,7 @@
           if (hasDual) {
             if (b.pfn1) rms(dst, b.pfn1, M.eps, dst);
           } else {
-            if (b.pfn) rms(dst, b.pfn, M.eps, dst);
+            if (b.pfn) rms(dst, b.pfn, M.postNormEps || M.eps, dst);
             if (resSc !== 1) for (let i = 0; i < D; i++) xk[i] += dst[i] * resSc;
             else for (let i = 0; i < D; i++) xk[i] += dst[i];
           }
@@ -27584,10 +27682,10 @@
             if (hasDual) {
               const dk = dAll.subarray(k * D, (k + 1) * D);
               for (let i = 0; i < D; i++) dk[i] += mk[i];
-              if (b.pfn) rms(dk, b.pfn, M.eps, dk);
+              if (b.pfn) rms(dk, b.pfn, M.postNormEps || M.eps, dk);
               for (let i = 0; i < D; i++) xk[i] += dk[i] * resSc;
             } else {
-              if (b.pfn) rms(mk, b.pfn, M.eps, mk);
+              if (b.pfn) rms(mk, b.pfn, M.postNormEps || M.eps, mk);
               for (let i = 0; i < D; i++) xk[i] += mk[i] * resSc;
             }
           }
@@ -27640,7 +27738,7 @@
     if (!(await _mvYield(O, S.h, S.logits, gpu, isAborted, pool))) return false;
     if (M._loraMap) _applyRuntimeLoRAs(M, -1, 'lm_head', S.h, S.logits, D, O.r);
     if (M.outB) for (let i = 0; i < vu; i++) S.logits[i] += M.outB[i];
-    if (M.logitScale > 0 && M.logitScale !== 1) { const invS = 1 / M.logitScale; for (let i = 0; i < vu; i++) S.logits[i] *= invS; }
+    if (M.logitScale > 0 && M.logitScale !== 1) { const ls = M.logitScale; for (let i = 0; i < vu; i++) S.logits[i] *= ls; }
     if (M.logitSoftCap > 0) { const cap = M.logitSoftCap, inv = 1 / cap; for (let i = 0; i < vu; i++) S.logits[i] = Math.tanh(S.logits[i] * inv) * cap; }
     for (let i = vu; i < M.V; i++) S.logits[i] = -1e30;
     return true;
@@ -28063,7 +28161,7 @@
           if (M._loraMap) _applyRuntimeLoRAsTokens(M, l, 'attn_output', aBuf, N, lqD, TSub, D);
         }
         if (b.pan) {
-          for (let k = 0; k < N; k++) { const tk = TSub.subarray(k * D, (k + 1) * D); rms(tk, b.pan, M.eps, tk); }
+          for (let k = 0; k < N; k++) { const tk = TSub.subarray(k * D, (k + 1) * D); rms(tk, b.pan, M.postNormEps || M.eps, tk); }
         }
         if (hasHc) {
           for (let k = 0; k < N; k++) {
@@ -28166,7 +28264,7 @@
             const dst = dAll.subarray(k * D, (k + 1) * D), xk = XAct.subarray(k * D, (k + 1) * D);
             if (hasDual) { if (b.pfn1) rms(dst, b.pfn1, M.eps, dst); }
             else {
-              if (b.pfn) rms(dst, b.pfn, M.eps, dst);
+              if (b.pfn) rms(dst, b.pfn, M.postNormEps || M.eps, dst);
               if (hasHc) _hcCombine(ResHc.subarray(k * hcDim, (k + 1) * hcDim), dst, hcInjFlat.subarray(k * hc, (k + 1) * hc), hc, D);
               else if (resSc !== 1) for (let i = 0; i < D; i++) xk[i] += dst[i] * resSc;
               else for (let i = 0; i < D; i++) xk[i] += dst[i];
@@ -28397,11 +28495,11 @@
               if (hasDual) {
                 const dk = dAll.subarray(k * D, (k + 1) * D);
                 for (let i = 0; i < D; i++) dk[i] += mk[i];
-                if (b.pfn) rms(dk, b.pfn, M.eps, dk);
+                if (b.pfn) rms(dk, b.pfn, M.postNormEps || M.eps, dk);
                 if (hasHc) _hcCombine(ResHc.subarray(k * hcDim, (k + 1) * hcDim), dk, hcInjFlat.subarray(k * hc, (k + 1) * hc), hc, D);
                 else for (let i = 0; i < D; i++) xk[i] += dk[i] * resSc;
               } else {
-                if (b.pfn) rms(mk, b.pfn, M.eps, mk);
+                if (b.pfn) rms(mk, b.pfn, M.postNormEps || M.eps, mk);
                 if (hasHc) _hcCombine(ResHc.subarray(k * hcDim, (k + 1) * hcDim), mk, hcInjFlat.subarray(k * hc, (k + 1) * hc), hc, D);
                 else for (let i = 0; i < D; i++) xk[i] += mk[i] * resSc;
               }
@@ -28465,7 +28563,7 @@
     if (!(await _mvYield(O, S.h, S.logits, gpu, isAborted, pool))) return false;
     if (M._loraMap) _applyRuntimeLoRAs(M, -1, 'lm_head', S.h, S.logits, D, O.r);
     if (M.outB) for (let i = 0; i < vu; i++) S.logits[i] += M.outB[i];
-    if (M.logitScale > 0 && M.logitScale !== 1) { const invS = 1 / M.logitScale; for (let i = 0; i < vu; i++) S.logits[i] *= invS; }
+    if (M.logitScale > 0 && M.logitScale !== 1) { const ls = M.logitScale; for (let i = 0; i < vu; i++) S.logits[i] *= ls; }
     if (M.logitSoftCap > 0) { const cap = M.logitSoftCap, inv = 1 / cap; for (let i = 0; i < vu; i++) S.logits[i] = Math.tanh(S.logits[i] * inv) * cap; }
     for (let i = vu; i < M.V; i++) S.logits[i] = -1e30;
     return true;
@@ -31062,7 +31160,7 @@
                 }
                 for (let j = 0; j < txtIds.length; j++) S._pfX.set(txtFlat.subarray(j * D, (j + 1) * D), txtSlots[j] * D);
               }
-            } else if (M.E && M.E._readRowsBatch && !hasPle) {
+            } else if (M.E && M.E._readRowsBatch) {
               await M.E._readRowsBatch(promptIds, start, _pfCount, S._pfX.subarray(0, needX), embSc);
             } else {
               for (let k = 0; k < _pfCount; k++) {
@@ -31072,13 +31170,24 @@
                 const baseX = k * D;
                 if (embSc !== 1) { for (let i = 0; i < D; i++) { S.x[i] *= embSc; S._pfX[baseX + i] = S.x[i]; } }
                 else { for (let i = 0; i < D; i++) S._pfX[baseX + i] = S.x[i]; }
-                if (hasPle) {
-                  const tv = S._pleTok || (S._pleTok = new Float64Array(pleTot));
-                  if (M.pleReadRow) await M.pleReadRow(tid, tv); else rowOf(M.pleE, tid, tv);
-                  const srcP = S._gpuRes.hasGpuPle ? tv : (() => { const pv = S.ple || (S.ple = new Float64Array(pleTot)); _finishPle(M, tv, S.x, pv); return pv; })();
-                  const baseP = k * pleTot;
-                  for (let i = 0; i < pleTot; i++) pleFlat[baseP + i] = srcP[i];
-                }
+              }
+            }
+            if (M.posEmb || M.embNormW) {
+              for (let k = 0; k < _pfCount; k++) {
+                const xk = S._pfX.subarray(k * D, (k + 1) * D), pk = S.pos + k;
+                if (M.posEmb && (pk + 1) * D <= M.posEmb.length) for (let i = 0; i < D; i++) xk[i] += M.posEmb[pk * D + i];
+                if (M.embNormW) { if (M.embNormB) _ln(xk, M.embNormW, M.embNormB, M.eps, xk); else rms(xk, M.embNormW, M.eps, xk); }
+              }
+            }
+            if (hasPle) {
+              for (let k = 0; k < _pfCount; k++) {
+                const it = _seqItems ? _seqItems[k] : promptIds[start + k];
+                const tid = typeof it === 'number' ? it : (it.pleId || 0);
+                const tv = S._pleTok || (S._pleTok = new Float64Array(pleTot));
+                if (M.pleReadRow) await M.pleReadRow(tid, tv); else rowOf(M.pleE, tid, tv);
+                const srcP = S._gpuRes.hasGpuPle ? tv : (() => { const pv = S.ple || (S.ple = new Float64Array(pleTot)); _finishPle(M, tv, S._pfX.subarray(k * D, (k + 1) * D), pv); return pv; })();
+                const baseP = k * pleTot;
+                for (let i = 0; i < pleTot; i++) pleFlat[baseP + i] = srcP[i];
               }
             }
             const r = await gpu.prefillResidentAsync(S._gpuRes, S._pfX, S.pos, _pfCount, true, sampleMode || false, S.logits, pleFlat, onPrefillProgress, isAborted);
@@ -31103,8 +31212,8 @@
       }
       if (!_pfUsedBatched) {
         const effFastPrefix = _deterministic ? null : (fastPrefixOpt !== undefined ? fastPrefixOpt : opt.fastPrefix);
-        const hasSpecialBlk = Array.isArray(M.blk) && M.blk.some((b) => b && (b.parallelAttnFfn || b.noRope || b.gB || b.uB || b.dB));
-        const hasSplitOrNoGate = Array.isArray(M.blk) && M.blk.some((b) => b && (b.noAttn || b.noFfn || b.parallelAttnFfn || b.noRope || b.gB || b.uB || b.dB || (b.moe && (b.moe.noGate || (b.moe.shared && !b.moe.shared.g)))));
+        const hasSpecialBlk = Array.isArray(M.blk) && M.blk.some((b) => b && (b.parallelAttnFfn || b.gB || b.uB || b.dB));
+        const hasSplitOrNoGate = Array.isArray(M.blk) && M.blk.some((b) => b && (b.noAttn || b.noFfn || b.parallelAttnFfn || b.gB || b.uB || b.dB || (b.moe && (b.moe.noGate || (b.moe.shared && !b.moe.shared.g)))));
         const _runSeg = async (segStart, segEnd, needLogits) => {
           const segCount = segEnd - segStart;
           const effCount = _seqItems ? _seqItems.length : segCount;
@@ -31462,6 +31571,13 @@
                       const bOff = s * D;
                       if (embSc !== 1) { for (let i = 0; i < D; i++) x4[bOff + i] = S.x[i] * embSc; }
                       else { for (let i = 0; i < D; i++) x4[bOff + i] = S.x[i]; }
+                    }
+                    if (M.posEmb || M.embNormW) {
+                      for (let s = 0; s < 4; s++) {
+                        const xs = x4.subarray(s * D, (s + 1) * D), ps = S.pos + s;
+                        if (M.posEmb && (ps + 1) * D <= M.posEmb.length) for (let i = 0; i < D; i++) xs[i] += M.posEmb[ps * D + i];
+                        if (M.embNormW) { if (M.embNormB) _ln(xs, M.embNormW, M.embNormB, M.eps, xs); else rms(xs, M.embNormW, M.eps, xs); }
+                      }
                     }
                     const vOut = await gpu.verifyResidentDraft4Async(S._gpuRes, x4, S.pos);
                     if (vOut) {
@@ -41905,4 +42021,4 @@
   if (typeof module !== 'undefined' && module.exports) module.exports = CN;
 })(typeof self !== 'undefined' ? self : typeof window !== 'undefined' ? window : typeof globalThis !== 'undefined' ? globalThis : this);
 
-/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJlOTdjYjIyYzVlNTk5ZjFjNjZiYWFmZTk4MTBhM2MyNSIsImNvbnRlbnRfc2hhMjU2IjoiODhmOTk3YTMwZTgzMjQxZjE2NDVkMmM1YzJjYjE2NjE2ZjVkZWVjOWZiMmU3MmY5MWFiNDNmYTg0ZjE2MTQyMSIsImZpbGUiOiJuYW5vanNsbG0uanMiLCJmb3JtYXQiOiJuYW5vanNsbG0tcHJvdmVuYW5jZS12MSIsInB1YmxpY19rZXkiOiI2MjUzZWI0NDM4MTI5YjFlZWM5Yzc5ZjFjNTFiMmRiMzMyNzg3ZWQ0Zjg5NmE1MWY5YjRkODQ5M2U5ZWRhZmYzIiwic2lnbmF0dXJlIjoiMTM1ZGIwNjFmMTliOTFhMDY3ODhiNmFmNWJhNzZjZWY0OGVmNGM0YmQyODk3ZWMwZTU5YjQ5ZDViYjU0NWM2NDRlMGIyMTdlMDgyYmQ1NWVlYzNjMzg0MTI3ZTE0ZWIzNzAxMGRmZTEwMDRmZDUxNDlhZjRkOWViNGRiYzBmMDUifQ */
+/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJkODNiNDVlMWVmMWVjYTIyZmFmOTc5ZjU5YTA3NzgwNSIsImNvbnRlbnRfc2hhMjU2IjoiODc3YzAwN2IwYWUyYzU4M2QwOGZlMzVmNjc5ZTYwNzRkYTA3Y2FiNDQ4ZDUyMmNlMzAwYmZmNTZkMTNjMGFlNiIsImZpbGUiOiJuYW5vanNsbG0uanMiLCJmb3JtYXQiOiJuYW5vanNsbG0tcHJvdmVuYW5jZS12MSIsInB1YmxpY19rZXkiOiIwYjRlN2NhNDg3M2UyMmMzNDEyZTkyZDJjYmIxN2FkMTZiNWNlNjQ1OTI2NGI4YzYzYThkNzhiNDcyMmY2YTAwIiwic2lnbmF0dXJlIjoiNDk5ZmQ2YzJhY2YzZDNmZGE4MmEwNjhiZmJhNjQ5MjRjMTUxMDA4OGE0OGViYzVmZjUyZTUwYjIwZmZkYThmZGM0NmVjNDM2ZWRhNTYwZWRhNmEzMjc5MjUyNWY0NWMwOTVjODU5NDZhNDI3NjE5YmJiM2M0YTNjZjdhNDZiMGMifQ */

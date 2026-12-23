@@ -12,14 +12,14 @@
 
 | 領域 | 詳情 |
 | --- | --- |
-| 模型架構 | 針對未知與未來 Transformer 及混合架構的架構無關結構自動偵測（LayerNorm / RMSNorm、Parallel Attn+FFN、Dual MoE+Dense FFN、逐層 NoPE、拆分 2D / 3D MLA、綁定 K=V、QK / V-Norm、向量 LayerScale、linear / FFN / router / head 偏置），並經實測支援原生 `qwen4exp`（Hyper-Connections、QSA `kpool=4`、GDN `sigmoid`、PLE N-Gram）、Muse-Glimmer ATEM（`--reasoning off` + UTF-8 安全的 `ReasoningBudgetGuard`）、`INK2LAT2` / `CISA` 聯合 KV 潛在注意力 + `Ink2RoutingConveyor`、NVIDIA Nemotron-3.5（`nemotron_h_moe`）與 DFlash（`dflash`）、Llama 2/3/4、Mistral / Ministral-3 / Mixtral、Phi-3/4、Qwen 2/2.5/3/3.5/4、LLM-jp 4.1 Thinking、MiniCPM5 MoE、PLaMo-3、Inkling-2 / Loop、Gemma 2/3/4、DeepSeek V2/V3/R1、LFM2/2.5/3、Granite 3/4/5、PrismML `Ternary-Bonsai`（`PTQ1_0` + FWHT）、BitNet b1.58（`I2_S`）、GPT-2、BERT、RWKV（Pure-JS 與 Pure-Rust 皆支援） |
+| 模型架構 | 針對未知與未來 Transformer 及混合架構的架構無關結構自動偵測（LayerNorm / RMSNorm、Parallel Attn+FFN、Dual MoE+Dense FFN、逐層 NoPE、拆分 2D / 3D MLA、綁定 K=V、QK / V-Norm、向量 LayerScale、linear / FFN / router / head 偏置），並經實測支援 DeepSeek-V4.1（282.85 GB 7 分片 MLA+DSA+Engram+1,024 MoE）、NemoChonk-95B（MQA+Delta-Product+512 MoE）、Muse-Glimmer-30B ATEM（`--reasoning` / `--reasoning-budget` / `reasoning_effort` / `enable_thinking` + `"llama4"` / `"joyai-llm"` `\p{N}{1,3}` BPE 預分詞器 + UTF-8 安全的 `ReasoningBudgetGuard` + 無死鎖 `CompositeConstraint`，於 13.44 GB `GSQ-RCO-IQ3_S` 上以 `49/52L + Head GPU` Split-Resident 實測高達 `11.22 tok/s`）、原生 `qwen4exp`（Hyper-Connections、QSA `kpool=4`、GDN `sigmoid`、PLE N-Gram）、`INK2LAT2` / `CISA` 聯合 KV 潛在注意力 + `Ink2RoutingConveyor`、NVIDIA Nemotron-3.5（`nemotron_h_moe`、`Bolt-E4B`、`Lightning-30B`）與 GPU 常駐 `DFlash` / `DFlash-2`、Edama-petit-31B、Loyal-6GB（`qwen35`）、Llama 2/3/4、Mistral / Ministral-3 / Mixtral、Phi-3/4、Qwen 2/2.5/3/3.5/4、LLM-jp 4.1 Thinking、MiniCPM5 MoE、PLaMo-3、Inkling-2 / Loop、Gemma 2/3/4、DeepSeek V2/V3/R1、LFM2/2.5/3、Granite 3/4/5、PrismML `Ternary-Bonsai`（`PTQ1_0` + FWHT）、BitNet b1.58（`I2_S`）、GPT-2、BERT、RWKV（Pure-JS 與 Pure-Rust 皆支援） |
 | 量化（39 種 GGUF 格式） | `F32`, `F16`, `BF16`, `F8_E4M3`, `F8_E5M2`, `I8`, `Q1_0`, `Q2_0`, `Q8_0`, `Q8_1`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `Q8_K`, `IQ4_NL`, `IQ4_XS`, `IQ3_XXS`, `IQ3_S`, `IQ2_XXS`, `IQ2_XS`, `IQ2_S`, `IQ1_S`, `IQ1_M`, `TQ1_0`, `TQ2_0`, `I2_S`, `PTQ1_0`, `MXFP4`, `NVFP4`（支援伴隨 `.scale` / `.input_scale` 張量）、`FQ4_G256`, `Q2_0_g64` 等共 39 種 GGUF 量化格式（15 種可編碼 dtype + 9 種混合精度 `QUANT_RECIPES`；UEFI 原生支援 `21` 種 `#![no_std]` dtype） |
 | 格式與儲存 | `.gguf`（含多分片 `-NNNNN-of-NNNNN` 串流載入與 OPFS）、`.safetensors`、`.photon` v1 階層容器、`llama2.c .bin`、Pure-JS 與 Pure-Rust GGUF `mmproj` 視覺（`gemma4uv` / `qwen3vl_merger` / Pixtral / LFM3-VL，零外部 crate 的 PNG / BMP / PPM 解碼器）、WAV / Log-Mel 音訊 |
-| 加速與 KV 快取 | Pure-JS: 85 條延遲編譯 WebGPU WGSL 管線、42 個內嵌 WASM SIMD128 核心、無鎖 `WorkerPool`；Pure-Rust 零外部 crate 多 GPU: NVIDIA CUDA PTX 7.0（`dp4a`、SM86+ INT8 Tensor Core `mma.sync.aligned.m16n8k32`、硬體 Tensor Core MMA `m16n8k16`、非同步 `copy_stream`、拆分常駐／動態的 8 級 `CRF-LRU` MoE 顯存庫、跨層 `Q4O3` 路由預言機、CUDA Graph Capture）、Vulkan 1.1+ SPIR-V 1.3 Compute（AMD / Intel / NVIDIA）、Apple Metal MSL（macOS）、AVX-512 VNNI / AVX2+FMA+F16C / NEON DotProd；BasinKV 4.5-bit `NVFP4` 分層 KV 快取 + `SPHERE_INT4` 冷區塊索引 + CUDA `NVFP4` 延遲分片（lazy slabs）、`f16` / `q8` / `k8v4` KV 快取與 `NJKV2` SSD KV 快照 |
+| 加速與 KV 快取 | Pure-JS: 85 條延遲編譯 WebGPU WGSL 管線、42 個內嵌 WASM SIMD128 核心、無鎖 `WorkerPool`；Pure-Rust 零外部 crate 多 GPU: NVIDIA CUDA PTX 7.0（`dp4a`、全部 7 個原生 IQ 網格 PTX 7.0 核心 `IQ1_S` / `IQ1_M` / `IQ2_XXS` / `IQ2_XS` / `IQ2_S` / `IQ3_XXS` / `IQ3_S`、含雙列 AVX2 `IQ3_XXS` / `IQ4_XS` 的部分層 `Split-Resident` 零同步 GPU + 雙列 AVX2 CPU 卸載 `0..split_l` + `Head` GPU、Windows WDDM `ullAvailPageFile` 提交感知顯存治理、SM86+ INT8 Tensor Core `mma.sync.aligned.m16n8k32`、硬體 Tensor Core MMA `m16n8k16`、非同步 `copy_stream`、拆分常駐／動態的 8 級 `CRF-LRU` MoE 顯存庫、跨層 `Q4O3` 路由預言機、CUDA Graph Capture）、Vulkan 1.1+ SPIR-V 1.3 Compute（AMD / Intel / NVIDIA）、Apple Metal MSL（macOS）、AVX-512 VNNI / AVX2+FMA+F16C / NEON DotProd；零 OOM 延遲依 512-Token 分片擴展的 CPU `KvCache`（GPU 常駐層佔用 `0` CPU 位元組）+ BasinKV 4.5-bit `NVFP4` 分層 KV 快取 + `SPHERE_INT4` 冷區塊索引 + CUDA `NVFP4` 延遲分片（lazy slabs）、`f16` / `q8` / `k8v4` KV 快取與 `NJKV2` SSD KV 快照 |
 | 高階 API、訓練與 MCP | 相容 OpenAI 的 `createEngine` 與 `--serve`（Continuous Batching `GET /v1/batch/stats`、原生 `tools` / `tool_calls`、零停頓 2 秒 NVML 遙測 `/v1/telemetry`、`/betelgeuse/telemetry`、經驗證的 `POST /v1/telemetry/profile`；投機解碼套件：依插槽隔離的 `NgramModPool`、`NgramMapK4V`、`CodePhaseGate`、`DFlash-2` 2 階卷積 + 雙線性選擇器 + 2304 環形緩衝、`DSparkMarkovHead`、`SoloSpec` `3D+2`、`ChainedSpecDrafter` 與精確機率驗證）、MCP 2025-03-26 伺服器與用戶端（`--mcp-server`、`POST /mcp`、`nanojsllm mcp-server`、`createMcpClient`）、Pure-Rust QLoRA / DoRA 訓練器（`--train-lora`，AdamW + RSLoRA + LoRA+ + PEFT / GGUF 匯出）、相容 Transformers.js 的 `pipeline()`、從零訓練（`Value`, `createMicroGPT`） |
 | 模型編輯器 | 單趟及超過 2 GB 串流 `.gguf` / `.safetensors`（`F32` / `F16` / `BF16` / `FP8` + 分片）匯出、記憶體與 IndexedDB 備份（CRC32 / SHA-256）、復原／重做、15 種 dtype + 9 種配方的重新量化與 imatrix、層編輯與 `frankenmerge`、Linear / SLERP / TIES / DARE / Model Stock / DELLA 合併、SVD `extractLoRA`、`abliterate`、`inspectLoRA`、`diffModels`、可攜式 LoRA / DoRA（`finetuneLoRA`, `exportLoRA`, `applyLoRA`, `mergeLoRAs`, `resizeLoRA`）與非破壞性執行期 Multi-LoRA / DoRA 熱疊加 |
 | 多模型與即時媒體 | 離線混合 RAG（BM25 + Dense + RRF + 資料夾載入器）、O(1) LRU 語意快取、投機解碼、多模型載入器、自適應副本池、Model Council（`createModelCouncil`）、語音輸入 / WAV 錄音 / TTS / 攝影機（`createLiveMedia`） |
-| 安全性 | 解析前拒絕 `.pt` / `.pkl`、AES-256-GCM 模型加密、5 層提示詞／RAG／工具注入屏障（`createInjectionBarrier`）、域隔離 `runJsSandboxAsync`、PII 隱私防火牆（`createPrivacyFirewall`）、防符號連結劫持的依使用者隔離 `EndpointRegistryGuard`、56 項缺陷對抗式紅隊安全強化、強化的 `nanojsllm serve` / MCP / Pure-Rust 工作區（阻擋符號連結、ADS 與保留裝置名稱、受限沙箱、本機回環 SSRF / CRLF 防護、僅限 HTTPS 的原子更新）以及 PE32+ / GPT / FAT32 / SHA-256 UEFI 驗證（[`SECURITY.md`](../SECURITY.md)） |
+| 安全性 | 解析前拒絕 `.pt` / `.pkl`、AES-256-GCM 模型加密、5 層提示詞／RAG／工具注入屏障（`createInjectionBarrier`）、域隔離 `runJsSandboxAsync`、PII 隱私防火牆（`createPrivacyFirewall`）、防符號連結劫持的依使用者隔離 `EndpointRegistryGuard`、91 項缺陷多輪對抗式紅隊稽核強化（含 CUDA 裝置指標對齊／空指標守衛、CPUID 遮罩批次 SIMD、`KvCache::copy_prefix_from` 陳舊 KV 截斷、跨 `mem.grow` 的獨立 JS 堆積 `f16Tbl`）、強化的 `nanojsllm serve` / MCP / Pure-Rust 工作區（阻擋符號連結、ADS 與保留裝置名稱、受限沙箱、本機回環 SSRF / CRLF 防護、僅限 HTTPS 的原子更新）以及 PE32+ / GPT / FAT32 / SHA-256 UEFI 驗證（[`SECURITY.md`](../SECURITY.md)） |
 
 ## 快速開始
 
@@ -121,8 +121,8 @@ npm run build
 ## 測試與效能基準
 
 ```bash
-cargo test --manifest-path shell/Cargo.toml  # 109 項純 Rust 單元與文件測試（97 lib + 11 bin + 1 doc，RUSTFLAGS="-D warnings" 下零警告，0 Node）
-cargo test --manifest-path uefi/Cargo.toml   # 12 項 #![no_std] 裸機 UEFI 測試（21 種 #![no_std] dtype、SIMD/GPU/Input/USB/PS2/engine/driver，零警告）
+cargo test --manifest-path shell/Cargo.toml  # 113 項純 Rust 單元與文件測試（101 lib + 11 bin + 1 doc，RUSTFLAGS="-D warnings" 下零警告，0 Node）
+cargo test --manifest-path uefi/Cargo.toml   # 13 項 #![no_std] 裸機 UEFI 測試（21 種 #![no_std] dtype、SIMD/GPU/Input/USB/PS2/ATEM/engine/driver，零警告）
 npm test                                     # 129 套 JS 測試套件 + 126 項匯出靜態繫結檢查 + 85 條延遲編譯 WGSL 管線 + MCP 測試
 npm run test:diff                            # 三層跨執行期 Golden Logits 差分驗證（js_vs_rust=3.13e-6, js_vs_uefi=4.53e-6, rust_vs_uefi=2.90e-6）
 npm run verify:bindings                      # CJS / ESM / 子路徑 / d.ts / WGSL 靜態繫結檢查
@@ -144,10 +144,10 @@ npm run verify:watermark                     # 29 個檔案（53 層）Ed25519 �
 
 全部 29 個原始碼／HTML 檔案（53 層）與 3 個內附模型（9 層）均內嵌被動式 ASCII Ed25519 浮水印（`PROVENANCE.json`）：
 
-- 版本: `v2.0.0`（`2026-12-22`，請參閱 [`RELEASE_NOTES.md`](../RELEASE_NOTES.md)、[`CHANGELOG.md`](../CHANGELOG.md) 與 [`VERIFIED_MODELS.md`](../VERIFIED_MODELS.md)）
+- 版本: `v2.0.0`（`2026-12-23`，請參閱 [`RELEASE_NOTES.md`](../RELEASE_NOTES.md)、[`CHANGELOG.md`](../CHANGELOG.md) 與 [`VERIFIED_MODELS.md`](../VERIFIED_MODELS.md)）
 - 作者: `kk9287lo`（又名 `Phoenix_APT`）
-- Build ID: `e97cb22c5e599f1c66baafe9810a3c25`
-- Ed25519 公鑰: `6253eb4438129b1eec9c79f1c51b2db332787ed4f896a51f9b4d8493e9edaff3`
+- Build ID: `d83b45e1ef1eca22faf979f59a077805`
+- Ed25519 公鑰: `0b4e7ca4873e22c3412e92d2cbb17ad16b5ce6459264b8c63a8d78b4722f6a00`
 
 ## 贊助支持
 

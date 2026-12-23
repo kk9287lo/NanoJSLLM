@@ -231,17 +231,30 @@ impl<'a> Reader<'a> {
                 } else if (key == "tokenizer.ggml.token_type"
                     || key == "tokenizer.ggml.merges"
                     || key.ends_with(".rope.dimension_count")
+                    || key.ends_with(".rope.dimension_count_swa")
                     || key.ends_with(".attention.key_length")
+                    || key.ends_with(".attention.value_length")
                     || key.ends_with(".attention.head_count_kv")
-                    || key.ends_with(".attention.head_count"))
-                    && matches!(ety, 2 | 3 | 4 | 5 | 10)
+                    || key.ends_with(".attention.head_count")
+                    || key.ends_with(".attention.sliding_window_pattern"))
+                    && matches!(ety, 0 | 1 | 2 | 3 | 4 | 5 | 7 | 10 | 11)
                 {
-                    let min_sz = if matches!(ety, 2 | 3) { 2 } else if ety == 10 { 8 } else { 4 };
+                    let min_sz = match ety {
+                        0 | 1 | 7 => 1,
+                        2 | 3 => 2,
+                        10 | 11 => 8,
+                        _ => 4,
+                    };
                     let mut v = Vec::with_capacity(len.min(rem / min_sz));
                     for _ in 0..len {
                         let val = match ety {
-                            2 | 3 => self.u16()? as u32,
+                            0 | 7 => self.u8()? as u32,
+                            1 => (self.u8()? as i8).max(0) as u32,
+                            2 => self.u16()? as u32,
+                            3 => (self.u16()? as i16).max(0) as u32,
+                            5 => self.i32()?.max(0) as u32,
                             10 => self.u64()? as u32,
+                            11 => (self.u64()? as i64).max(0) as u32,
                             _ => self.u32()?,
                         };
                         v.push(val);
@@ -298,12 +311,302 @@ pub struct BareTokenizer {
     pub eos_id: u32,
     pub extra_eos: Vec<u32>,
     pub is_gpt2_bpe: bool,
+    pub tok_pre: String,
+    pub ignore_merges: bool,
+    pub is_gpt4o_pre: bool,
+    pub num3_mode: bool,
+    pub byte_fallback_ids: [Option<u32>; 256],
     pub add_bos: bool,
     pub add_space_prefix: bool,
     pub chat_template: String,
     pub arch: String,
     byte_to_unicode: [char; 256],
     unicode_to_byte: BTreeMap<char, u8>,
+}
+
+/// O(1) reverse lookup from GPT-2 byte-level BPE Unicode char back to raw byte `0x00..=0xFF`.
+pub fn gpt2_char_to_byte(ch: char) -> Option<u8> {
+    let u = ch as u32;
+    if (0x21..=0x7E).contains(&u) || (0xA1..=0xAC).contains(&u) || (0xAE..=0xFF).contains(&u) {
+        Some(u as u8)
+    } else if (256..256 + 33).contains(&u) {
+        Some((u - 256) as u8)
+    } else if (256 + 33..256 + 67).contains(&u) {
+        Some((u - 256 - 33 + 0x7F) as u8)
+    } else if u == 256 + 67 {
+        Some(0xAD)
+    } else {
+        None
+    }
+}
+
+#[inline]
+fn is_unicode_mark(c: char) -> bool {
+    let u = c as u32;
+    matches!(
+        u,
+        0x0300..=0x036F
+            | 0x0483..=0x0489
+            | 0x0591..=0x05BD
+            | 0x05BF
+            | 0x05C1..=0x05C2
+            | 0x05C4..=0x05C5
+            | 0x05C7
+            | 0x0610..=0x061A
+            | 0x064B..=0x065F
+            | 0x0670
+            | 0x06D6..=0x06DC
+            | 0x06DF..=0x06E4
+            | 0x06E7..=0x06E8
+            | 0x06EA..=0x06ED
+            | 0x0711
+            | 0x0730..=0x074A
+            | 0x07A6..=0x07B0
+            | 0x07EB..=0x07F3
+            | 0x0816..=0x082D
+            | 0x0859..=0x085B
+            | 0x08D3..=0x0903
+            | 0x093A..=0x094F
+            | 0x0951..=0x0957
+            | 0x0962..=0x0963
+            | 0x0981..=0x0983
+            | 0x09BC..=0x09CD
+            | 0x09D7
+            | 0x09E2..=0x09E3
+            | 0x0A01..=0x0A83
+            | 0x0ABC..=0x0ACD
+            | 0x0AE2..=0x0AE3
+            | 0x0B01..=0x0B57
+            | 0x0B62..=0x0B63
+            | 0x0B82..=0x0BD7
+            | 0x0C00..=0x0C63
+            | 0x0C81..=0x0CE3
+            | 0x0D00..=0x0DF3
+            | 0x0E31
+            | 0x0E34..=0x0E3A
+            | 0x0E47..=0x0E4E
+            | 0x0EB1
+            | 0x0EB4..=0x0ECD
+            | 0x0F18..=0x0F19
+            | 0x0F35..=0x0F39
+            | 0x0F3E..=0x0F3F
+            | 0x0F71..=0x0FBC
+            | 0x0FC6
+            | 0x102B..=0x103E
+            | 0x1056..=0x109D
+            | 0x1712..=0x17D3
+            | 0x17DD
+            | 0x180B..=0x180F
+            | 0x1885..=0x1886
+            | 0x18A9
+            | 0x1AB0..=0x1AFF
+            | 0x1DC0..=0x1DFF
+            | 0x20D0..=0x20FF
+            | 0x302A..=0x302F
+            | 0x3099..=0x309A
+            | 0xA66F..=0xA67D
+            | 0xA69E..=0xA69F
+            | 0xFE00..=0xFE0F
+            | 0xFE20..=0xFE2F
+    )
+}
+
+#[inline]
+fn is_bpe_nl(c: char) -> bool {
+    c == '\r' || c == '\n'
+}
+
+#[inline]
+fn is_bpe_num(c: char) -> bool {
+    c.is_numeric()
+}
+
+#[inline]
+fn is_bpe_letter(c: char) -> bool {
+    !c.is_numeric() && (c.is_alphabetic() || is_unicode_mark(c))
+}
+
+#[inline]
+fn match_contraction_chars(chars: &[(usize, char)], idx: usize) -> Option<usize> {
+    if idx + 1 >= chars.len() || chars[idx].1 != '\'' {
+        return None;
+    }
+    let c1 = chars[idx + 1].1.to_ascii_lowercase();
+    if idx + 2 < chars.len() {
+        let c2 = chars[idx + 2].1.to_ascii_lowercase();
+        if (c1 == 'r' && c2 == 'e') || (c1 == 'v' && c2 == 'e') || (c1 == 'l' && c2 == 'l') {
+            return Some(3);
+        }
+    }
+    if matches!(c1, 's' | 't' | 'm' | 'd') {
+        return Some(2);
+    }
+    None
+}
+
+/// `#![no_std]` GPT-4o / Llama-4 / JoyAI / Llama-3 / Qwen2 / GPT-2 BPE pre-tokenizer.
+fn pretokenize_bpe<'a>(
+    text: &'a str,
+    is_gpt4o_pre: bool,
+    num3_mode: bool,
+    allow_space_num: bool,
+) -> Vec<&'a str> {
+    if text.is_empty() {
+        return Vec::new();
+    }
+    let chars: Vec<(usize, char)> = text.char_indices().collect();
+    let n = chars.len();
+    let byte_at = |idx: usize| -> usize {
+        if idx < n { chars[idx].0 } else { text.len() }
+    };
+    let is_punct = |c: char| !c.is_whitespace() && !is_bpe_letter(c) && !is_bpe_num(c);
+
+    let mut out: Vec<&'a str> = Vec::new();
+    let mut i = 0usize;
+    while i < n {
+        let (b_i, c0) = chars[i];
+        if is_gpt4o_pre {
+            // 1. [^\r\n\p{L}\p{N}]?[\p{L}\p{M}]+(?i:'s|'t|'re|'ve|'m|'ll|'d)? (with o200k camelCase split)
+            let w_start = if is_bpe_letter(c0) {
+                Some(i)
+            } else if !is_bpe_nl(c0)
+                && !is_bpe_letter(c0)
+                && !is_bpe_num(c0)
+                && i + 1 < n
+                && is_bpe_letter(chars[i + 1].1)
+            {
+                Some(i + 1)
+            } else {
+                None
+            };
+            if let Some(ws) = w_start {
+                let mut j = ws;
+                while j < n && is_bpe_letter(chars[j].1) && chars[j].1.is_uppercase() {
+                    j += 1;
+                }
+                let lower_start = j;
+                while j < n && is_bpe_letter(chars[j].1) && !chars[j].1.is_uppercase() {
+                    j += 1;
+                }
+                if j == lower_start {
+                    j = ws;
+                    while j < n && is_bpe_letter(chars[j].1) && chars[j].1.is_uppercase() {
+                        j += 1;
+                    }
+                    while j < n && is_bpe_letter(chars[j].1) && !chars[j].1.is_uppercase() {
+                        j += 1;
+                    }
+                }
+                if let Some(clen) = match_contraction_chars(&chars, j) {
+                    j += clen;
+                }
+                out.push(&text[b_i..byte_at(j)]);
+                i = j;
+                continue;
+            }
+        } else {
+            // 1. Standalone ASCII contractions (?i:'s|'t|'re|'ve|'m|'ll|'d)
+            if let Some(clen) = match_contraction_chars(&chars, i) {
+                let j = i + clen;
+                out.push(&text[b_i..byte_at(j)]);
+                i = j;
+                continue;
+            }
+            // 2. [^\r\n\p{L}\p{N}]?[\p{L}\p{M}]+
+            let w_start = if is_bpe_letter(c0) {
+                Some(i)
+            } else if !is_bpe_nl(c0)
+                && !is_bpe_letter(c0)
+                && !is_bpe_num(c0)
+                && i + 1 < n
+                && is_bpe_letter(chars[i + 1].1)
+            {
+                Some(i + 1)
+            } else {
+                None
+            };
+            if let Some(ws) = w_start {
+                let mut j = ws + 1;
+                while j < n && is_bpe_letter(chars[j].1) {
+                    j += 1;
+                }
+                out.push(&text[b_i..byte_at(j)]);
+                i = j;
+                continue;
+            }
+        }
+
+        // Digits: \p{N}{1,3} when num3_mode, else  ?\p{N}+ (classic GPT-2) or \p{N}+ (Qwen2)
+        let d_start = if is_bpe_num(c0) {
+            Some(i)
+        } else if allow_space_num && c0 == ' ' && i + 1 < n && is_bpe_num(chars[i + 1].1) {
+            Some(i + 1)
+        } else {
+            None
+        };
+        if let Some(ds) = d_start {
+            let mut j = ds + 1;
+            let max_j = if num3_mode { (ds + 3).min(n) } else { n };
+            while j < max_j && is_bpe_num(chars[j].1) {
+                j += 1;
+            }
+            out.push(&text[b_i..byte_at(j)]);
+            i = j;
+            continue;
+        }
+
+        // Punctuation:  ?[^\s\p{L}\p{N}]+[\r\n/]*
+        let p_start = if is_punct(c0) {
+            Some(i)
+        } else if c0 == ' ' && i + 1 < n && is_punct(chars[i + 1].1) {
+            Some(i + 1)
+        } else {
+            None
+        };
+        if let Some(ps) = p_start {
+            let mut j = ps + 1;
+            while j < n && is_punct(chars[j].1) {
+                j += 1;
+            }
+            while j < n && (is_bpe_nl(chars[j].1) || (is_gpt4o_pre && chars[j].1 == '/')) {
+                j += 1;
+            }
+            out.push(&text[b_i..byte_at(j)]);
+            i = j;
+            continue;
+        }
+
+        // Whitespace: \s*[\r\n]+ | \s+(?!\S) | \s+
+        if c0.is_whitespace() {
+            let mut ws_end = i + 1;
+            while ws_end < n && chars[ws_end].1.is_whitespace() {
+                ws_end += 1;
+            }
+            let mut last_nl = None;
+            for (k, &(_, ch)) in chars.iter().enumerate().take(ws_end).skip(i) {
+                if is_bpe_nl(ch) {
+                    last_nl = Some(k);
+                }
+            }
+            let j = if let Some(lnl) = last_nl {
+                lnl + 1
+            } else if ws_end == n {
+                n
+            } else if ws_end - i > 1 {
+                ws_end - 1
+            } else {
+                ws_end
+            };
+            out.push(&text[b_i..byte_at(j)]);
+            i = j;
+            continue;
+        }
+
+        // Safety progress guarantee
+        out.push(&text[b_i..byte_at(i + 1)]);
+        i += 1;
+    }
+    out
 }
 
 fn build_gpt2_byte_maps() -> ([char; 256], BTreeMap<char, u8>) {
@@ -410,7 +713,8 @@ impl BareTokenizer {
         for (i, t) in tokens.iter().enumerate() {
             token_to_id.insert(t.clone(), i as u32);
             let tt = ttypes.get(i).copied().unwrap_or(1);
-            if compact_nb == 0 && (tt == 3 || tt == 4) && t.len() >= 2 && t.len() <= 48 {
+            let is_hex_byte = t.len() == 6 && t.starts_with("<0x") && t.ends_with('>');
+            if compact_nb == 0 && !is_hex_byte && (tt == 3 || tt == 4) && t.len() >= 2 && t.len() <= 48 {
                 let tl = t.to_ascii_lowercase();
                 let is_placeholder = tl.contains("unused")
                     || tl.contains("reserved")
@@ -422,11 +726,30 @@ impl BareTokenizer {
                 }
             }
         }
+        let mut byte_fallback_ids = [None; 256];
+        for b in 0..256usize {
+            let hex_up = format!("<0x{:02X}>", b);
+            if let Some(&id) = token_to_id.get(&hex_up) {
+                byte_fallback_ids[b] = Some(id);
+            } else {
+                let hex_lo = format!("<0x{:02x}>", b);
+                if let Some(&id) = token_to_id.get(&hex_lo) {
+                    byte_fallback_ids[b] = Some(id);
+                }
+            }
+        }
         // Always preserve critical chat/control special tokens even without token_type or >256 cap
         let mut core_specials: Vec<(String, u32)> = Vec::new();
         for ctl in [
             "<|im_start|>",
             "<|im_end|>",
+            "<|begin_of_text|>",
+            "<|end_of_text|>",
+            "<|eot|>",
+            "<|eom|>",
+            "<|start|>",
+            "<|message|>",
+            "<|thought|>",
             "<|start_header_id|>",
             "<|end_header_id|>",
             "<|eot_id|>",
@@ -477,11 +800,65 @@ impl BareTokenizer {
             }
         }
 
-        let model_kind = meta
-            .get("tokenizer.ggml.model")
+        let tok_pre = meta
+            .get("tokenizer.ggml.pre")
             .and_then(|v| v.as_str())
-            .unwrap_or("llama");
-        let is_gpt2_bpe = model_kind == "gpt2" || (!merges.is_empty() && model_kind != "llama");
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let model_kind_opt = meta.get("tokenizer.ggml.model").and_then(|v| v.as_str());
+        let is_gpt2_bpe = match model_kind_opt {
+            Some(mk) => {
+                mk.eq_ignore_ascii_case("gpt2")
+                    || (!merges.is_empty() && !mk.eq_ignore_ascii_case("llama"))
+            }
+            None => !merges.is_empty() || !tok_pre.is_empty(),
+        };
+        let is_gpt4o_pre = matches!(
+            tok_pre.as_str(),
+            "llama4" | "joyai-llm" | "inkling2" | "gpt4o" | "o200k" | "minimax-m2" | "tekken-num3" | "pixtral"
+        );
+        let num3_mode = matches!(
+            tok_pre.as_str(),
+            "llama4"
+                | "joyai-llm"
+                | "inkling2"
+                | "gpt4o"
+                | "o200k"
+                | "minimax-m2"
+                | "llama3"
+                | "llama-v3"
+                | "llama-bpe"
+                | "deepseek-v3"
+                | "deepseek-r1"
+                | "tekken-num3"
+                | "pixtral"
+                | "minicpm5"
+                | "qwen3"
+                | "qwen35"
+                | "qwen4"
+        );
+        let ignore_merges = match meta.get("tokenizer.ggml.ignore_merges") {
+            Some(MetaVal::Bool(b)) => *b,
+            Some(v) if v.as_usize().is_some() => v.as_usize() != Some(0),
+            _ => matches!(
+                tok_pre.as_str(),
+                "inkling2"
+                    | "gpt4o"
+                    | "llama4"
+                    | "joyai-llm"
+                    | "minimax-m2"
+                    | "o200k"
+                    | "llama3"
+                    | "llama-v3"
+                    | "llama-bpe"
+                    | "lfm2"
+                    | "qwen4"
+                    | "minicpm5"
+                    | "tekken"
+                    | "tekken-num3"
+                    | "pixtral"
+            ),
+        };
         let bos_id = meta.get("tokenizer.ggml.bos_token_id").and_then(|v| v.as_usize()).unwrap_or(1) as u32;
         let eos_id = meta.get("tokenizer.ggml.eos_token_id").and_then(|v| v.as_usize()).unwrap_or(2) as u32;
         let add_bos = match meta.get("tokenizer.ggml.add_bos_token") {
@@ -502,6 +879,8 @@ impl BareTokenizer {
         for stop_tok in [
             "<|im_end|>",
             "<|eot_id|>",
+            "<|eot|>",
+            "<|end_of_text|>",
             "<end_of_turn>",
             "<turn|>",
             "<|end|>",
@@ -529,6 +908,11 @@ impl BareTokenizer {
             eos_id,
             extra_eos,
             is_gpt2_bpe,
+            tok_pre,
+            ignore_merges,
+            is_gpt4o_pre,
+            num3_mode,
+            byte_fallback_ids,
             add_bos,
             add_space_prefix,
             chat_template,
@@ -549,7 +933,61 @@ impl BareTokenizer {
     }
 
     pub fn format_chat(&self, system: &str, user: &str) -> String {
+        self.format_chat_turns(system, &[], user)
+    }
+
+    pub fn format_chat_turns(&self, system: &str, history: &[(&str, &str)], user: &str) -> String {
         let tpl = self.chat_template.as_str();
+        let is_muse = self.arch == "muse-glimmer"
+            || self.arch == "muse_glimmer"
+            || tpl.contains("Valid recipients")
+            || (tpl.contains("<|message|>") && tpl.contains("<|eot|>"));
+        if is_muse {
+            if tpl.contains("<|thought|>") {
+                let mut out = String::new();
+                if !system.is_empty() {
+                    out.push_str(&format!("<|start|>system<|message|>{}<|eot|>", system));
+                }
+                for &(role, msg) in history {
+                    if role == "assistant" {
+                        out.push_str(&format!(
+                            "<|start|>assistant<|message|><|thought|>\n\n<|message|>{}<|eot|>",
+                            msg
+                        ));
+                    } else {
+                        out.push_str(&format!("<|start|>user<|message|>{}<|eot|>", msg));
+                    }
+                }
+                out.push_str(&format!(
+                    "<|start|>user<|message|>{}<|eot|><|start|>assistant<|message|><|thought|>\n\n<|message|>",
+                    user
+                ));
+                return out;
+            }
+            let sys_body = if system.is_empty() {
+                String::from(
+                    "You are an open source large language model trained by Meta Superintelligence Labs\n\nKnowledge cutoff: 2026-02-28.\n\nReasoning strength: 0.\n\n# Valid recipients: \"self\", \"commentary\", \"user\".",
+                )
+            } else {
+                format!(
+                    "You are an open source large language model trained by Meta Superintelligence Labs\n\nKnowledge cutoff: 2026-02-28.\n\n{}\n\nReasoning strength: 0.\n\n# Valid recipients: \"self\", \"commentary\", \"user\".",
+                    system
+                )
+            };
+            let mut out = format!("<|start|>system<|message|>{}<|eot|>", sys_body);
+            for &(role, msg) in history {
+                if role == "assistant" {
+                    out.push_str(&format!("<|start|>assistant to=user<|message|>{}<|eot|>", msg));
+                } else {
+                    out.push_str(&format!("<|start|>user<|message|>{}<|eot|>", msg));
+                }
+            }
+            out.push_str(&format!(
+                "<|start|>user<|message|>{}<|eot|><|start|>assistant to=user<|message|>",
+                user
+            ));
+            return out;
+        }
         if tpl.contains("<|im_start|>") || self.token_to_id.contains_key("<|im_start|>") {
             if system.is_empty() {
                 return format!("<|im_start|>user\n{}<|im_end|>\n<|im_start|>assistant\n", user);
@@ -672,32 +1110,57 @@ impl BareTokenizer {
             return;
         }
         if self.is_gpt2_bpe {
-            let mut syms: Vec<String> = Vec::with_capacity(text.len());
-            for &b in text.as_bytes() {
-                let mut s = String::new();
-                s.push(self.byte_to_unicode[b as usize]);
-                syms.push(s);
-            }
-            while syms.len() >= 2 {
-                let mut best_rank = u32::MAX;
-                let mut best_i = usize::MAX;
-                for i in 0..syms.len() - 1 {
-                    if let Some(&r) = self.merges.get(&(syms[i].clone(), syms[i + 1].clone())) {
-                        if r < best_rank {
-                            best_rank = r;
-                            best_i = i;
-                        }
+            let allow_space_num = !self.is_gpt4o_pre
+                && !self.num3_mode
+                && (self.tok_pre.is_empty() || self.tok_pre == "gpt2" || self.tok_pre == "default");
+            for piece in pretokenize_bpe(text, self.is_gpt4o_pre, self.num3_mode, allow_space_num) {
+                if self.ignore_merges {
+                    let mut whole = String::with_capacity(piece.len() * 2);
+                    for &b in piece.as_bytes() {
+                        whole.push(self.byte_to_unicode[b as usize]);
+                    }
+                    if let Some(&id) = self.token_to_id.get(&whole) {
+                        out.push(id);
+                        continue;
                     }
                 }
-                if best_i == usize::MAX {
-                    break;
+                let mut syms: Vec<String> = Vec::with_capacity(piece.len());
+                for &b in piece.as_bytes() {
+                    let mut s = String::new();
+                    s.push(self.byte_to_unicode[b as usize]);
+                    syms.push(s);
                 }
-                let next = syms.remove(best_i + 1);
-                syms[best_i].push_str(&next);
-            }
-            for s in syms {
-                if let Some(&id) = self.token_to_id.get(&s) {
-                    out.push(id);
+                while syms.len() >= 2 {
+                    let mut best_rank = u32::MAX;
+                    let mut best_i = usize::MAX;
+                    for i in 0..syms.len() - 1 {
+                        if let Some(&r) = self.merges.get(&(syms[i].clone(), syms[i + 1].clone())) {
+                            if r < best_rank {
+                                best_rank = r;
+                                best_i = i;
+                            }
+                        }
+                    }
+                    if best_i == usize::MAX {
+                        break;
+                    }
+                    let next = syms.remove(best_i + 1);
+                    syms[best_i].push_str(&next);
+                }
+                for s in syms {
+                    if let Some(&id) = self.token_to_id.get(&s) {
+                        out.push(id);
+                    } else {
+                        for ch in s.chars() {
+                            if let Some(b) = gpt2_char_to_byte(ch)
+                                .or_else(|| self.unicode_to_byte.get(&ch).copied())
+                            {
+                                if let Some(fb_id) = self.byte_fallback_ids[b as usize] {
+                                    out.push(fb_id);
+                                }
+                            }
+                        }
+                    }
                 }
             }
             return;
@@ -843,6 +1306,7 @@ pub struct BareLayer {
     pub wq: Option<TensorRef>,
     pub wk: Option<TensorRef>,
     pub wv: Option<TensorRef>,
+    pub w_attn_gate: Option<TensorRef>,
     pub wo: Option<TensorRef>,
     pub bqkv: Option<Vec<f32>>,
     pub bq: Option<Vec<f32>>,
@@ -873,10 +1337,12 @@ pub struct BareLayer {
     pub no_ffn: bool,
     pub is_parallel: bool,
     pub no_rope: bool,
+    pub is_swa: bool,
     pub rope_dim: usize,
     pub heads: usize,
     pub kv_heads: usize,
     pub hd: usize,
+    pub attn_scale: f32,
     pub swa_window: usize,
 }
 
@@ -893,8 +1359,14 @@ pub struct BareModel {
     pub vocab: usize,
     pub ctx_limit: usize,
     pub eps: f32,
+    pub post_norm_eps: f32,
+    pub embd_norm: bool,
+    pub embd_norm_w: Option<Vec<f32>>,
+    pub embd_norm_b: Option<Vec<f32>>,
     pub rope_base: f64,
     pub rope_dim: usize,
+    pub rope_base_swa: f64,
+    pub rope_dim_swa: usize,
     pub rope_neox: bool,
     pub act: ActKind,
     pub expert_count: usize,
@@ -916,6 +1388,8 @@ pub struct BareModel {
     pub tok: BareTokenizer,
     pub rope_cos: Vec<f32>,
     pub rope_sin: Vec<f32>,
+    pub rope_cos_swa: Vec<f32>,
+    pub rope_sin_swa: Vec<f32>,
 }
 
 fn read_f32_tensor(raw: &[u8], tr: TensorRef) -> Vec<f32> {
@@ -1386,12 +1860,22 @@ impl BareModel {
             .and_then(|v| v.as_f32())
             .unwrap_or(1e-5);
         let rope_base = get_meta("rope.freq_base").and_then(|v| v.as_f64()).unwrap_or(10000.0);
+        let rope_base_swa_opt = get_meta("rope.freq_base_swa")
+            .and_then(|v| v.as_f64())
+            .filter(|&v| v.is_finite() && v > 0.0);
+        let rope_dim_swa_meta = get_meta("rope.dimension_count_swa")
+            .and_then(|v| v.as_usize())
+            .unwrap_or(0);
+        let no_rope_interval = get_meta("rope.no_rope_layer_interval")
+            .and_then(|v| v.as_usize())
+            .unwrap_or(0);
         let rope_dim_arr = match get_meta("rope.dimension_count") {
             Some(MetaVal::U32Arr(a)) => Some(a.clone()),
             _ => None,
         };
-        let rope_dim = get_meta("rope.dimension_count")
-            .and_then(|v| v.as_usize())
+        let rope_dim_meta = get_meta("rope.dimension_count").and_then(|v| v.as_usize());
+        let rope_dim = rope_dim_meta
+            .filter(|&v| v > 0)
             .or_else(|| {
                 rope_dim_arr
                     .as_ref()
@@ -1404,7 +1888,9 @@ impl BareModel {
             .and_then(|v| v.as_str())
             .unwrap_or("")
             .to_ascii_lowercase();
-        let global_no_rope = rope_type_str == "none" || rope_type_str == "nope" || rope_dim == 0;
+        let global_no_rope = rope_type_str == "none"
+            || rope_type_str == "nope"
+            || (rope_dim_meta == Some(0) && rope_dim_arr.is_none());
         let rope_neox = if let Some(MetaVal::Bool(b)) = get_meta("rope.neox") {
             *b
         } else if rope_type_str == "neox" {
@@ -1414,9 +1900,27 @@ impl BareModel {
         } else {
             !matches!(
                 arch.as_str(),
-                "llama" | "llama4" | "mistral" | "mistral3" | "deepseek" | "deepseek2"
-                    | "granite" | "granitehybrid" | "baichuan" | "internlm2" | "command-r"
-                    | "cohere2" | "exaone" | "minicpm" | "minicpm3" | "mixtral" | "olmo"
+                "llama"
+                    | "llama4"
+                    | "mistral"
+                    | "mistral3"
+                    | "muse-glimmer"
+                    | "muse_glimmer"
+                    | "nemochonk"
+                    | "deepseek"
+                    | "deepseek2"
+                    | "deepseek41"
+                    | "granite"
+                    | "granitehybrid"
+                    | "baichuan"
+                    | "internlm2"
+                    | "command-r"
+                    | "cohere2"
+                    | "exaone"
+                    | "minicpm"
+                    | "minicpm3"
+                    | "mixtral"
+                    | "olmo"
             )
         };
 
@@ -1444,21 +1948,42 @@ impl BareModel {
                 .map(|s| s.eq_ignore_ascii_case("sigmoid"))
                 .unwrap_or(false);
         let expert_weights_scale = get_meta("expert_weights_scale").and_then(|v| v.as_f32()).unwrap_or(1.0);
+        let is_muse_glimmer = arch == "muse-glimmer" || arch == "muse_glimmer";
+        let embd_norm_w = tensors
+            .get("token_embd_norm.weight")
+            .filter(|tr| tr.rows * tr.cols == dim)
+            .map(|&tr| read_f32_tensor(&raw, tr));
+        let embd_norm_b = tensors
+            .get("token_embd_norm.bias")
+            .filter(|tr| tr.rows * tr.cols == dim)
+            .map(|&tr| read_f32_tensor(&raw, tr));
+        let embd_norm = is_muse_glimmer || embd_norm_w.is_some();
+        let post_norm_eps = if is_muse_glimmer { 1e-8f32 } else { eps };
         let unweighted_v_norm = matches!(get_meta("attention.value_norm"), Some(MetaVal::Bool(true)))
             || arch.starts_with("gemma4");
         let parallel_meta = matches!(get_meta("parallel_residual"), Some(MetaVal::Bool(true)));
         let swa_pattern = get_meta("attention.sliding_window_pattern")
             .and_then(|v| v.as_usize())
             .unwrap_or(0);
+        let swa_pattern_arr = match get_meta("attention.sliding_window_pattern") {
+            Some(MetaVal::U32Arr(a)) => Some(a.clone()),
+            _ => None,
+        };
         let emb_scale = if arch.starts_with("gemma") {
             sqrt_f32(dim as f32)
         } else {
             1.0
         };
-        let attn_scale = get_meta("attention.scale")
+        let attn_scale_override = get_meta("attention.scale")
             .and_then(|v| v.as_f32())
-            .unwrap_or_else(|| 1.0 / sqrt_f32(hd as f32));
-        let logit_scale = get_meta("logit_scale").and_then(|v| v.as_f32()).unwrap_or(1.0);
+            .filter(|&v| v.is_finite() && v > 0.0);
+        let attn_scale = attn_scale_override.unwrap_or_else(|| 1.0 / sqrt_f32(hd as f32));
+        let raw_logit_scale = get_meta("logit_scale").and_then(|v| v.as_f32()).unwrap_or(1.0);
+        let logit_scale = if arch.starts_with("granite") && raw_logit_scale > 0.0 && raw_logit_scale != 1.0 {
+            1.0 / raw_logit_scale
+        } else {
+            raw_logit_scale
+        };
         let logit_softcap = get_meta("attn_logit_softcapping")
             .or_else(|| get_meta("attention.logit_softcapping"))
             .and_then(|v| v.as_f32())
@@ -1554,32 +2079,45 @@ impl BareModel {
                         .map(|tr| tr.rows / tot_h)
                 })
                 .unwrap_or(hd);
+            let l_is_swa = if let Some(ref arr) = swa_pattern_arr {
+                arr.get(l).copied().unwrap_or(0) != 0
+            } else if is_muse_glimmer {
+                (l % 4) != 3
+            } else if swa_pattern > 1 {
+                (l + 1) % swa_pattern != 0
+            } else if arch.starts_with("gemma2") {
+                l % 2 == 0
+            } else {
+                swa_window_default > 0 && !(no_rope_interval > 0 && (l + 1) % no_rope_interval == 0)
+            };
+            let l_swa_window = if l_is_swa && swa_window_default > 0 {
+                swa_window_default
+            } else {
+                0
+            };
+            let l_rope_explicit = rope_dim_arr
+                .as_ref()
+                .and_then(|a| a.get(l).copied())
+                .map(|v| v as usize);
             let l_no_rope = global_no_rope
-                || rope_dim_arr
-                    .as_ref()
-                    .and_then(|a| a.get(l).copied())
-                    .map(|v| v == 0)
-                    .unwrap_or(false);
+                || (no_rope_interval > 0 && (l + 1) % no_rope_interval == 0)
+                || (is_muse_glimmer && !l_is_swa)
+                || l_rope_explicit == Some(0);
             let l_rope_dim = if l_no_rope {
                 0
+            } else if let Some(rd) = l_rope_explicit.filter(|&v| v > 0) {
+                rd.min(l_hd) & !1
+            } else if l_is_swa && rope_dim_swa_meta > 0 {
+                rope_dim_swa_meta.min(l_hd) & !1
+            } else if let Some(rd) = rope_dim_meta.filter(|&v| v > 0) {
+                rd.min(l_hd) & !1
             } else {
-                rope_dim_arr
-                    .as_ref()
-                    .and_then(|a| a.get(l).copied())
-                    .map(|v| v as usize)
-                    .filter(|&v| v > 0)
-                    .unwrap_or(rope_dim)
-                    .min(l_hd)
+                l_hd & !1
             };
-            let l_swa_window = if swa_window_default == 0 {
-                0
-            } else if swa_pattern > 1 {
-                if (l + 1) % swa_pattern == 0 { 0 } else { swa_window_default }
-            } else if arch.starts_with("gemma2") {
-                if l % 2 == 0 { swa_window_default } else { 0 }
-            } else {
-                swa_window_default
-            };
+            let l_attn_scale = attn_scale_override
+                .unwrap_or_else(|| 1.0 / sqrt_f32(l_hd.max(1) as f32));
+            let w_attn_gate = get_t("attn_gate.weight")
+                .filter(|tr| tr.rows == l_heads * l_hd && tr.cols == dim);
 
             layers.push(BareLayer {
                 n1,
@@ -1595,6 +2133,7 @@ impl BareModel {
                 wq,
                 wk,
                 wv,
+                w_attn_gate,
                 wo,
                 bqkv: get_v("attn_qkv.bias"),
                 bq: get_v("attn_q.bias"),
@@ -1623,20 +2162,22 @@ impl BareModel {
                 no_ffn,
                 is_parallel,
                 no_rope: l_no_rope,
+                is_swa: l_is_swa,
                 rope_dim: l_rope_dim,
                 heads: l_heads,
                 kv_heads: l_kv_heads,
                 hd: l_hd,
+                attn_scale: l_attn_scale,
                 swa_window: l_swa_window,
             });
         }
 
-        let rope_dim = layers
+        let max_layer_rope_dim = layers
             .iter()
-            .map(|bl| bl.rope_dim)
+            .map(|bl| if bl.no_rope { 0 } else { bl.rope_dim.min(bl.hd) })
             .max()
-            .unwrap_or(rope_dim)
-            .max(rope_dim);
+            .unwrap_or(0);
+        let rope_dim = (rope_dim.max(max_layer_rope_dim)) & !1;
 
         // Precompute RoPE cos/sin table in f64
         let half_r = (rope_dim / 2).max(1);
@@ -1654,6 +2195,45 @@ impl BareModel {
             }
         }
 
+        // Precompute separate SWA RoPE cos/sin table when `rope.freq_base_swa` (or `rope.dimension_count_swa`) differs
+        let rope_base_swa = rope_base_swa_opt.unwrap_or(rope_base);
+        let max_swa_layer_rope_dim = layers
+            .iter()
+            .filter(|bl| bl.is_swa && !bl.no_rope)
+            .map(|bl| bl.rope_dim.min(bl.hd))
+            .max()
+            .unwrap_or(0);
+        let swa_dim_cand = (if rope_dim_swa_meta > 0 {
+            rope_dim_swa_meta.max(max_swa_layer_rope_dim)
+        } else if max_swa_layer_rope_dim > 0 {
+            max_swa_layer_rope_dim
+        } else {
+            rope_dim
+        }) & !1;
+        let has_swa_rope = max_swa_layer_rope_dim > 0
+            && swa_dim_cand > 0
+            && ((rope_base_swa != rope_base)
+                || (rope_dim_swa_meta > 0 && swa_dim_cand != rope_dim));
+        let (rope_dim_swa, rope_cos_swa, rope_sin_swa) = if has_swa_rope {
+            let half_r_swa = (swa_dim_cand / 2).max(1);
+            let mut cs = vec![1.0f32; ctx_limit * half_r_swa];
+            let mut ss = vec![0.0f32; ctx_limit * half_r_swa];
+            let mut inv_s = vec![0.0f64; half_r_swa];
+            for i in 0..half_r_swa {
+                inv_s[i] = 1.0 / pow_f64(rope_base_swa, (2 * i) as f64 / (swa_dim_cand.max(2) as f64));
+            }
+            for pos in 0..ctx_limit {
+                for i in 0..half_r_swa {
+                    let (s, c) = sincos_f64((pos as f64) * inv_s[i]);
+                    cs[pos * half_r_swa + i] = c as f32;
+                    ss[pos * half_r_swa + i] = s as f32;
+                }
+            }
+            (swa_dim_cand, cs, ss)
+        } else {
+            (0, Vec::new(), Vec::new())
+        };
+
         let tok = BareTokenizer::from_meta(&meta, &arch, vocab);
         Ok(Self {
             raw,
@@ -1668,8 +2248,14 @@ impl BareModel {
             vocab,
             ctx_limit,
             eps,
+            post_norm_eps,
+            embd_norm,
+            embd_norm_w,
+            embd_norm_b,
             rope_base,
             rope_dim,
+            rope_base_swa,
+            rope_dim_swa,
             rope_neox,
             act,
             expert_count,
@@ -1691,6 +2277,8 @@ impl BareModel {
             tok,
             rope_cos,
             rope_sin,
+            rope_cos_swa,
+            rope_sin_swa,
         })
     }
 
@@ -1731,6 +2319,9 @@ impl BareModel {
             }
             if let Some(wv) = bl.wv {
                 push_checked(&mut out, wv, kv_dim, d);
+            }
+            if let Some(wag) = bl.w_attn_gate {
+                push_checked(&mut out, wag, q_dim, d);
             }
             if let Some(wo) = bl.wo {
                 push_checked(&mut out, wo, d, q_dim);
@@ -1844,6 +2435,7 @@ pub struct BareSession {
     k: Vec<f32>,
     v: Vec<f32>,
     qkv: Vec<f32>,
+    attn_gate: Vec<f32>,
     attn_out: Vec<f32>,
     proj: Vec<f32>,
     gate: Vec<f32>,
@@ -1939,20 +2531,27 @@ fn apply_rope(
     cos: &[f32],
     sin: &[f32],
 ) {
-    let half = rope_dim / 2;
-    for h in 0..n_heads {
+    if hd < 2 {
+        return;
+    }
+    let pairs = (rope_dim.min(hd) / 2).min(cos.len()).min(sin.len());
+    if pairs == 0 {
+        return;
+    }
+    let heads = n_heads.min(vec.len() / hd);
+    for h in 0..heads {
         let base = h * hd;
         if neox {
-            for i in 0..half {
+            for i in 0..pairs {
                 let x0 = vec[base + i];
-                let x1 = vec[base + half + i];
+                let x1 = vec[base + pairs + i];
                 let c = cos[i];
                 let s = sin[i];
                 vec[base + i] = x0 * c - x1 * s;
-                vec[base + half + i] = x0 * s + x1 * c;
+                vec[base + pairs + i] = x0 * s + x1 * c;
             }
         } else {
-            for i in 0..half {
+            for i in 0..pairs {
                 let x0 = vec[base + i * 2];
                 let x1 = vec[base + i * 2 + 1];
                 let c = cos[i];
@@ -2045,6 +2644,7 @@ impl BareSession {
             k: try_alloc_vec(max_kv, 0.0f32)?,
             v: try_alloc_vec(max_kv, 0.0f32)?,
             qkv: try_alloc_vec(max_q.saturating_add(max_kv.saturating_mul(2)), 0.0f32)?,
+            attn_gate: try_alloc_vec(max_q, 0.0f32)?,
             attn_out: try_alloc_vec(max_q, 0.0f32)?,
             proj: try_alloc_vec(m.dim, 0.0f32)?,
             gate: try_alloc_vec(max_ff.saturating_mul(2), 0.0f32)?,
@@ -2127,11 +2727,25 @@ impl BareSession {
                 *v *= m.emb_scale;
             }
         }
+        if let Some(ref enw) = m.embd_norm_w {
+            self.norm_tmp.copy_from_slice(&self.x);
+            apply_norm(&self.norm_tmp, enw, m.embd_norm_b.as_deref(), m.eps, &mut self.x);
+        } else if m.embd_norm && m.dim > 0 {
+            let mut ss = 0.0f32;
+            for &v in &self.x {
+                ss += v * v;
+            }
+            let inv = 1.0 / sqrt_f32(ss / (m.dim as f32) + m.eps);
+            for v in self.x.iter_mut() {
+                *v *= inv;
+            }
+        }
 
         let pos = self.pos;
         let half_r = (m.rope_dim / 2).max(1);
         let cos = &m.rope_cos[pos * half_r..(pos + 1) * half_r];
         let sin = &m.rope_sin[pos * half_r..(pos + 1) * half_r];
+        let half_r_swa = (m.rope_dim_swa / 2).max(1);
 
         for l in 0..m.n_layers {
             let bl = &m.layers[l];
@@ -2253,11 +2867,19 @@ impl BareSession {
                     }
                 }
 
-                // RoPE (skipped on NoPE layers; uses per-layer rope_dim clamped to bl.hd)
+                // RoPE (skipped on NoPE layers; uses per-layer rope_dim clamped to bl.hd and SWA RoPE when active)
                 let l_rdim = bl.rope_dim.min(bl.hd);
                 if !bl.no_rope && l_rdim > 0 {
-                    apply_rope(&mut self.q[..q_dim], bl.heads, bl.hd, l_rdim, m.rope_neox, cos, sin);
-                    apply_rope(&mut self.k[..kv_dim], bl.kv_heads, bl.hd, l_rdim, m.rope_neox, cos, sin);
+                    let (l_cos, l_sin) = if bl.is_swa && !m.rope_cos_swa.is_empty() {
+                        (
+                            &m.rope_cos_swa[pos * half_r_swa..(pos + 1) * half_r_swa],
+                            &m.rope_sin_swa[pos * half_r_swa..(pos + 1) * half_r_swa],
+                        )
+                    } else {
+                        (cos, sin)
+                    };
+                    apply_rope(&mut self.q[..q_dim], bl.heads, bl.hd, l_rdim, m.rope_neox, l_cos, l_sin);
+                    apply_rope(&mut self.k[..kv_dim], bl.kv_heads, bl.hd, l_rdim, m.rope_neox, l_cos, l_sin);
                 }
 
                 // Store KV
@@ -2314,7 +2936,7 @@ impl BareSession {
                             let ksc = self.k_sc[l][t * bl.kv_heads + kvh];
                             dot_f32_i8_fast(qh, &self.k_q8[l][base..base + bl.hd], use_avx2) * ksc
                         };
-                        score *= m.attn_scale;
+                        score *= bl.attn_scale;
                         if m.logit_softcap > 0.0 {
                             score = tanh_f32(score / m.logit_softcap) * m.logit_softcap;
                         }
@@ -2337,6 +2959,27 @@ impl BareSession {
                     for i in 0..bl.hd { out_h[i] *= inv_l; }
                 }
 
+                if let Some(wag) = bl.w_attn_gate {
+                    dispatch_mv(
+                        &mut gpu,
+                        pool,
+                        &m.raw,
+                        wag.offset,
+                        wag.nbytes,
+                        wag.dtype,
+                        q_dim,
+                        d,
+                        &self.xn,
+                        &mut self.attn_gate[..q_dim],
+                        &mut self.act_scratch,
+                        use_avx2,
+                        use_f16c,
+                    );
+                    for i in 0..q_dim {
+                        self.attn_out[i] *= 1.0 / (1.0 + exp_f32(-self.attn_gate[i]));
+                    }
+                }
+
                 if let Some(wo) = bl.wo {
                     dispatch_mv(&mut gpu, pool, &m.raw, wo.offset, wo.nbytes, wo.dtype, d, q_dim, &self.attn_out[..q_dim], &mut self.proj, &mut self.act_scratch, use_avx2, use_f16c);
                     if let Some(ref b) = bl.bo {
@@ -2347,7 +2990,7 @@ impl BareSession {
                 }
                 if let Some(ref pan) = bl.post_attn_n {
                     self.norm_tmp.copy_from_slice(&self.proj);
-                    apply_norm(&self.norm_tmp, pan, None, m.eps, &mut self.proj);
+                    apply_norm(&self.norm_tmp, pan, None, m.post_norm_eps, &mut self.proj);
                 }
                 if !bl.is_parallel {
                     for i in 0..d { self.x[i] += self.proj[i]; }
@@ -2580,7 +3223,7 @@ impl BareSession {
 
                 if let Some(ref pfn) = bl.post_ffn_n {
                     self.norm_tmp.copy_from_slice(&self.ffn_acc);
-                    apply_norm(&self.norm_tmp, pfn, None, m.eps, &mut self.ffn_acc);
+                    apply_norm(&self.norm_tmp, pfn, None, m.post_norm_eps, &mut self.ffn_acc);
                 }
                 if bl.is_parallel && !bl.no_attn {
                     for i in 0..d { self.x[i] += self.proj[i] + self.ffn_acc[i]; }
@@ -2861,15 +3504,16 @@ impl BareSession {
             let v_b = try_alloc_vec(batch * max_kv, 0.0f32)?;
             let qkv_b = try_alloc_vec(batch.checked_mul(max_qkv).ok_or("overflow")?, 0.0f32)?;
             let attn_b = try_alloc_vec(batch * max_q, 0.0f32)?;
+            let attn_gate_b = try_alloc_vec(batch * max_q, 0.0f32)?;
             let proj_b = try_alloc_vec(batch * d, 0.0f32)?;
             let gate_b = try_alloc_vec(batch.checked_mul(max_ff_rows).ok_or("overflow")?, 0.0f32)?;
             let up_b = try_alloc_vec(batch * max_ff_rows, 0.0f32)?;
             let ffn_b = try_alloc_vec(batch * d, 0.0f32)?;
             let mut batch_acts: Vec<PreparedAct> = Vec::new();
             batch_acts.try_reserve_exact(batch).map_err(|_| String::from("OOM batch_acts"))?;
-            Ok((x_b, xn_b, xn2_b, q_b, k_b, v_b, qkv_b, attn_b, proj_b, gate_b, up_b, ffn_b, batch_acts))
+            Ok((x_b, xn_b, xn2_b, q_b, k_b, v_b, qkv_b, attn_b, attn_gate_b, proj_b, gate_b, up_b, ffn_b, batch_acts))
         };
-        let Ok((mut x_b, mut xn_b, mut xn2_b, mut q_b, mut k_b, mut v_b, mut qkv_b, mut attn_b, mut proj_b, mut gate_b, mut up_b, mut ffn_b, mut batch_acts)) = alloc_all() else {
+        let Ok((mut x_b, mut xn_b, mut xn2_b, mut q_b, mut k_b, mut v_b, mut qkv_b, mut attn_b, mut attn_gate_b, mut proj_b, mut gate_b, mut up_b, mut ffn_b, mut batch_acts)) = alloc_all() else {
             for (i, &t) in tokens.iter().enumerate() {
                 if self.pos >= self.ctx {
                     break;
@@ -2903,9 +3547,23 @@ impl BareSession {
                     *v *= m.emb_scale;
                 }
             }
+            if let Some(ref enw) = m.embd_norm_w {
+                self.norm_tmp.copy_from_slice(dst);
+                apply_norm(&self.norm_tmp, enw, m.embd_norm_b.as_deref(), m.eps, dst);
+            } else if m.embd_norm && d > 0 {
+                let mut ss = 0.0f32;
+                for &v in dst.iter() {
+                    ss += v * v;
+                }
+                let inv = 1.0 / sqrt_f32(ss / (d as f32) + m.eps);
+                for v in dst.iter_mut() {
+                    *v *= inv;
+                }
+            }
         }
 
         let half_r = (m.rope_dim / 2).max(1);
+        let half_r_swa = (m.rope_dim_swa / 2).max(1);
 
         // 2. Layer-by-layer M=8 tiled Batched GEMM prefill
         for l in 0..m.n_layers {
@@ -3038,8 +3696,17 @@ impl BareSession {
 
                 let l_rdim = bl.rope_dim.min(bl.hd);
                 if !bl.no_rope && l_rdim > 0 {
-                    let cos = &m.rope_cos[pos * half_r..(pos + 1) * half_r];
-                    let sin = &m.rope_sin[pos * half_r..(pos + 1) * half_r];
+                    let (cos, sin) = if bl.is_swa && !m.rope_cos_swa.is_empty() {
+                        (
+                            &m.rope_cos_swa[pos * half_r_swa..(pos + 1) * half_r_swa],
+                            &m.rope_sin_swa[pos * half_r_swa..(pos + 1) * half_r_swa],
+                        )
+                    } else {
+                        (
+                            &m.rope_cos[pos * half_r..(pos + 1) * half_r],
+                            &m.rope_sin[pos * half_r..(pos + 1) * half_r],
+                        )
+                    };
                     apply_rope(qt, bl.heads, bl.hd, l_rdim, m.rope_neox, cos, sin);
                     apply_rope(kt, bl.kv_heads, bl.hd, l_rdim, m.rope_neox, cos, sin);
                 }
@@ -3095,7 +3762,7 @@ impl BareSession {
                             let ksc = self.k_sc[l][ts * bl.kv_heads + kvh];
                             dot_f32_i8_fast(qh, &self.k_q8[l][base..base + bl.hd], use_avx2) * ksc
                         };
-                        score *= m.attn_scale;
+                        score *= bl.attn_scale;
                         if m.logit_softcap > 0.0 {
                             score = tanh_f32(score / m.logit_softcap) * m.logit_softcap;
                         }
@@ -3117,7 +3784,28 @@ impl BareSession {
                 }
             }
 
-            // 2c. Batched Output Projection
+            // 2c. Optional Batched Attention Gate + Output Projection
+            if let Some(wag) = bl.w_attn_gate {
+                dispatch_mm(
+                    &mut gpu,
+                    pool,
+                    &m.raw,
+                    wag.offset,
+                    wag.nbytes,
+                    wag.dtype,
+                    q_dim,
+                    d,
+                    batch,
+                    &xn_b,
+                    &mut attn_gate_b[..batch * q_dim],
+                    &mut batch_acts,
+                    use_avx2,
+                    use_f16c,
+                );
+                for i in 0..batch * q_dim {
+                    attn_b[i] *= 1.0 / (1.0 + exp_f32(-attn_gate_b[i]));
+                }
+            }
             if let Some(wo) = bl.wo {
                 dispatch_mm(&mut gpu, pool, &m.raw, wo.offset, wo.nbytes, wo.dtype, d, q_dim, batch, &attn_b[..batch * q_dim], &mut proj_b, &mut batch_acts, use_avx2, use_f16c);
                 if let Some(ref b) = bl.bo {
@@ -3133,7 +3821,7 @@ impl BareSession {
                 let pt = &mut proj_b[t * d..(t + 1) * d];
                 if let Some(ref pan) = bl.post_attn_n {
                     self.norm_tmp.copy_from_slice(pt);
-                    apply_norm(&self.norm_tmp, pan, None, m.eps, pt);
+                    apply_norm(&self.norm_tmp, pan, None, m.post_norm_eps, pt);
                 }
                 if !bl.is_parallel {
                     let xt = &mut x_b[t * d..(t + 1) * d];
@@ -3229,7 +3917,7 @@ impl BareSession {
                     let ft = &mut ffn_b[t * d..(t + 1) * d];
                     if let Some(ref pfn) = bl.post_ffn_n {
                         self.norm_tmp.copy_from_slice(ft);
-                        apply_norm(&self.norm_tmp, pfn, None, m.eps, ft);
+                        apply_norm(&self.norm_tmp, pfn, None, m.post_norm_eps, ft);
                     }
                     let xt = &mut x_b[t * d..(t + 1) * d];
                     if bl.is_parallel {

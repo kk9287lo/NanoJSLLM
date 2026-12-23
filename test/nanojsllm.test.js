@@ -8503,8 +8503,279 @@ assert.strictEqual(NanoJSLLM.parse(ggufU8, { maxBytes: 16 }).why, 'file');
       const edFq4 = NanoJSLLM.openEditor(pSrcQ2);
       assert.strictEqual(edFq4.requantize('FQ4_G256').ok, true, 'openEditor.requantize(FQ4_G256) must succeed');
     }
+
+    // 129h: Muse-Glimmer (logit_scale * 0.196116 vs Granite 1/rawLs, embNormW, postNormEps=1e-8, attn_gate, SWA bool pattern, llama4 BPE & WorkerPool iq1s/iq1m/q2g64)
+    {
+      const Dm = 16, FFm = 32, Hm = 2, Hkvm = 1, Vm = 16;
+      const mkA = (n, fn) => { const a = new Float32Array(n); for (let i = 0; i < n; i++) a[i] = fn(i); return a; };
+      const buildMuseParsed = (archName, lsVal) => {
+        const tDefs = [
+          { name: 'token_embd.weight', shape: [Vm, Dm], data: mkA(Vm * Dm, (i) => ((i % 7) - 3) * 0.11) },
+          { name: 'output_norm.weight', shape: [Dm], data: mkA(Dm, () => 1.0) },
+          { name: 'output.weight', shape: [Vm, Dm], data: mkA(Vm * Dm, (i) => ((i % 9) - 4) * 0.25) }
+        ];
+        for (let l = 0; l < 2; l++) {
+          tDefs.push(
+            { name: `blk.${l}.attn_norm.weight`, shape: [Dm], data: mkA(Dm, () => 1.0) },
+            { name: `blk.${l}.attn_q.weight`, shape: [Dm, Dm], data: mkA(Dm * Dm, (i) => ((i + l) % 5 - 2) * 0.06) },
+            { name: `blk.${l}.attn_k.weight`, shape: [8, Dm], data: mkA(8 * Dm, (i) => ((i + l) % 7 - 3) * 0.05) },
+            { name: `blk.${l}.attn_v.weight`, shape: [8, Dm], data: mkA(8 * Dm, (i) => ((i + l) % 5 - 2) * 0.05) },
+            { name: `blk.${l}.attn_q_norm.weight`, shape: [8], data: mkA(8, () => 1.0) },
+            { name: `blk.${l}.attn_k_norm.weight`, shape: [8], data: mkA(8, () => 1.0) },
+            { name: `blk.${l}.attn_gate.weight`, shape: [Dm, Dm], data: mkA(Dm * Dm, (i) => ((i + l) % 5 - 2) * 0.07) },
+            { name: `blk.${l}.attn_output.weight`, shape: [Dm, Dm], data: mkA(Dm * Dm, (i) => ((i + l) % 7 - 3) * 0.05) },
+            { name: `blk.${l}.post_attention_norm.weight`, shape: [Dm], data: mkA(Dm, () => 1.1) },
+            { name: `blk.${l}.ffn_norm.weight`, shape: [Dm], data: mkA(Dm, () => 1.0) },
+            { name: `blk.${l}.ffn_gate.weight`, shape: [FFm, Dm], data: mkA(FFm * Dm, (i) => ((i + l) % 5 - 2) * 0.04) },
+            { name: `blk.${l}.ffn_up.weight`, shape: [FFm, Dm], data: mkA(FFm * Dm, (i) => ((i + l) % 7 - 3) * 0.04) },
+            { name: `blk.${l}.ffn_down.weight`, shape: [Dm, FFm], data: mkA(Dm * FFm, (i) => ((i + l) % 5 - 2) * 0.04) },
+            { name: `blk.${l}.post_ffw_norm.weight`, shape: [Dm], data: mkA(Dm, () => 0.9) }
+          );
+        }
+        let sz = 0; for (const t of tDefs) sz += t.data.byteLength;
+        const u8 = new Uint8Array(sz), by = Object.create(null);
+        let off = 0;
+        for (const t of tDefs) {
+          u8.set(new Uint8Array(t.data.buffer), off);
+          by[t.name] = { name: t.name, dtype: 'F32', shape: t.shape, n: t.data.length, off: off, nbytes: t.data.byteLength, run: true };
+          off += t.data.byteLength;
+        }
+        return {
+          ok: true, kind: 'gguf', u8: u8, by: by, tensors: Object.values(by),
+          meta: {
+            'general.architecture': archName,
+            [`${archName}.block_count`]: 2,
+            [`${archName}.context_length`]: 32,
+            [`${archName}.embedding_length`]: Dm,
+            [`${archName}.feed_forward_length`]: FFm,
+            [`${archName}.attention.head_count`]: Hm,
+            [`${archName}.attention.head_count_kv`]: Hkvm,
+            [`${archName}.attention.sliding_window`]: 4,
+            [`${archName}.attention.sliding_window_pattern`]: [true, false],
+            [`${archName}.logit_scale`]: lsVal,
+            'tokenizer.ggml.model': 'gpt2',
+            'tokenizer.ggml.pre': 'llama4',
+            'tokenizer.ggml.tokens': ['<pad>', '<|bos|>', '<|eos|>', '<|role_start|>', '<|role_end|>', '<|turn_end|>', 'user', 'assistant', '123', '4', '1234', 'hi', 'a', 'b', 'c', '\n'],
+            'tokenizer.ggml.token_type': [3, 3, 3, 3, 3, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+            'tokenizer.ggml.merges': ['123 4'],
+            'tokenizer.ggml.bos_token_id': 1,
+            'tokenizer.ggml.eos_token_id': 5
+          }
+        };
+      };
+
+      const mMuse = NanoJSLLM.load(buildMuseParsed('muse-glimmer', 0.196116));
+      assert.strictEqual(mMuse.ok, true);
+      assert.ok(Math.abs(mMuse.logitScale - 0.196116) < 1e-6, 'muse-glimmer logitScale must be 0.196116 (multiplied, NOT inverted)');
+      assert.strictEqual(mMuse.postNormEps, 1e-8, 'muse-glimmer postNormEps must be 1e-8');
+      assert.ok(mMuse.embNormW && mMuse.embNormW.length === Dm, 'muse-glimmer must enable unweighted embNormW');
+      assert.strictEqual(mMuse.ropeNeox, false, 'muse-glimmer must use classic interleaved RoPE');
+      assert.strictEqual(mMuse.blk[0].swa, true);
+      assert.strictEqual(!!mMuse.blk[0].noRope, false);
+      assert.strictEqual(mMuse.blk[1].swa, false);
+      assert.strictEqual(!!mMuse.blk[1].noRope, true, 'non-SWA muse-glimmer layer must set noRope=true');
+      // llama4 pre-tokenizer: \p{N}{1,3} splits '1234' -> '123' (8) + '4' (9) and ignores '123 4' merge!
+      assert.deepStrictEqual(Array.from(mMuse.tok.encode('1234', true)), [8, 9]);
+
+      const mGranite = NanoJSLLM.load(buildMuseParsed('granite', 8.0));
+      assert.ok(Math.abs(mGranite.logitScale - 0.125) < 1e-6, 'granite logit_scale=8.0 must invert to 0.125');
+
+      // Compare sync step() vs async stepAsync() vs prefillHybridBatch() on mMuse (including logitScale * 0.196116 & postNormEps = 1e-8)
+      const mMuseUnscaled = NanoJSLLM.load(buildMuseParsed('muse-glimmer', 1.0));
+      const sScaled = NanoJSLLM.session(mMuse, { kvQuant: 'f32' });
+      const sUnscaled = NanoJSLLM.session(mMuseUnscaled, { kvQuant: 'f32' });
+      for (const tid of [1, 8, 9]) {
+        NanoJSLLM.step(sScaled, tid, true);
+        NanoJSLLM.step(sUnscaled, tid, true);
+      }
+      for (let v = 0; v < Vm; v++) {
+        assert.ok(Math.abs(sScaled.logits[v] - sUnscaled.logits[v] * 0.196116) < 1e-6, `logit[${v}] must multiply by 0.196116`);
+      }
+      // Verify full createEngine() sync (threads: 1 -> step) vs async parallel (threads: 2 -> stepAsync / _runLayerAsync) parity on muse-glimmer
+      // AND explicitly spy/verify batched prefill (prefillMoEBatch & prefillHybridBatch) with b.noRope=true on layer 1 matches token-by-token stepAsync within < 1e-5!
+      const engMuseSync = NanoJSLLM.createEngine({ gpu: false, threads: 1, kvQuant: 'f32', autoBoundaryCache: false });
+      const engMusePar = NanoJSLLM.createEngine({ gpu: false, threads: 2, kvQuant: 'f32', autoBoundaryCache: false });
+      const engMuseHyb = NanoJSLLM.createEngine({ gpu: false, threads: 2, kvQuant: 'f32', autoBoundaryCache: false });
+      const engMuseStepRef = NanoJSLLM.createEngine({ gpu: false, threads: 2, kvQuant: 'f32', autoBoundaryCache: false });
+      await engMuseSync.load(buildMuseParsed('muse-glimmer', 0.196116));
+      await engMusePar.load(buildMuseParsed('muse-glimmer', 0.196116));
+      await engMuseHyb.load(buildMuseParsed('muse-glimmer', 0.196116));
+      await engMuseStepRef.load(buildMuseParsed('muse-glimmer', 0.196116));
+      // Force engMuseHyb through prefillHybridBatch (canDense=false, canHyb=true) while keeping identical 2-layer muse-glimmer weights
+      engMuseHyb.model()._hasRecurrent = true;
+      const embSync = await engMuseSync.embeddings.create({ input: '1234 hi' });
+      const embPar = await engMusePar.embeddings.create({ input: '1234 hi' });
+      assert.deepStrictEqual(embPar.data[0].embedding, embSync.data[0].embedding, 'async stepAsync/runLayerAsync embedding must match sync step');
+
+      // Compare exact prefill logits (max_tokens: 1) across prefillMoEBatch, prefillHybridBatch, and token-by-token stepAsync
+      const musePromptMsgs = [{ role: 'user', content: '1234 hi a b c' }];
+      const promptIdsMuse = NanoJSLLM.formatChat(mMuse, musePromptMsgs);
+      assert.ok(promptIdsMuse.length > 4, 'muse-glimmer formatted prompt must have multiple tokens');
+      const sStepRef = NanoJSLLM.session(mMuse, { kvQuant: 'f32' });
+      for (let ti = 0; ti < promptIdsMuse.length; ti++) {
+        NanoJSLLM.step(sStepRef, promptIdsMuse[ti], ti === promptIdsMuse.length - 1);
+      }
+      const memScMuse = NanoJSLLM.createSsdTierCache({ backend: 'memory', namespace: 'muse-pf' });
+      const extractPfLogits = async (forceHybrid, forceSerialStep) => {
+        const e = NanoJSLLM.createEngine({ gpu: false, threads: 2, kvQuant: 'f32', ssdCache: memScMuse, autoBoundaryCache: false });
+        const ld = await e.load(buildMuseParsed('muse-glimmer', 0.196116));
+        assert.strictEqual(ld.ok, true);
+        if (forceHybrid) e.model()._hasRecurrent = true;
+        const evs = [];
+        const reqObj = {
+          messages: musePromptMsgs,
+          max_tokens: 1,
+          temperature: 0,
+          stop_token_ids: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], // stop immediately after prefill pick so kvS holds exact prefill state & logits!
+          onPrefillProgress: (ev) => evs.push(ev)
+        };
+        if (forceSerialStep) reqObj.steering = { layer: 0, vector: new Float32Array(Dm), strength: 0 };
+        await e.chat.completions.create(reqObj);
+        const prof = e.profile();
+        const tag = forceSerialStep ? 'serial' : (forceHybrid ? 'hyb' : 'dense');
+        const sv = await e.saveSsdKvPrefix(tag, { compress: false, includeLogits: true });
+        assert.strictEqual(sv.ok, true);
+        const rawBytes = await memScMuse.loadKvPrefix(ld.ssdCache.modelKey, tag);
+        assert.ok(rawBytes instanceof Uint8Array && rawBytes.byteLength > 32, 'must read NJKV2 raw snapshot');
+        const hdrLen = new DataView(rawBytes.buffer, rawBytes.byteOffset, rawBytes.byteLength).getUint32(8, true);
+        const hdrObj = JSON.parse(Buffer.from(rawBytes.subarray(16, 16 + hdrLen)).toString('utf8'));
+        const payStart = 16 + hdrLen + 1;
+        const lgBytes = rawBytes.slice(payStart + hdrObj.logits.off, payStart + hdrObj.logits.off + hdrObj.logits.len);
+        const lg = hdrObj.logits.len === Vm * 8
+          ? new Float64Array(lgBytes.buffer, lgBytes.byteOffset, Vm)
+          : new Float32Array(lgBytes.buffer, lgBytes.byteOffset, Vm);
+        e.unload();
+        return { prof, evs, lg };
+      };
+      const pfDense = await extractPfLogits(false, false);
+      const pfHyb = await extractPfLogits(true, false);
+      const pfSerial = await extractPfLogits(false, true);
+      assert.strictEqual(pfDense.prof.prefill.batched, true, '2-layer muse-glimmer (b.noRope on layer 1) must exercise batched prefillMoEBatch');
+      assert.strictEqual(pfDense.evs.length, 2, 'prefillMoEBatch must emit layer-major progress events (2 layers)');
+      assert.strictEqual(pfDense.evs[0].totalLayers, 2);
+      assert.strictEqual(pfHyb.prof.prefill.batched, true, '2-layer muse-glimmer (b.noRope on layer 1) must exercise prefillHybridBatch');
+      assert.strictEqual(pfHyb.evs.length, 2, 'prefillHybridBatch must emit layer-major progress events (2 layers)');
+      assert.strictEqual(pfHyb.evs[0].totalLayers, 2);
+      assert.strictEqual(pfSerial.prof.prefill.batched, false, 'zero-vector steering control must force serial stepAsync prefill');
+      for (let v = 0; v < Vm; v++) {
+        assert.ok(Math.abs(pfDense.lg[v] - pfSerial.lg[v]) < 1e-5, `prefillMoEBatch vs stepAsync logit[${v}] diff >= 1e-5: ${pfDense.lg[v]} vs ${pfSerial.lg[v]}`);
+        assert.ok(Math.abs(pfHyb.lg[v] - pfSerial.lg[v]) < 1e-5, `prefillHybridBatch vs stepAsync logit[${v}] diff >= 1e-5: ${pfHyb.lg[v]} vs ${pfSerial.lg[v]}`);
+        assert.ok(Math.abs(pfHyb.lg[v] - sStepRef.logits[v]) < 1e-5, `prefillHybridBatch vs sync step logit[${v}] diff >= 1e-5: ${pfHyb.lg[v]} vs ${sStepRef.logits[v]}`);
+      }
+
+      const rSync = await engMuseSync.chat.completions.create({ messages: [{ role: 'user', content: '1234 hi' }], max_tokens: 4, temperature: 0 });
+      const rPar = await engMusePar.chat.completions.create({ messages: [{ role: 'user', content: '1234 hi' }], max_tokens: 4, temperature: 0 });
+      const rHyb = await engMuseHyb.chat.completions.create({ messages: [{ role: 'user', content: '1234 hi' }], max_tokens: 4, temperature: 0 });
+      const rStepRef = await engMuseStepRef.chat.completions.create({
+        messages: [{ role: 'user', content: '1234 hi' }], max_tokens: 4, temperature: 0,
+        steering: { layer: 0, vector: new Float32Array(Dm), strength: 0 }
+      });
+      assert.strictEqual(engMusePar.profile().prefill.batched, true);
+      assert.strictEqual(engMuseHyb.profile().prefill.batched, true);
+      assert.strictEqual(engMuseStepRef.profile().prefill.batched, false);
+      assert.strictEqual(rPar.choices[0].message.content, rSync.choices[0].message.content);
+      assert.strictEqual(rHyb.choices[0].message.content, rStepRef.choices[0].message.content, 'prefillHybridBatch multi-token generation must match stepAsync token-by-token');
+      engMuseSync.unload();
+      engMusePar.unload();
+      engMuseHyb.unload();
+      engMuseStepRef.unload();
+
+      // Muse-Glimmer with sliding_window == 0 (4 layers, default 3:1 SWA/NoPE pattern) must set noRope=true ONLY on global layer 3!
+      {
+        const pMuseSw0 = buildMuseParsed('muse-glimmer', 0.196116);
+        // Add layers 2 & 3 by cloning layer 0 & 1 tensors and setting sliding_window = 0, omitting sliding_window_pattern
+        const extraDefs = [];
+        for (const t of pMuseSw0.tensors) {
+          if (t.name.startsWith('blk.0.')) extraDefs.push(Object.assign({}, t, { name: 'blk.2.' + t.name.slice(6) }));
+          else if (t.name.startsWith('blk.1.')) extraDefs.push(Object.assign({}, t, { name: 'blk.3.' + t.name.slice(6) }));
+        }
+        for (const et of extraDefs) { pMuseSw0.by[et.name] = et; pMuseSw0.tensors.push(et); }
+        pMuseSw0.meta['muse-glimmer.block_count'] = 4;
+        pMuseSw0.meta['muse-glimmer.attention.sliding_window'] = 0;
+        delete pMuseSw0.meta['muse-glimmer.attention.sliding_window_pattern'];
+        const mMuseSw0 = NanoJSLLM.load(pMuseSw0);
+        assert.strictEqual(mMuseSw0.ok, true);
+        assert.strictEqual(mMuseSw0.L, 4);
+        assert.strictEqual(!!mMuseSw0.blk[0].noRope, false, 'layer 0 must keep RoPE when sliding_window == 0');
+        assert.strictEqual(!!mMuseSw0.blk[1].noRope, false, 'layer 1 must keep RoPE when sliding_window == 0');
+        assert.strictEqual(!!mMuseSw0.blk[2].noRope, false, 'layer 2 must keep RoPE when sliding_window == 0');
+        assert.strictEqual(!!mMuseSw0.blk[3].noRope, true, 'global layer 3 must set noRope=true when sliding_window == 0');
+      }
+
+      // JoyAI-LLM (\p{N}{1,3} 3-digit splitting) & GPT-2 BPE <0xXX> byte fallback on GPT2_B2U-remapped chars (0x20, UTF-8 0xE3/0x81/0x82)
+      {
+        const pJoy = buildMuseParsed('llama', 1.0);
+        pJoy.meta['tokenizer.ggml.model'] = 'gpt2';
+        pJoy.meta['tokenizer.ggml.pre'] = 'joyai-llm';
+        pJoy.meta['tokenizer.ggml.tokens'] = [
+          '<pad>', '<s>', '</s>', '123', '456', '7', '1234', '567',
+          'hi', '<0x20>', '<0x0A>', '<0xE3>', '<0x81>', '<0x82>', '<0xC4>', '<0xA0>'
+        ];
+        pJoy.meta['tokenizer.ggml.token_type'] = [3, 3, 3, 1, 1, 1, 1, 1, 1, 6, 6, 6, 6, 6, 6, 6];
+        pJoy.meta['tokenizer.ggml.merges'] = ['123 4', '456 7', 'h i'];
+        const tokJoy = NanoJSLLM.tokOf(pJoy);
+        assert.ok(tokJoy, 'tokOf must build joyai-llm GPT-2 BPE tokenizer');
+        // "1234567" -> ["123", "456", "7"] -> [3, 4, 5], ignoring merges!
+        assert.deepStrictEqual(Array.from(tokJoy.encode('1234567', true)), [3, 4, 5], 'joyai-llm must split 1234567 into 123, 456, 7');
+        // Unmapped space (0x20 -> '\u0120') + 'hi' + '\n' (0x0A -> '\u010A') + 'あ' (UTF-8: 0xE3 0x81 0x82)
+        // Must emit <0x20> (9), NOT UTF-8 of '\u0120' (<0xC4><0xA0> = 14, 15), and <0xE3><0x81><0x82> (11, 12, 13)!
+        assert.deepStrictEqual(Array.from(tokJoy.encode(' hi\n\u3042', true)), [9, 8, 10, 11, 12, 13], 'GPT-2 <0xXX> fallback must recover raw byte via GPT2_U2B');
+        assert.strictEqual(tokJoy.decode([9, 8, 10, 11, 12, 13]), ' hi\n\u3042', 'GPT-2 <0xXX> byte fallback tokens must decode losslessly');
+      }
+
+      // Multi-core WorkerPool parallel parity on iq1s, iq1m, and q2g64 matrices AFTER forcing WebAssembly.Memory.grow() past initial ~2 MB arena slack!
+      const pool = NanoJSLLM.createWorkerPool({ threads: 2, minWork: 1024 });
+      try {
+        if (pool.threads() >= 2) {
+          // Pin > 3 MB per worker (6.14 MB total across 2 workers) in Worker WASM arena to force mem.grow() in every worker
+          const Rgrow = 6000, Cgrow = 256;
+          const wGrowArr = new Float32Array(Rgrow * Cgrow);
+          for (let i = 0; i < wGrowArr.length; i += 97) wGrowArr[i] = ((i % 13) - 6) * 0.05;
+          const Wgrow = { k: 'f', r: Rgrow, c: Cgrow, w: wGrowArr };
+          const xGrow = Float32Array.from({ length: Cgrow }, (_, i) => ((i % 17) - 8) * 0.03);
+          const yGrow = new Float32Array(Rgrow);
+          await pool.mvAsync(Wgrow, xGrow, yGrow);
+          assert.ok(Number.isFinite(yGrow[0]) && Number.isFinite(yGrow[Rgrow - 1]), 'Wgrow arena growth matvec must succeed');
+
+          const R = 16, C = 256;
+          const xVec = Float32Array.from({ length: C }, (_, i) => ((i % 19) - 9) * 0.07);
+          const mkIqRaw = (blkB, isIq1m) => {
+            const raw = new Uint8Array(R * blkB);
+            for (let r = 0; r < R; r++) {
+              const bo = r * blkB;
+              for (let j = 0; j < blkB; j++) raw[bo + j] = (r * 37 + j * 23 + 5) & 0xff;
+              if (isIq1m) {
+                raw[bo + 48] = 0x12; raw[bo + 49] = 0x03;
+                raw[bo + 50] = 0x34; raw[bo + 51] = 0x04;
+                raw[bo + 52] = 0x56; raw[bo + 53] = 0x85;
+                raw[bo + 54] = 0x78; raw[bo + 55] = 0x36; // d = 0x3800 (0.5)
+              } else {
+                raw[bo] = 0x00; raw[bo + 1] = 0x38; // d = 0.5
+              }
+            }
+            return raw;
+          };
+          for (const [kind, raw] of [
+            ['iq1s', mkIqRaw(50, false)],
+            ['iq1m', mkIqRaw(56, true)],
+            ['q2g64', (() => { const u = new Uint8Array(R * 4 * 18); for (let i = 0; i < u.length; i++) u[i] = (i * 29 + 3) & 0xff; for (let b = 0; b < R * 4; b++) { u[b * 18] = 0x00; u[b * 18 + 1] = 0x38; } return u; })()]
+          ]) {
+            const W = { k: kind, r: R, c: C, raw: raw };
+            assert.strictEqual(pool.canParallel(W), true, `WorkerPool must support parallel ${kind}`);
+            const yRef = new Float64Array(R), yPar = new Float64Array(R);
+            NanoJSLLM.mv(W, xVec, yRef);
+            await pool.mvAsync(W, xVec, yPar);
+            for (let r = 0; r < R; r++) {
+              assert.ok(Number.isFinite(yPar[r]) && Math.abs(yRef[r] - yPar[r]) < 1e-4, `WorkerPool ${kind} after mem.grow row ${r} mismatch: ${yPar[r]} vs ${yRef[r]}`);
+            }
+          }
+        }
+      } finally {
+        pool.destroy();
+      }
+    }
   }
 
   console.log('All NanoJSLLM tests passed!');
 })();
-/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJlOTdjYjIyYzVlNTk5ZjFjNjZiYWFmZTk4MTBhM2MyNSIsImNvbnRlbnRfc2hhMjU2IjoiMDczZTg5MmViYjExZjlmY2UzMWZiZDhlNmFkYmI2Y2EyMDMzMDExNTE3OWVhZjI1ZjFkMDZlNjg5OThlNTRmMyIsImZpbGUiOiJ0ZXN0L25hbm9qc2xsbS50ZXN0LmpzIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiNjI1M2ViNDQzODEyOWIxZWVjOWM3OWYxYzUxYjJkYjMzMjc4N2VkNGY4OTZhNTFmOWI0ZDg0OTNlOWVkYWZmMyIsInNpZ25hdHVyZSI6IjcxYWJmMzNkMTMzMzQwZmM4N2ViZTJiNTBmYjMyMDc3Yzk2NzMwYmFhYjM1YmI4NGEwMTljNDZhN2ZhY2NmYTNjZjljOWJjNDMxOTIzYjViNzk5Y2FhYTJjYTNjODMwNTgyMmNmNTcxMzZjMjllOTRjMmEwNTNmYjEyMjRkMzAyIn0 */
+/* NJFP1.eyJhdXRob3JzIjpbImtrOTI4N2xvIiwiUGhvZW5peF9BUFQiXSwiYnVpbGRfaWQiOiJkODNiNDVlMWVmMWVjYTIyZmFmOTc5ZjU5YTA3NzgwNSIsImNvbnRlbnRfc2hhMjU2IjoiMDA3NjE1M2EzMzdiMjY3YTJhMjM0MmNhYjQwMmNiYjY1NTJiNjc5MDlkZDkyYzE2Y2RjMzZlZDcwNGEzMzFmMCIsImZpbGUiOiJ0ZXN0L25hbm9qc2xsbS50ZXN0LmpzIiwiZm9ybWF0IjoibmFub2pzbGxtLXByb3ZlbmFuY2UtdjEiLCJwdWJsaWNfa2V5IjoiMGI0ZTdjYTQ4NzNlMjJjMzQxMmU5MmQyY2JiMTdhZDE2YjVjZTY0NTkyNjRiOGM2M2E4ZDc4YjQ3MjJmNmEwMCIsInNpZ25hdHVyZSI6IjYwNGJjMTc2Mjc5MjgzN2FhNjAzM2Y4ZmMyZTJmNzFlZTNjNDRkM2QzNzFlNDBiMGFhYWQyNDdiNTJjNDJlOTc5MDI5MTZlMDNjYjk4YmI2NjViODc5NTNiYTA2YWUwMTg3OWIyYzFjYTg4ZWFiZDZlMzQ3MmVjNDdjMTViZTAyIn0 */

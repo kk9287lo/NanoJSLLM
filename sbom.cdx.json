@@ -1,15 +1,15 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.5",
-  "version": 1,
+  "version": 2,
   "metadata": {
-    "timestamp": "2026-12-15T10:15:00+09:00",
+    "timestamp": "2026-12-23T17:15:00+09:00",
     "component": {
-      "bom-ref": "nanojsllm@1.3.0",
+      "bom-ref": "nanojsllm@2.0.0",
       "type": "library",
       "name": "nanojsllm",
-      "version": "1.3.0",
-      "description": "Zero-dependency pure JavaScript LLM inference engine (WebGPU, inline WASM SIMD128, multi-core WorkerPool), safe safetensors/GGUF/PHOTON parser, model editor, multi-model/virtual runtime, and LLM mesh.",
+      "version": "2.0.0",
+      "description": "Zero-dependency Pure-JavaScript + Zero-Crate Pure-Rust native LLM runtime + Bare-Metal UEFI AI Computer (WebGPU, inline WASM SIMD128, CUDA PTX 7.0 Tensor Core MMA & IQ-grid kernels, Split-Resident VRAM offload, Vulkan SPIR-V 1.3, Apple Metal, 34 executable quant formats, QLoRA/DoRA trainer, MCP 2025-03-26, 30-language UI).",
       "licenses": [
         {
           "license": {
@@ -26,7 +26,7 @@
   "components": [],
   "dependencies": [
     {
-      "ref": "nanojsllm@1.3.0",
+      "ref": "nanojsllm@2.0.0",
       "dependsOn": []
     }
   ]

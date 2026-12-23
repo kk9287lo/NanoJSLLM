@@ -80,6 +80,9 @@ pub struct KvCache {
 impl KvCache {
     #[inline]
     pub fn layer_geom(&self, layer: usize) -> (usize, usize, usize) {
+        if layer >= self.data.len() {
+            return (0, 0, 0);
+        }
         if let Some(&(kvh, hd)) = self.layer_dims.get(layer) {
             if kvh == 0 || hd == 0 {
                 return (0, 0, 0);
@@ -110,8 +113,113 @@ impl KvCache {
         Self::new_heterogeneous(quant, &dims, ctx, kv_heads, head_dim)
     }
 
+    /// Lazy allocation slab granularity in tokens: large-context models (`ctx = 16K..1M`) allocate
+    /// `<= 512` tokens initially (and `0` CPU tokens for GPU-resident layers) and double geometrically on demand.
+    pub const SLAB_TOKENS: usize = 512;
+
+    #[inline]
+    pub fn layer_alloc_tokens(&self, layer: usize) -> usize {
+        let (kvh, _hd, kvd) = self.layer_geom(layer);
+        if kvd == 0 {
+            return 0;
+        }
+        match self.data.get(layer) {
+            None | Some(KvLayer::Empty) => 0,
+            Some(KvLayer::F32 { k, .. }) => k.len() / kvd,
+            Some(KvLayer::Q8 { kq, .. }) => kq.len() / kvd,
+            Some(KvLayer::K8V4 { kq, .. }) => kq.len() / kvd,
+            Some(KvLayer::NvFp4 { k4, row_bytes, .. }) => {
+                let tok_b = kvh * (*row_bytes);
+                if tok_b == 0 { 0 } else { k4.len() / tok_b }
+            }
+        }
+    }
+
+    /// Grow `self.data[layer]` geometrically in `SLAB_TOKENS` (`512 -> 1024 -> 2048 -> ... -> ctx`)
+    /// so `needed_tokens` (clamped to `self.ctx`) fits with amortized O(1) zero-steady-state overhead.
+    #[inline]
+    pub fn ensure_layer_cap(&mut self, layer: usize, needed_tokens: usize) {
+        let target = needed_tokens.min(self.ctx);
+        let cur_cap = self.layer_alloc_tokens(layer);
+        if target <= cur_cap {
+            return;
+        }
+        let (kvh, hd, kvd) = self.layer_geom(layer);
+        if kvd == 0 || layer >= self.data.len() {
+            return;
+        }
+        let slab_aligned = ((target + Self::SLAB_TOKENS - 1) / Self::SLAB_TOKENS) * Self::SLAB_TOKENS;
+        let doubled = cur_cap.saturating_mul(2).max(Self::SLAB_TOKENS);
+        let new_cap = slab_aligned.max(doubled).min(self.ctx);
+        match &mut self.data[layer] {
+            KvLayer::Empty => {}
+            KvLayer::F32 { k, v } => {
+                k.resize(new_cap * kvd, 0.0);
+                v.resize(new_cap * kvd, 0.0);
+            }
+            KvLayer::Q8 { kq, ks, vq, vs } => {
+                kq.resize(new_cap * kvd, 0);
+                ks.resize(new_cap * kvh, 0.0);
+                vq.resize(new_cap * kvd, 0);
+                vs.resize(new_cap * kvh, 0.0);
+            }
+            KvLayer::K8V4 { kq, ks, vq4, vs, vm, .. } => {
+                let tok_v4 = kvh * ((hd + 1) / 2);
+                kq.resize(new_cap * kvd, 0);
+                ks.resize(new_cap * kvh, 0.0);
+                vq4.resize(new_cap * tok_v4, 0);
+                vs.resize(new_cap * kvh, 0.0);
+                vm.resize(new_cap * kvh, 0.0);
+            }
+            KvLayer::NvFp4 { k4, v4, row_bytes } => {
+                let tok_b = kvh * (*row_bytes);
+                k4.resize(new_cap * tok_b, 0);
+                v4.resize(new_cap * tok_b, 0);
+            }
+        }
+    }
+
+    #[inline]
+    fn truncate_layer_cap(&mut self, layer: usize, max_tokens: usize) {
+        let cur_cap = self.layer_alloc_tokens(layer);
+        if cur_cap <= max_tokens || layer >= self.data.len() {
+            return;
+        }
+        let (kvh, hd, kvd) = self.layer_geom(layer);
+        if kvd == 0 {
+            return;
+        }
+        match &mut self.data[layer] {
+            KvLayer::Empty => {}
+            KvLayer::F32 { k, v } => {
+                k.truncate(max_tokens * kvd);
+                v.truncate(max_tokens * kvd);
+            }
+            KvLayer::Q8 { kq, ks, vq, vs } => {
+                kq.truncate(max_tokens * kvd);
+                ks.truncate(max_tokens * kvh);
+                vq.truncate(max_tokens * kvd);
+                vs.truncate(max_tokens * kvh);
+            }
+            KvLayer::K8V4 { kq, ks, vq4, vs, vm, .. } => {
+                let tok_v4 = kvh * ((hd + 1) / 2);
+                kq.truncate(max_tokens * kvd);
+                ks.truncate(max_tokens * kvh);
+                vq4.truncate(max_tokens * tok_v4);
+                vs.truncate(max_tokens * kvh);
+                vm.truncate(max_tokens * kvh);
+            }
+            KvLayer::NvFp4 { k4, v4, row_bytes } => {
+                let tok_b = kvh * (*row_bytes);
+                k4.truncate(max_tokens * tok_b);
+                v4.truncate(max_tokens * tok_b);
+            }
+        }
+    }
+
     /// Allocate heterogeneous per-layer KV storage (`(0, 0)` for attention-less or shared-KV layers,
     /// e.g. Gemma-4 alternating SWA `(8, 256)` and Global `(4, 512)` or DeepSeek MLA).
+    /// Pre-allocates at most `SLAB_TOKENS` (`512`) tokens per layer initially and grows lazily up to `ctx`.
     pub fn new_heterogeneous(
         quant: KvQuant,
         layer_dims: &[(usize, usize)],
@@ -119,34 +227,56 @@ impl KvCache {
         default_kv_heads: usize,
         default_head_dim: usize,
     ) -> Self {
+        Self::new_heterogeneous_with_init(
+            quant,
+            layer_dims,
+            &[],
+            ctx,
+            default_kv_heads,
+            default_head_dim,
+        )
+    }
+
+    /// Allocate heterogeneous per-layer KV storage with explicit per-layer initial token capacities
+    /// (`0` for GPU-resident layers so CPU RAM commit is zero unless CPU sync/fallback writes to them).
+    pub fn new_heterogeneous_with_init(
+        quant: KvQuant,
+        layer_dims: &[(usize, usize)],
+        init_caps: &[usize],
+        ctx: usize,
+        default_kv_heads: usize,
+        default_head_dim: usize,
+    ) -> Self {
+        let default_init = ctx.min(Self::SLAB_TOKENS);
         let mut data = Vec::with_capacity(layer_dims.len());
-        for &(kvh, hd) in layer_dims {
+        for (li, &(kvh, hd)) in layer_dims.iter().enumerate() {
             if kvh == 0 || hd == 0 {
                 data.push(KvLayer::Empty);
                 continue;
             }
+            let init_c = init_caps.get(li).copied().unwrap_or(default_init).min(ctx);
             let kvd = kvh * hd;
             let use_fwht = hd.is_power_of_two() && hd >= 16;
             match quant {
                 KvQuant::F32 => data.push(KvLayer::F32 {
-                    k: vec![0.0f32; ctx * kvd],
-                    v: vec![0.0f32; ctx * kvd],
+                    k: vec![0.0f32; init_c * kvd],
+                    v: vec![0.0f32; init_c * kvd],
                 }),
                 KvQuant::Q8 => data.push(KvLayer::Q8 {
-                    kq: vec![0i8; ctx * kvd],
-                    ks: vec![0.0f32; ctx * kvh],
-                    vq: vec![0i8; ctx * kvd],
-                    vs: vec![0.0f32; ctx * kvh],
+                    kq: vec![0i8; init_c * kvd],
+                    ks: vec![0.0f32; init_c * kvh],
+                    vq: vec![0i8; init_c * kvd],
+                    vs: vec![0.0f32; init_c * kvh],
                 }),
                 KvQuant::K8V4 => {
                     let head_v4 = (hd + 1) / 2;
                     let tok_v4 = kvh * head_v4;
                     data.push(KvLayer::K8V4 {
-                        kq: vec![0i8; ctx * kvd],
-                        ks: vec![0.0f32; ctx * kvh],
-                        vq4: vec![0u8; ctx * tok_v4],
-                        vs: vec![0.0f32; ctx * kvh],
-                        vm: vec![0.0f32; ctx * kvh],
+                        kq: vec![0i8; init_c * kvd],
+                        ks: vec![0.0f32; init_c * kvh],
+                        vq4: vec![0u8; init_c * tok_v4],
+                        vs: vec![0.0f32; init_c * kvh],
+                        vm: vec![0.0f32; init_c * kvh],
                         use_fwht,
                     });
                 }
@@ -154,8 +284,8 @@ impl KvCache {
                     let row_bytes = nvfp4_row_bytes(hd);
                     let tok_bytes = kvh * row_bytes;
                     data.push(KvLayer::NvFp4 {
-                        k4: vec![0u8; ctx * tok_bytes],
-                        v4: vec![0u8; ctx * tok_bytes],
+                        k4: vec![0u8; init_c * tok_bytes],
+                        v4: vec![0u8; init_c * tok_bytes],
                         row_bytes,
                     });
                 }
@@ -196,6 +326,7 @@ impl KvCache {
         if kvd == 0 || k_vec.len() < kvd || v_vec.len() < kvd {
             return;
         }
+        self.ensure_layer_cap(layer, pos + 1);
         match &mut self.data[layer] {
             KvLayer::Empty => {}
             KvLayer::F32 { k, v } => {
@@ -268,6 +399,11 @@ impl KvCache {
         if pos >= self.ctx || kvd == 0 || k_out.len() < kvd || v_out.len() < kvd {
             return;
         }
+        if pos >= self.layer_alloc_tokens(layer) {
+            k_out[..kvd].fill(0.0);
+            v_out[..kvd].fill(0.0);
+            return;
+        }
         match &self.data[layer] {
             KvLayer::Empty => {
                 k_out[..kvd].fill(0.0);
@@ -338,43 +474,68 @@ impl KvCache {
         {
             return false;
         }
+        for li in 0..self.data.len() {
+            let valid_pair = match (&self.data[li], &src.data[li]) {
+                (KvLayer::Empty, KvLayer::Empty)
+                | (KvLayer::F32 { .. }, KvLayer::F32 { .. })
+                | (KvLayer::Q8 { .. }, KvLayer::Q8 { .. })
+                | (KvLayer::K8V4 { .. }, KvLayer::K8V4 { .. }) => true,
+                (
+                    KvLayer::NvFp4 { row_bytes: drb, .. },
+                    KvLayer::NvFp4 { row_bytes: srb, .. },
+                ) => *drb == *srb,
+                _ => false,
+            };
+            if !valid_pair {
+                return false;
+            }
+        }
         if n_pos == 0 {
             return true;
         }
-        for (li, (dst_l, src_l)) in self.data.iter_mut().zip(src.data.iter()).enumerate() {
+        for li in 0..self.data.len() {
+            let src_avail = src.layer_alloc_tokens(li).min(n_pos);
+            if src_avail == 0 {
+                self.truncate_layer_cap(li, 0);
+                continue;
+            }
+            self.ensure_layer_cap(li, src_avail);
+            if src_avail < n_pos && self.layer_alloc_tokens(li) > src_avail {
+                self.truncate_layer_cap(li, src_avail);
+            }
             let (kvh, hd, kvd) = src.layer_geom(li);
             let head_v4 = (hd + 1) / 2;
             let tok_v4 = kvh * head_v4;
-            match (dst_l, src_l) {
+            match (&mut self.data[li], &src.data[li]) {
                 (KvLayer::Empty, KvLayer::Empty) => {}
                 (KvLayer::F32 { k: dk, v: dv }, KvLayer::F32 { k: sk, v: sv }) => {
-                    dk[..n_pos * kvd].copy_from_slice(&sk[..n_pos * kvd]);
-                    dv[..n_pos * kvd].copy_from_slice(&sv[..n_pos * kvd]);
+                    dk[..src_avail * kvd].copy_from_slice(&sk[..src_avail * kvd]);
+                    dv[..src_avail * kvd].copy_from_slice(&sv[..src_avail * kvd]);
                 }
                 (
                     KvLayer::Q8 { kq: dkq, ks: dks, vq: dvq, vs: dvs },
                     KvLayer::Q8 { kq: skq, ks: sks, vq: svq, vs: svs },
                 ) => {
-                    dkq[..n_pos * kvd].copy_from_slice(&skq[..n_pos * kvd]);
-                    dks[..n_pos * kvh].copy_from_slice(&sks[..n_pos * kvh]);
-                    dvq[..n_pos * kvd].copy_from_slice(&svq[..n_pos * kvd]);
-                    dvs[..n_pos * kvh].copy_from_slice(&svs[..n_pos * kvh]);
+                    dkq[..src_avail * kvd].copy_from_slice(&skq[..src_avail * kvd]);
+                    dks[..src_avail * kvh].copy_from_slice(&sks[..src_avail * kvh]);
+                    dvq[..src_avail * kvd].copy_from_slice(&svq[..src_avail * kvd]);
+                    dvs[..src_avail * kvh].copy_from_slice(&svs[..src_avail * kvh]);
                 }
                 (
                     KvLayer::K8V4 { kq: dkq, ks: dks, vq4: dv4, vs: dvs, vm: dvm, .. },
                     KvLayer::K8V4 { kq: skq, ks: sks, vq4: sv4, vs: svs, vm: svm, .. },
                 ) => {
-                    dkq[..n_pos * kvd].copy_from_slice(&skq[..n_pos * kvd]);
-                    dks[..n_pos * kvh].copy_from_slice(&sks[..n_pos * kvh]);
-                    dv4[..n_pos * tok_v4].copy_from_slice(&sv4[..n_pos * tok_v4]);
-                    dvs[..n_pos * kvh].copy_from_slice(&svs[..n_pos * kvh]);
-                    dvm[..n_pos * kvh].copy_from_slice(&svm[..n_pos * kvh]);
+                    dkq[..src_avail * kvd].copy_from_slice(&skq[..src_avail * kvd]);
+                    dks[..src_avail * kvh].copy_from_slice(&sks[..src_avail * kvh]);
+                    dv4[..src_avail * tok_v4].copy_from_slice(&sv4[..src_avail * tok_v4]);
+                    dvs[..src_avail * kvh].copy_from_slice(&svs[..src_avail * kvh]);
+                    dvm[..src_avail * kvh].copy_from_slice(&svm[..src_avail * kvh]);
                 }
                 (
                     KvLayer::NvFp4 { k4: dk4, v4: dv4, row_bytes: drb },
-                    KvLayer::NvFp4 { k4: sk4, v4: sv4, row_bytes: srb },
-                ) if *drb == *srb => {
-                    let nb = n_pos * kvh * (*drb);
+                    KvLayer::NvFp4 { k4: sk4, v4: sv4, .. },
+                ) => {
+                    let nb = src_avail * kvh * (*drb);
                     dk4[..nb].copy_from_slice(&sk4[..nb]);
                     dv4[..nb].copy_from_slice(&sv4[..nb]);
                 }
@@ -458,44 +619,58 @@ impl KvCache {
         for &id in eff_ids {
             out.extend_from_slice(&(id as u32).to_le_bytes());
         }
-        let push_f32s = |dst: &mut Vec<u8>, s: &[f32]| {
+        let push_f32s = |dst: &mut Vec<u8>, s: &[f32], pad_elems: usize| {
             let raw = unsafe { std::slice::from_raw_parts(s.as_ptr() as *const u8, s.len() * 4) };
             dst.extend_from_slice(raw);
+            if pad_elems > 0 {
+                dst.resize(dst.len() + pad_elems * 4, 0);
+            }
         };
-        let push_i8s = |dst: &mut Vec<u8>, s: &[i8]| {
+        let push_i8s = |dst: &mut Vec<u8>, s: &[i8], pad_elems: usize| {
             let raw = unsafe { std::slice::from_raw_parts(s.as_ptr() as *const u8, s.len()) };
             dst.extend_from_slice(raw);
+            if pad_elems > 0 {
+                dst.resize(dst.len() + pad_elems, 0);
+            }
+        };
+        let push_u8s = |dst: &mut Vec<u8>, s: &[u8], pad_elems: usize| {
+            dst.extend_from_slice(s);
+            if pad_elems > 0 {
+                dst.resize(dst.len() + pad_elems, 0);
+            }
         };
         for (li, l) in self.data.iter().enumerate() {
             let (lkvh, lhd, lkvd) = self.layer_geom(li);
             let ltok_v4 = lkvh * ((lhd + 1) / 2);
+            let avail = self.layer_alloc_tokens(li).min(p);
+            let pad_t = p - avail;
             match l {
                 KvLayer::Empty => out.push(0),
                 KvLayer::F32 { k, v } => {
                     out.push(1);
-                    push_f32s(&mut out, &k[..p * lkvd]);
-                    push_f32s(&mut out, &v[..p * lkvd]);
+                    push_f32s(&mut out, &k[..avail * lkvd], pad_t * lkvd);
+                    push_f32s(&mut out, &v[..avail * lkvd], pad_t * lkvd);
                 }
                 KvLayer::Q8 { kq, ks, vq, vs } => {
                     out.push(2);
-                    push_i8s(&mut out, &kq[..p * lkvd]);
-                    push_f32s(&mut out, &ks[..p * lkvh]);
-                    push_i8s(&mut out, &vq[..p * lkvd]);
-                    push_f32s(&mut out, &vs[..p * lkvh]);
+                    push_i8s(&mut out, &kq[..avail * lkvd], pad_t * lkvd);
+                    push_f32s(&mut out, &ks[..avail * lkvh], pad_t * lkvh);
+                    push_i8s(&mut out, &vq[..avail * lkvd], pad_t * lkvd);
+                    push_f32s(&mut out, &vs[..avail * lkvh], pad_t * lkvh);
                 }
                 KvLayer::K8V4 { kq, ks, vq4, vs, vm, .. } => {
                     out.push(3);
-                    push_i8s(&mut out, &kq[..p * lkvd]);
-                    push_f32s(&mut out, &ks[..p * lkvh]);
-                    out.extend_from_slice(&vq4[..p * ltok_v4]);
-                    push_f32s(&mut out, &vs[..p * lkvh]);
-                    push_f32s(&mut out, &vm[..p * lkvh]);
+                    push_i8s(&mut out, &kq[..avail * lkvd], pad_t * lkvd);
+                    push_f32s(&mut out, &ks[..avail * lkvh], pad_t * lkvh);
+                    push_u8s(&mut out, &vq4[..avail * ltok_v4], pad_t * ltok_v4);
+                    push_f32s(&mut out, &vs[..avail * lkvh], pad_t * lkvh);
+                    push_f32s(&mut out, &vm[..avail * lkvh], pad_t * lkvh);
                 }
                 KvLayer::NvFp4 { k4, v4, row_bytes } => {
-                    let nb = p * lkvh * (*row_bytes);
+                    let tok_b = lkvh * (*row_bytes);
                     out.push(4);
-                    out.extend_from_slice(&k4[..nb]);
-                    out.extend_from_slice(&v4[..nb]);
+                    push_u8s(&mut out, &k4[..avail * tok_b], pad_t * tok_b);
+                    push_u8s(&mut out, &v4[..avail * tok_b], pad_t * tok_b);
                 }
             }
         }
@@ -618,7 +793,12 @@ impl KvCache {
             return None;
         }
 
-        // Pass 2 (COMMIT): guaranteed infallible copy into `self.data`
+        // Pass 2 (COMMIT): ensure lazy layer capacity and perform guaranteed infallible copy into `self.data`
+        if pos > 0 {
+            for li in 0..self.data.len() {
+                self.ensure_layer_cap(li, pos);
+            }
+        }
         let mut ids = Vec::with_capacity(n_ids);
         for i in 0..n_ids {
             let p = cur + i * 4;
@@ -682,7 +862,7 @@ impl KvCache {
     #[inline]
     pub fn dot_k(&self, layer: usize, t: usize, kh: usize, q_head: &[f32]) -> f32 {
         let (kvh, hd, kvd) = self.layer_geom(layer);
-        if kvd == 0 || kh >= kvh || t >= self.ctx || q_head.len() < hd {
+        if kvd == 0 || kh >= kvh || t >= self.ctx || t >= self.layer_alloc_tokens(layer) || q_head.len() < hd {
             return 0.0;
         }
         match &self.data[layer] {
@@ -720,6 +900,11 @@ impl KvCache {
             scores_out[..n_pos].fill(0.0);
             return;
         }
+        let avail = self.layer_alloc_tokens(layer).min(n_pos);
+        if avail < n_pos {
+            scores_out[avail..n_pos].fill(0.0);
+        }
+        let n_pos = avail;
         let kh_off = kh * hd;
         match &self.data[layer] {
             KvLayer::Empty => {
@@ -756,7 +941,7 @@ impl KvCache {
             return;
         }
         let (kvh, hd, kvd) = self.layer_geom(layer);
-        if kvd == 0 || kh >= kvh || t >= self.ctx || out_head.len() < hd {
+        if kvd == 0 || kh >= kvh || t >= self.ctx || t >= self.layer_alloc_tokens(layer) || out_head.len() < hd {
             return;
         }
         match &self.data[layer] {
@@ -803,7 +988,10 @@ impl KvCache {
         if kvd == 0 || kh >= kvh || out_head.len() < hd {
             return;
         }
-        let n_pos = n_pos.min(self.ctx).min(weights.len());
+        let n_pos = n_pos
+            .min(self.ctx)
+            .min(weights.len())
+            .min(self.layer_alloc_tokens(layer));
         let kh_off = kh * hd;
         out_head[..hd].fill(0.0);
         match &self.data[layer] {
@@ -867,8 +1055,12 @@ impl KvCache {
     /// Apply inverse FWHT on accumulated attention output head when `K8V4` FWHT is active.
     #[inline]
     pub fn finalize_v_head(&self, layer: usize, out_head: &mut [f32]) {
+        let (_kvh, hd, kvd) = self.layer_geom(layer);
+        if kvd == 0 || out_head.len() < hd {
+            return;
+        }
         if let KvLayer::K8V4 { use_fwht: true, .. } = &self.data[layer] {
-            simd_q8::fwht_inplace(out_head);
+            simd_q8::fwht_inplace(&mut out_head[..hd]);
         }
     }
 
@@ -907,17 +1099,21 @@ impl KvCache {
         if kvd == 0 || kh >= kvh || q_head.len() < hd || out_head.len() < hd {
             return;
         }
-        let n_pos = n_pos.min(self.ctx);
+        let logical_n = n_pos.min(self.ctx);
         let kh_off = kh * hd;
         out_head[..hd].fill(0.0);
-        if n_pos == 0 {
+        if logical_n == 0 {
             return;
         }
-        let t_start = if swa_window > 0 && n_pos > swa_window {
-            n_pos - swa_window
+        let t_start = if swa_window > 0 && logical_n > swa_window {
+            logical_n - swa_window
         } else {
             0
         };
+        let n_pos = logical_n.min(self.layer_alloc_tokens(layer));
+        if t_start >= n_pos {
+            return;
+        }
         let mut tile_s = [0.0f32; TILE_T];
         let mut m = f32::NEG_INFINITY;
         let mut l_acc = 0.0f32;
@@ -1116,17 +1312,21 @@ impl KvCache {
         if kvd == 0 || kh >= kvh || q_head.len() < hd || out_head.len() < hd {
             return (f32::NEG_INFINITY, 0.0);
         }
-        let n_pos = n_pos.min(self.ctx);
+        let logical_n = n_pos.min(self.ctx);
         let kh_off = kh * hd;
         out_head[..hd].fill(0.0);
-        if n_pos == 0 {
+        if logical_n == 0 {
             return (f32::NEG_INFINITY, 0.0);
         }
-        let t_start = if swa_window > 0 && n_pos > swa_window {
-            n_pos - swa_window
+        let t_start = if swa_window > 0 && logical_n > swa_window {
+            logical_n - swa_window
         } else {
             0
         };
+        let n_pos = logical_n.min(self.layer_alloc_tokens(layer));
+        if t_start >= n_pos {
+            return (f32::NEG_INFINITY, 0.0);
+        }
         let mut tile_s = [0.0f32; TILE_T];
         let mut m = f32::NEG_INFINITY;
         let mut l_acc = 0.0f32;
@@ -1322,12 +1522,18 @@ impl KvCache {
         let mid_keep = target_len - sink - (valid_len - recent_start);
         let mid_len = recent_start - sink;
         let mut sal = vec![0.0f32; mid_len];
-        // Cross-layer Heavy-Hitter salience: sample ONLY active attention layers (skip KvLayer::Empty)
+        // Cross-layer Heavy-Hitter salience: sample ONLY active CPU-allocated attention layers
         let active_layers: Vec<usize> = self
             .data
             .iter()
             .enumerate()
-            .filter_map(|(l, kv_l)| if matches!(kv_l, KvLayer::Empty) { None } else { Some(l) })
+            .filter_map(|(l, kv_l)| {
+                if matches!(kv_l, KvLayer::Empty) || self.layer_alloc_tokens(l) < recent_start {
+                    None
+                } else {
+                    Some(l)
+                }
+            })
             .collect();
         let layer_step = (active_layers.len() / 8).max(1);
         for &l in active_layers.iter().step_by(layer_step) {
@@ -1407,7 +1613,8 @@ impl KvCache {
         let n_layers = self.data.len();
         for li in 0..n_layers {
             let (kvh, hd, kvd) = self.layer_geom(li);
-            if kvd == 0 {
+            let alloc_tok = self.layer_alloc_tokens(li);
+            if kvd == 0 || alloc_tok == 0 {
                 continue;
             }
             let tok_v4 = kvh * ((hd + 1) / 2);
@@ -1416,7 +1623,7 @@ impl KvCache {
                 KvLayer::Empty => {}
                 KvLayer::F32 { k, v } => {
                     for (new_p, &old_p) in keep_indices.iter().enumerate() {
-                        if old_p == new_p {
+                        if old_p == new_p || old_p >= alloc_tok || new_p >= alloc_tok {
                             continue;
                         }
                         k.copy_within(old_p * kvd..(old_p + 1) * kvd, new_p * kvd);
@@ -1429,7 +1636,7 @@ impl KvCache {
                 }
                 KvLayer::Q8 { kq, ks, vq, vs } => {
                     for (new_p, &old_p) in keep_indices.iter().enumerate() {
-                        if old_p == new_p {
+                        if old_p == new_p || old_p >= alloc_tok || new_p >= alloc_tok {
                             continue;
                         }
                         kq.copy_within(old_p * kvd..(old_p + 1) * kvd, new_p * kvd);
@@ -1449,7 +1656,7 @@ impl KvCache {
                 }
                 KvLayer::K8V4 { kq, ks, vq4, vs, vm, .. } => {
                     for (new_p, &old_p) in keep_indices.iter().enumerate() {
-                        if old_p == new_p {
+                        if old_p == new_p || old_p >= alloc_tok || new_p >= alloc_tok {
                             continue;
                         }
                         kq.copy_within(old_p * kvd..(old_p + 1) * kvd, new_p * kvd);
@@ -1472,7 +1679,7 @@ impl KvCache {
                     let rb = *row_bytes;
                     let tok_b = kvh * rb;
                     for (new_p, &old_p) in keep_indices.iter().enumerate() {
-                        if old_p == new_p {
+                        if old_p == new_p || old_p >= alloc_tok || new_p >= alloc_tok {
                             continue;
                         }
                         k4.copy_within(old_p * tok_b..(old_p + 1) * tok_b, new_p * tok_b);
@@ -1500,36 +1707,38 @@ impl KvCache {
         let n_layers = self.data.len();
         for li in 0..n_layers {
             let (kvh, hd, kvd) = self.layer_geom(li);
-            if kvd == 0 {
+            let alloc_tok = self.layer_alloc_tokens(li);
+            if kvd == 0 || alloc_tok <= src_start {
                 continue;
             }
+            let eff_tail = keep_tail.min(alloc_tok - src_start);
             let tok_v4 = kvh * ((hd + 1) / 2);
             match &mut self.data[li] {
                 KvLayer::Empty => {}
                 KvLayer::F32 { k, v } => {
-                    k.copy_within(src_start * kvd..(src_start + keep_tail) * kvd, sink * kvd);
-                    v.copy_within(src_start * kvd..(src_start + keep_tail) * kvd, sink * kvd);
+                    k.copy_within(src_start * kvd..(src_start + eff_tail) * kvd, sink * kvd);
+                    v.copy_within(src_start * kvd..(src_start + eff_tail) * kvd, sink * kvd);
                 }
                 KvLayer::Q8 { kq, ks, vq, vs } => {
-                    kq.copy_within(src_start * kvd..(src_start + keep_tail) * kvd, sink * kvd);
-                    ks.copy_within(src_start * kvh..(src_start + keep_tail) * kvh, sink * kvh);
-                    vq.copy_within(src_start * kvd..(src_start + keep_tail) * kvd, sink * kvd);
-                    vs.copy_within(src_start * kvh..(src_start + keep_tail) * kvh, sink * kvh);
+                    kq.copy_within(src_start * kvd..(src_start + eff_tail) * kvd, sink * kvd);
+                    ks.copy_within(src_start * kvh..(src_start + eff_tail) * kvh, sink * kvh);
+                    vq.copy_within(src_start * kvd..(src_start + eff_tail) * kvd, sink * kvd);
+                    vs.copy_within(src_start * kvh..(src_start + eff_tail) * kvh, sink * kvh);
                 }
                 KvLayer::K8V4 { kq, ks, vq4, vs, vm, .. } => {
-                    kq.copy_within(src_start * kvd..(src_start + keep_tail) * kvd, sink * kvd);
-                    ks.copy_within(src_start * kvh..(src_start + keep_tail) * kvh, sink * kvh);
+                    kq.copy_within(src_start * kvd..(src_start + eff_tail) * kvd, sink * kvd);
+                    ks.copy_within(src_start * kvh..(src_start + eff_tail) * kvh, sink * kvh);
                     vq4.copy_within(
-                        src_start * tok_v4..(src_start + keep_tail) * tok_v4,
+                        src_start * tok_v4..(src_start + eff_tail) * tok_v4,
                         sink * tok_v4,
                     );
-                    vs.copy_within(src_start * kvh..(src_start + keep_tail) * kvh, sink * kvh);
-                    vm.copy_within(src_start * kvh..(src_start + keep_tail) * kvh, sink * kvh);
+                    vs.copy_within(src_start * kvh..(src_start + eff_tail) * kvh, sink * kvh);
+                    vm.copy_within(src_start * kvh..(src_start + eff_tail) * kvh, sink * kvh);
                 }
                 KvLayer::NvFp4 { k4, v4, row_bytes } => {
                     let tok_b = kvh * (*row_bytes);
-                    k4.copy_within(src_start * tok_b..(src_start + keep_tail) * tok_b, sink * tok_b);
-                    v4.copy_within(src_start * tok_b..(src_start + keep_tail) * tok_b, sink * tok_b);
+                    k4.copy_within(src_start * tok_b..(src_start + eff_tail) * tok_b, sink * tok_b);
+                    v4.copy_within(src_start * tok_b..(src_start + eff_tail) * tok_b, sink * tok_b);
                 }
             }
         }
@@ -1546,14 +1755,16 @@ impl KvCache {
         let n_layers = self.data.len();
         for li in 0..n_layers {
             let (kvh, hd, kvd) = self.layer_geom(li);
-            if kvd == 0 {
+            let alloc_tok = self.layer_alloc_tokens(li);
+            if kvd == 0 || alloc_tok <= start_pos {
                 continue;
             }
+            let l_end = end_pos.min(alloc_tok);
             tmp.resize(hd, 0.0);
             match &mut self.data[li] {
                 KvLayer::Empty => {}
                 KvLayer::F32 { k, .. } => {
-                    for p in start_pos..end_pos {
+                    for p in start_pos..l_end {
                         for kh in 0..kvh {
                             let off = p * kvd + kh * hd;
                             f(li, &mut k[off..off + hd]);
@@ -1561,7 +1772,7 @@ impl KvCache {
                     }
                 }
                 KvLayer::Q8 { kq, ks, .. } | KvLayer::K8V4 { kq, ks, .. } => {
-                    for p in start_pos..end_pos {
+                    for p in start_pos..l_end {
                         for kh in 0..kvh {
                             let off = p * kvd + kh * hd;
                             let sc = ks[p * kvh + kh];
@@ -1576,7 +1787,7 @@ impl KvCache {
                 KvLayer::NvFp4 { k4, row_bytes, .. } => {
                     let rb = *row_bytes;
                     let tok_b = kvh * rb;
-                    for p in start_pos..end_pos {
+                    for p in start_pos..l_end {
                         for kh in 0..kvh {
                             let off = p * tok_b + kh * rb;
                             dequantize_nvfp4_row(&k4[off..off + rb], &mut tmp[..hd]);
@@ -4058,9 +4269,10 @@ impl ReasoningBudgetGuard {
         self.tail_len = 0;
     }
 
-    /// Manually enter a reasoning span (e.g., when open tag is detected by special token ID).
+    /// Manually enter a reasoning span (e.g., when open tag is detected by special token ID or prompt prefill).
     pub fn enter_reasoning(&mut self, style: ReasoningSpanStyle) {
         self.span_style = style;
+        self.budget_remaining = self.budget_total;
         self.close_cursor = 0;
         self.state = if self.budget_remaining == 0 {
             ReasoningGuardState::WaitingUtf8Boundary
@@ -5116,5 +5328,69 @@ mod tests {
             g10.on_token_emitted(exp_id, b"c");
         }
         assert_eq!(g10.state(), ReasoningGuardState::Closed);
+    }
+
+    #[test]
+    fn lazy_slab_kv_cache_zero_init_growth_njkv1_and_split_fork() {
+        let dims = [(2usize, 32usize), (2usize, 32usize), (0usize, 0usize)];
+        let init_caps = [0usize, KvCache::SLAB_TOKENS, 0usize];
+        for quant in [KvQuant::F32, KvQuant::Q8, KvQuant::K8V4, KvQuant::NvFp4] {
+            let mut kv = KvCache::new_heterogeneous_with_init(quant, &dims, &init_caps, 16384, 2, 32);
+            assert_eq!(kv.layer_alloc_tokens(0), 0, "GPU-resident layer 0 must commit 0 CPU tokens upfront");
+            assert_eq!(kv.layer_alloc_tokens(1), 512, "CPU tail layer 1 must pre-allocate SLAB_TOKENS=512");
+            assert_eq!(kv.layer_alloc_tokens(2), 0);
+
+            let k_in: Vec<f32> = (0..64).map(|i| ((i as f32) - 32.0) * 0.125).collect();
+            let v_in: Vec<f32> = (0..64).map(|i| ((63 - i) as f32) * 0.0625).collect();
+            // Write across slab boundaries on layer 1 (512 -> 1024 -> 2048), leaving layer 0 at 0 tokens
+            for p in [0usize, 1, 511, 512, 1025] {
+                kv.store(1, p, &k_in, &v_in);
+            }
+            assert_eq!(kv.layer_alloc_tokens(0), 0);
+            assert_eq!(kv.layer_alloc_tokens(1), 2048);
+
+            // Split-Resident maintenance & prefix-fork must never panic when layer 0 has 0 CPU tokens
+            let mut ko = [0.0f32; 64];
+            let mut vo = [0.0f32; 64];
+            kv.load_f32(0, 10, &mut ko, &mut vo);
+            assert!(ko.iter().all(|&x| x == 0.0));
+            let mut fork = KvCache::new_heterogeneous_with_init(quant, &dims, &init_caps, 16384, 2, 32);
+            assert!(fork.copy_prefix_from(&kv, 1026));
+            assert_eq!(fork.layer_alloc_tokens(0), 0);
+            assert!(fork.layer_alloc_tokens(1) >= 1026);
+
+            let keep = fork.compute_h2o_keep_plan(2, 10, 64, 16);
+            assert_eq!(keep.len(), 54);
+            fork.compact_kv_h2o(&keep, |_, _, _, _| {});
+            fork.shift_sink(2, 4, 54);
+            fork.transform_k_range(0, 32, |_, _| {});
+
+            // NJKV1 serialize/deserialize into a 0-init cache grows capacity on demand
+            let ids = vec![11usize, 22, 33, 44];
+            let blob = kv.serialize_njkv1("muse-30b-fp", &ids, 1026);
+            let mut restored = KvCache::new_heterogeneous_with_init(quant, &dims, &[0, 0, 0], 16384, 2, 32);
+            let (r_ids, r_pos) = restored.deserialize_njkv1("muse-30b-fp", &blob).expect("njkv1 lazy restore");
+            assert_eq!(r_ids, ids);
+            assert_eq!(r_pos, 1026);
+            assert!(restored.layer_alloc_tokens(0) >= 1026);
+            assert!(restored.layer_alloc_tokens(1) >= 1026);
+
+            // Stale destination KV on layer 0 (`restored` has >=1026 tokens) MUST be truncated to 0 when forking from `kv` (`layer 0 == 0` tokens)!
+            assert!(restored.copy_prefix_from(&kv, 64));
+            assert_eq!(restored.layer_alloc_tokens(0), 0, "copy_prefix_from must wipe stale destination KV when src layer has 0 tokens");
+            restored.load_f32(0, 0, &mut ko, &mut vo);
+            assert!(ko.iter().all(|&x| x == 0.0));
+
+            // Out-of-bounds layer index & oversized finalize_v_head slice must never panic
+            restored.store(99, 0, &k_in, &v_in);
+            assert_eq!(restored.dot_k(99, 0, 0, &k_in[..32]), 0.0);
+            let mut sc_oob = [1.0f32; 4];
+            restored.scores_k(99, 4, 0, &k_in[..32], 1.0, &mut sc_oob);
+            assert_eq!(sc_oob, [0.0; 4]);
+            let mut oversized_v = [0.0f32; 40];
+            restored.acc_v_range(99, 4, 0, &[0.25; 4], &mut oversized_v);
+            restored.finalize_v_head(1, &mut oversized_v);
+            restored.finalize_v_head(99, &mut oversized_v);
+        }
     }
 }

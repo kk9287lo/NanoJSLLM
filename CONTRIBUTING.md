@@ -5,11 +5,11 @@
 Run these before opening a pull request:
 
 ```bash
-# Pure-Rust shell & library (109 tests: 97 lib + 11 bin + 1 doc, 0 warnings on Windows & Linux rustc 1.100.1)
+# Pure-Rust shell & library (113 tests: 101 lib + 11 bin + 1 doc, 0 warnings on Windows & Linux rustc)
 RUSTFLAGS="-D warnings" cargo check --all-targets --manifest-path shell/Cargo.toml
 cargo test --manifest-path shell/Cargo.toml
 
-# Bare-metal #![no_std] UEFI engine, 21 dtypes, GPU & Input/USB/PS2 drivers (12 tests, 0 warnings)
+# Bare-metal #![no_std] UEFI engine, 21 dtypes, ATEM/llama4 BPE, GPU & Input/USB/PS2 drivers (13 tests, 0 warnings)
 cargo test --manifest-path uefi/Cargo.toml
 
 # Pure-Rust Zero-Node UEFI PE32+ (700 KB Linux / 901 KB Windows) & 34.04 MB GPT/FAT32 ESP verification

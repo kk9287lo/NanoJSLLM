@@ -58,6 +58,8 @@ struct CudaDriver {
     ) -> CuResult,
     cu_module_unload: unsafe extern "C" fn(CuModule) -> CuResult,
     cu_module_get_function: unsafe extern "C" fn(*mut CuFunction, CuModule, *const u8) -> CuResult,
+    cu_module_get_global_v2:
+        unsafe extern "C" fn(*mut CuDevicePtr, *mut usize, CuModule, *const u8) -> CuResult,
     cu_launch_kernel: unsafe extern "C" fn(
         CuFunction,
         u32,
@@ -135,6 +137,7 @@ impl CudaDriver {
                 cu_module_load_data_ex: std::mem::transmute(sym(b"cuModuleLoadDataEx\0")?),
                 cu_module_unload: std::mem::transmute(sym(b"cuModuleUnload\0")?),
                 cu_module_get_function: std::mem::transmute(sym(b"cuModuleGetFunction\0")?),
+                cu_module_get_global_v2: std::mem::transmute(sym(b"cuModuleGetGlobal_v2\0")?),
                 cu_launch_kernel: std::mem::transmute(sym(b"cuLaunchKernel\0")?),
                 cu_stream_begin_capture: {
                     let p = GetProcAddress(h, b"cuStreamBeginCapture_v2\0".as_ptr());
@@ -244,6 +247,7 @@ impl CudaDriver {
                 cu_module_load_data_ex: std::mem::transmute(sym(b"cuModuleLoadDataEx\0")?),
                 cu_module_unload: std::mem::transmute(sym(b"cuModuleUnload\0")?),
                 cu_module_get_function: std::mem::transmute(sym(b"cuModuleGetFunction\0")?),
+                cu_module_get_global_v2: std::mem::transmute(sym(b"cuModuleGetGlobal_v2\0")?),
                 cu_launch_kernel: std::mem::transmute(sym(b"cuLaunchKernel\0")?),
                 cu_stream_begin_capture: {
                     let p = dlsym(h, b"cuStreamBeginCapture_v2\0".as_ptr() as *const c_char);
@@ -305,6 +309,16 @@ const CUDA_PTX_SRC: &str = concat!(
 .version 7.0
 .target sm_70
 .address_size 64
+
+// Shared L1/L2-cached codebook grids for IQ2_XXS/XS/S, IQ3_XXS/S, IQ1_S/M, and KSIGNS_IQ2XS:
+//   [0..2048]      IQ2XXS_GRID (256 x 8B)
+//   [2048..6144]   IQ2XS_GRID  (512 x 8B)
+//   [6144..14336]  IQ2S_GRID   (1024 x 8B)
+//   [14336..15360] IQ3XXS_GRID (256 x 4B)
+//   [15360..17408] IQ3S_GRID   (512 x 4B)
+//   [17408..33792] IQ1S_UTRIT  (2048 x 8B unpacked {0, 1, 2})
+//   [33792..33920] KSIGNS_IQ2XS (128B parity-completed 8-bit sign LUT)
+.global .align 16 .u8 g_iq_tables[33920];
 
 // ---- 1. F32 GEMV / Batch GEMM (1 warp = 32 lanes / row) ----
 .visible .entry gemv_f32(
@@ -6489,6 +6503,698 @@ FNV_ST:
     add.u32 %r11, %r11, 32; bra FNV_OUT;
 FNV_RET: ret;
 }
+
+// ---- 56. IQ2_XXS GEMV (dtype 16, 256 el / 66B: f16 d, 8 x [4B grid_idx + u32 aux]) ----
+.visible .entry gemv_iq2_xxs(
+    .param .u64 p_w, .param .u64 p_x, .param .u64 p_y, .param .u32 p_rows, .param .u32 p_cols
+) {
+    .reg .pred %p<4>;
+    .reg .b16 %h<2>;
+    .reg .u32 %r<28>;
+    .reg .u64 %rd<18>;
+    .reg .f32 %f<16>;
+
+    ld.param.u64 %rd1, [p_w]; ld.param.u64 %rd2, [p_x]; ld.param.u64 %rd3, [p_y];
+    ld.param.u32 %r1, [p_rows]; ld.param.u32 %r2, [p_cols];
+    mov.u32 %r3, %tid.x; and.b32 %r4, %r3, 31; shr.u32 %r5, %r3, 5;
+    mov.u32 %r6, %ctaid.x; shl.b32 %r6, %r6, 2; add.u32 %r7, %r6, %r5;
+    setp.ge.u32 %p1, %r7, %r1; @%p1 bra IQ2XXS_RET;
+
+    mov.u32 %r8, %ctaid.y; shr.u32 %r9, %r2, 8;
+    mul.lo.u32 %r10, %r9, 66; mul.wide.u32 %rd4, %r7, %r10; add.u64 %rd5, %rd1, %rd4;
+    mul.wide.u32 %rd6, %r8, %r2; shl.b64 %rd6, %rd6, 2; add.u64 %rd7, %rd2, %rd6;
+
+    shr.u32 %r11, %r4, 2;           // ib = lane >> 2 (0..7)
+    and.b32 %r12, %r4, 3;           // l  = lane & 3  (0..3)
+    mul.lo.u32 %r13, %r12, 7;       // 7 * l
+    shl.b32 %r15, %r11, 3;
+    add.u32 %r16, %r15, 2;
+    add.u32 %r16, %r16, %r12;
+    cvt.u64.u32 %rd12, %r16;        // 2 + ib * 8 + l
+    add.u32 %r17, %r15, 6;
+    cvt.u64.u32 %rd13, %r17;        // 6 + ib * 8 (even -> 2B aligned!)
+    shl.b32 %r17, %r4, 5;
+    cvt.u64.u32 %rd14, %r17;        // lane * 32 bytes (8 floats)
+    mov.u64 %rd15, g_iq_tables;
+
+    mov.f32 %f1, 0f00000000;
+    mov.u32 %r14, 0;
+IQ2XXS_BLK:
+    setp.ge.u32 %p2, %r14, %r9; @%p2 bra IQ2XXS_RED;
+    mul.wide.u32 %rd8, %r14, 66; add.u64 %rd9, %rd5, %rd8;
+    ld.global.b16 %h1, [%rd9]; cvt.f32.f16 %f2, %h1;
+    add.u64 %rd10, %rd9, %rd12; ld.global.u8 %r18, [%rd10];
+    add.u64 %rd10, %rd9, %rd13;
+    ld.global.u16 %r19, [%rd10]; ld.global.u16 %r20, [%rd10+2];
+    shl.b32 %r20, %r20, 16; or.b32 %r19, %r19, %r20;
+
+    shr.u32 %r23, %r19, 28; shl.b32 %r23, %r23, 1; add.u32 %r23, %r23, 1;
+    cvt.rn.f32.u32 %f3, %r23; mul.f32 %f3, %f3, 0f3E000000; mul.f32 %f3, %f3, %f2;
+
+    shr.u32 %r23, %r19, %r13; and.b32 %r23, %r23, 127;
+    add.u32 %r23, %r23, 33792; cvt.u64.u32 %rd16, %r23; add.u64 %rd16, %rd15, %rd16;
+    ld.global.u8 %r22, [%rd16];
+
+    shl.b32 %r18, %r18, 3; cvt.u64.u32 %rd16, %r18; add.u64 %rd16, %rd15, %rd16;
+    ld.global.u32 %r20, [%rd16]; ld.global.u32 %r21, [%rd16+4];
+
+    mul.wide.u32 %rd17, %r14, 1024;
+    add.u64 %rd17, %rd17, %rd14; add.u64 %rd17, %rd7, %rd17;
+    ld.global.f32 %f6,  [%rd17];    ld.global.f32 %f7,  [%rd17+4];
+    ld.global.f32 %f8,  [%rd17+8];  ld.global.f32 %f9,  [%rd17+12];
+    ld.global.f32 %f10, [%rd17+16]; ld.global.f32 %f11, [%rd17+20];
+    ld.global.f32 %f12, [%rd17+24]; ld.global.f32 %f13, [%rd17+28];
+
+    and.b32 %r24, %r20, 255; cvt.rn.f32.u32 %f5, %r24;
+    shl.b32 %r25, %r22, 31; mov.b32 %r26, %f5; xor.b32 %r26, %r26, %r25; mov.b32 %f5, %r26;
+    mul.f32 %f4, %f5, %f6;
+    shr.u32 %r24, %r20, 8; and.b32 %r24, %r24, 255; cvt.rn.f32.u32 %f5, %r24;
+    shl.b32 %r25, %r22, 30; and.b32 %r25, %r25, 0x80000000; mov.b32 %r26, %f5; xor.b32 %r26, %r26, %r25; mov.b32 %f5, %r26;
+    fma.rn.f32 %f4, %f5, %f7, %f4;
+    shr.u32 %r24, %r20, 16; and.b32 %r24, %r24, 255; cvt.rn.f32.u32 %f5, %r24;
+    shl.b32 %r25, %r22, 29; and.b32 %r25, %r25, 0x80000000; mov.b32 %r26, %f5; xor.b32 %r26, %r26, %r25; mov.b32 %f5, %r26;
+    fma.rn.f32 %f4, %f5, %f8, %f4;
+    shr.u32 %r24, %r20, 24; cvt.rn.f32.u32 %f5, %r24;
+    shl.b32 %r25, %r22, 28; and.b32 %r25, %r25, 0x80000000; mov.b32 %r26, %f5; xor.b32 %r26, %r26, %r25; mov.b32 %f5, %r26;
+    fma.rn.f32 %f4, %f5, %f9, %f4;
+    and.b32 %r24, %r21, 255; cvt.rn.f32.u32 %f5, %r24;
+    shl.b32 %r25, %r22, 27; and.b32 %r25, %r25, 0x80000000; mov.b32 %r26, %f5; xor.b32 %r26, %r26, %r25; mov.b32 %f5, %r26;
+    fma.rn.f32 %f4, %f5, %f10, %f4;
+    shr.u32 %r24, %r21, 8; and.b32 %r24, %r24, 255; cvt.rn.f32.u32 %f5, %r24;
+    shl.b32 %r25, %r22, 26; and.b32 %r25, %r25, 0x80000000; mov.b32 %r26, %f5; xor.b32 %r26, %r26, %r25; mov.b32 %f5, %r26;
+    fma.rn.f32 %f4, %f5, %f11, %f4;
+    shr.u32 %r24, %r21, 16; and.b32 %r24, %r24, 255; cvt.rn.f32.u32 %f5, %r24;
+    shl.b32 %r25, %r22, 25; and.b32 %r25, %r25, 0x80000000; mov.b32 %r26, %f5; xor.b32 %r26, %r26, %r25; mov.b32 %f5, %r26;
+    fma.rn.f32 %f4, %f5, %f12, %f4;
+    shr.u32 %r24, %r21, 24; cvt.rn.f32.u32 %f5, %r24;
+    shl.b32 %r25, %r22, 24; and.b32 %r25, %r25, 0x80000000; mov.b32 %r26, %f5; xor.b32 %r26, %r26, %r25; mov.b32 %f5, %r26;
+    fma.rn.f32 %f4, %f5, %f13, %f4;
+
+    fma.rn.f32 %f1, %f4, %f3, %f1;
+    add.u32 %r14, %r14, 1; bra IQ2XXS_BLK;
+IQ2XXS_RED:
+    shfl.sync.bfly.b32 %f14, %f1, 16, 31, 0xffffffff; add.f32 %f1, %f1, %f14;
+    shfl.sync.bfly.b32 %f14, %f1,  8, 31, 0xffffffff; add.f32 %f1, %f1, %f14;
+    shfl.sync.bfly.b32 %f14, %f1,  4, 31, 0xffffffff; add.f32 %f1, %f1, %f14;
+    shfl.sync.bfly.b32 %f14, %f1,  2, 31, 0xffffffff; add.f32 %f1, %f1, %f14;
+    shfl.sync.bfly.b32 %f14, %f1,  1, 31, 0xffffffff; add.f32 %f1, %f1, %f14;
+    setp.ne.u32 %p3, %r4, 0; @%p3 bra IQ2XXS_RET;
+    mul.wide.u32 %rd11, %r8, %r1; cvt.u64.u32 %rd8, %r7; add.u64 %rd11, %rd11, %rd8;
+    shl.b64 %rd11, %rd11, 2; add.u64 %rd11, %rd3, %rd11; st.global.f32 [%rd11], %f1;
+IQ2XXS_RET: ret;
+}
+
+// ---- 57. IQ2_XS GEMV (dtype 17, 256 el / 74B: f16 d, 32 x u16 qs, 8B scales) ----
+.visible .entry gemv_iq2_xs(
+    .param .u64 p_w, .param .u64 p_x, .param .u64 p_y, .param .u32 p_rows, .param .u32 p_cols
+) {
+    .reg .pred %p<4>;
+    .reg .b16 %h<2>;
+    .reg .u32 %r<28>;
+    .reg .u64 %rd<18>;
+    .reg .f32 %f<16>;
+
+    ld.param.u64 %rd1, [p_w]; ld.param.u64 %rd2, [p_x]; ld.param.u64 %rd3, [p_y];
+    ld.param.u32 %r1, [p_rows]; ld.param.u32 %r2, [p_cols];
+    mov.u32 %r3, %tid.x; and.b32 %r4, %r3, 31; shr.u32 %r5, %r3, 5;
+    mov.u32 %r6, %ctaid.x; shl.b32 %r6, %r6, 2; add.u32 %r7, %r6, %r5;
+    setp.ge.u32 %p1, %r7, %r1; @%p1 bra IQ2XS_RET;
+
+    mov.u32 %r8, %ctaid.y; shr.u32 %r9, %r2, 8;
+    mul.lo.u32 %r10, %r9, 74; mul.wide.u32 %rd4, %r7, %r10; add.u64 %rd5, %rd1, %rd4;
+    mul.wide.u32 %rd6, %r8, %r2; shl.b64 %rd6, %rd6, 2; add.u64 %rd7, %rd2, %rd6;
+
+    shr.u32 %r11, %r4, 2;           // ib = lane >> 2
+    and.b32 %r12, %r4, 3;           // l  = lane & 3
+    shr.u32 %r13, %r12, 1;
+    shl.b32 %r13, %r13, 2;          // sc_shift = (l >> 1) * 4 (0 or 4)
+    shl.b32 %r15, %r4, 1;
+    add.u32 %r15, %r15, 2;
+    cvt.u64.u32 %rd12, %r15;        // 2 + lane * 2 (even -> 2B aligned!)
+    add.u32 %r16, %r11, 66;
+    cvt.u64.u32 %rd13, %r16;        // 66 + ib
+    shl.b32 %r17, %r4, 5;
+    cvt.u64.u32 %rd14, %r17;        // lane * 32 bytes
+    mov.u64 %rd15, g_iq_tables;
+
+    mov.f32 %f1, 0f00000000;
+    mov.u32 %r14, 0;
+IQ2XS_BLK:
+    setp.ge.u32 %p2, %r14, %r9; @%p2 bra IQ2XS_RED;
+    mul.wide.u32 %rd8, %r14, 74; add.u64 %rd9, %rd5, %rd8;
+    ld.global.b16 %h1, [%rd9]; cvt.f32.f16 %f2, %h1;
+    add.u64 %rd10, %rd9, %rd12; ld.global.u16 %r18, [%rd10];
+    add.u64 %rd10, %rd9, %rd13; ld.global.u8 %r19, [%rd10];
+
+    shr.u32 %r19, %r19, %r13; and.b32 %r19, %r19, 15;
+    shl.b32 %r19, %r19, 1; add.u32 %r19, %r19, 1;
+    cvt.rn.f32.u32 %f3, %r19; mul.f32 %f3, %f3, 0f3E000000; mul.f32 %f3, %f3, %f2;
+
+    shr.u32 %r23, %r18, 9; add.u32 %r23, %r23, 33792;
+    cvt.u64.u32 %rd16, %r23; add.u64 %rd16, %rd15, %rd16;
+    ld.global.u8 %r22, [%rd16];
+
+    and.b32 %r18, %r18, 511; shl.b32 %r18, %r18, 3; add.u32 %r18, %r18, 2048;
+    cvt.u64.u32 %rd16, %r18; add.u64 %rd16, %rd15, %rd16;
+    ld.global.u32 %r20, [%rd16]; ld.global.u32 %r21, [%rd16+4];
+
+    mul.wide.u32 %rd17, %r14, 1024;
+    add.u64 %rd17, %rd17, %rd14; add.u64 %rd17, %rd7, %rd17;
+    ld.global.f32 %f6,  [%rd17];    ld.global.f32 %f7,  [%rd17+4];
+    ld.global.f32 %f8,  [%rd17+8];  ld.global.f32 %f9,  [%rd17+12];
+    ld.global.f32 %f10, [%rd17+16]; ld.global.f32 %f11, [%rd17+20];
+    ld.global.f32 %f12, [%rd17+24]; ld.global.f32 %f13, [%rd17+28];
+
+    and.b32 %r24, %r20, 255; cvt.rn.f32.u32 %f5, %r24;
+    shl.b32 %r25, %r22, 31; mov.b32 %r26, %f5; xor.b32 %r26, %r26, %r25; mov.b32 %f5, %r26;
+    mul.f32 %f4, %f5, %f6;
+    shr.u32 %r24, %r20, 8; and.b32 %r24, %r24, 255; cvt.rn.f32.u32 %f5, %r24;
+    shl.b32 %r25, %r22, 30; and.b32 %r25, %r25, 0x80000000; mov.b32 %r26, %f5; xor.b32 %r26, %r26, %r25; mov.b32 %f5, %r26;
+    fma.rn.f32 %f4, %f5, %f7, %f4;
+    shr.u32 %r24, %r20, 16; and.b32 %r24, %r24, 255; cvt.rn.f32.u32 %f5, %r24;
+    shl.b32 %r25, %r22, 29; and.b32 %r25, %r25, 0x80000000; mov.b32 %r26, %f5; xor.b32 %r26, %r26, %r25; mov.b32 %f5, %r26;
+    fma.rn.f32 %f4, %f5, %f8, %f4;
+    shr.u32 %r24, %r20, 24; cvt.rn.f32.u32 %f5, %r24;
+    shl.b32 %r25, %r22, 28; and.b32 %r25, %r25, 0x80000000; mov.b32 %r26, %f5; xor.b32 %r26, %r26, %r25; mov.b32 %f5, %r26;
+    fma.rn.f32 %f4, %f5, %f9, %f4;
+    and.b32 %r24, %r21, 255; cvt.rn.f32.u32 %f5, %r24;
+    shl.b32 %r25, %r22, 27; and.b32 %r25, %r25, 0x80000000; mov.b32 %r26, %f5; xor.b32 %r26, %r26, %r25; mov.b32 %f5, %r26;
+    fma.rn.f32 %f4, %f5, %f10, %f4;
+    shr.u32 %r24, %r21, 8; and.b32 %r24, %r24, 255; cvt.rn.f32.u32 %f5, %r24;
+    shl.b32 %r25, %r22, 26; and.b32 %r25, %r25, 0x80000000; mov.b32 %r26, %f5; xor.b32 %r26, %r26, %r25; mov.b32 %f5, %r26;
+    fma.rn.f32 %f4, %f5, %f11, %f4;
+    shr.u32 %r24, %r21, 16; and.b32 %r24, %r24, 255; cvt.rn.f32.u32 %f5, %r24;
+    shl.b32 %r25, %r22, 25; and.b32 %r25, %r25, 0x80000000; mov.b32 %r26, %f5; xor.b32 %r26, %r26, %r25; mov.b32 %f5, %r26;
+    fma.rn.f32 %f4, %f5, %f12, %f4;
+    shr.u32 %r24, %r21, 24; cvt.rn.f32.u32 %f5, %r24;
+    shl.b32 %r25, %r22, 24; and.b32 %r25, %r25, 0x80000000; mov.b32 %r26, %f5; xor.b32 %r26, %r26, %r25; mov.b32 %f5, %r26;
+    fma.rn.f32 %f4, %f5, %f13, %f4;
+
+    fma.rn.f32 %f1, %f4, %f3, %f1;
+    add.u32 %r14, %r14, 1; bra IQ2XS_BLK;
+IQ2XS_RED:
+    shfl.sync.bfly.b32 %f14, %f1, 16, 31, 0xffffffff; add.f32 %f1, %f1, %f14;
+    shfl.sync.bfly.b32 %f14, %f1,  8, 31, 0xffffffff; add.f32 %f1, %f1, %f14;
+    shfl.sync.bfly.b32 %f14, %f1,  4, 31, 0xffffffff; add.f32 %f1, %f1, %f14;
+    shfl.sync.bfly.b32 %f14, %f1,  2, 31, 0xffffffff; add.f32 %f1, %f1, %f14;
+    shfl.sync.bfly.b32 %f14, %f1,  1, 31, 0xffffffff; add.f32 %f1, %f1, %f14;
+    setp.ne.u32 %p3, %r4, 0; @%p3 bra IQ2XS_RET;
+    mul.wide.u32 %rd11, %r8, %r1; cvt.u64.u32 %rd8, %r7; add.u64 %rd11, %rd11, %rd8;
+    shl.b64 %rd11, %rd11, 2; add.u64 %rd11, %rd3, %rd11; st.global.f32 [%rd11], %f1;
+IQ2XS_RET: ret;
+}
+
+// ---- 58. IQ3_XXS GEMV (dtype 18, 256 el / 98B: f16 d, 64B qs, 8 x u32 signs_scales) ----
+.visible .entry gemv_iq3_xxs(
+    .param .u64 p_w, .param .u64 p_x, .param .u64 p_y, .param .u32 p_rows, .param .u32 p_cols
+) {
+    .reg .pred %p<4>;
+    .reg .b16 %h<2>;
+    .reg .u32 %r<28>;
+    .reg .u64 %rd<18>;
+    .reg .f32 %f<16>;
+
+    ld.param.u64 %rd1, [p_w]; ld.param.u64 %rd2, [p_x]; ld.param.u64 %rd3, [p_y];
+    ld.param.u32 %r1, [p_rows]; ld.param.u32 %r2, [p_cols];
+    mov.u32 %r3, %tid.x; and.b32 %r4, %r3, 31; shr.u32 %r5, %r3, 5;
+    mov.u32 %r6, %ctaid.x; shl.b32 %r6, %r6, 2; add.u32 %r7, %r6, %r5;
+    setp.ge.u32 %p1, %r7, %r1; @%p1 bra IQ3XXS_RET;
+
+    mov.u32 %r8, %ctaid.y; shr.u32 %r9, %r2, 8;
+    mul.lo.u32 %r10, %r9, 98; mul.wide.u32 %rd4, %r7, %r10; add.u64 %rd5, %rd1, %rd4;
+    mul.wide.u32 %rd6, %r8, %r2; shl.b64 %rd6, %rd6, 2; add.u64 %rd7, %rd2, %rd6;
+
+    shr.u32 %r11, %r4, 2;           // ib = lane >> 2
+    and.b32 %r12, %r4, 3;           // l  = lane & 3
+    mul.lo.u32 %r13, %r12, 7;       // 7 * l
+    shl.b32 %r15, %r4, 1;
+    add.u32 %r15, %r15, 2;
+    cvt.u64.u32 %rd12, %r15;        // 2 + lane * 2 (even -> 2B aligned!)
+    shl.b32 %r16, %r11, 2;
+    add.u32 %r16, %r16, 66;
+    cvt.u64.u32 %rd13, %r16;        // 66 + ib * 4 (even -> 2B aligned!)
+    shl.b32 %r17, %r4, 5;
+    cvt.u64.u32 %rd14, %r17;        // lane * 32 bytes
+    mov.u64 %rd15, g_iq_tables;
+
+    mov.f32 %f1, 0f00000000;
+    mov.u32 %r14, 0;
+IQ3XXS_BLK:
+    setp.ge.u32 %p2, %r14, %r9; @%p2 bra IQ3XXS_RED;
+    mul.wide.u32 %rd8, %r14, 98; add.u64 %rd9, %rd5, %rd8;
+    ld.global.b16 %h1, [%rd9]; cvt.f32.f16 %f2, %h1;
+    add.u64 %rd10, %rd9, %rd12; ld.global.u16 %r18, [%rd10];
+    add.u64 %rd10, %rd9, %rd13;
+    ld.global.u16 %r19, [%rd10]; ld.global.u16 %r20, [%rd10+2];
+    shl.b32 %r20, %r20, 16; or.b32 %r19, %r19, %r20;
+
+    shr.u32 %r23, %r19, 28; shl.b32 %r23, %r23, 1; add.u32 %r23, %r23, 1;
+    cvt.rn.f32.u32 %f3, %r23; mul.f32 %f3, %f3, 0f3E800000; mul.f32 %f3, %f3, %f2;
+
+    shr.u32 %r23, %r19, %r13; and.b32 %r23, %r23, 127;
+    add.u32 %r23, %r23, 33792; cvt.u64.u32 %rd16, %r23; add.u64 %rd16, %rd15, %rd16;
+    ld.global.u8 %r22, [%rd16];
+
+    and.b32 %r23, %r18, 255; shl.b32 %r23, %r23, 2; add.u32 %r23, %r23, 14336;
+    cvt.u64.u32 %rd16, %r23; add.u64 %rd16, %rd15, %rd16;
+    ld.global.u32 %r20, [%rd16];
+    shr.u32 %r23, %r18, 8; shl.b32 %r23, %r23, 2; add.u32 %r23, %r23, 14336;
+    cvt.u64.u32 %rd16, %r23; add.u64 %rd16, %rd15, %rd16;
+    ld.global.u32 %r21, [%rd16];
+
+    mul.wide.u32 %rd17, %r14, 1024;
+    add.u64 %rd17, %rd17, %rd14; add.u64 %rd17, %rd7, %rd17;
+    ld.global.f32 %f6,  [%rd17];    ld.global.f32 %f7,  [%rd17+4];
+    ld.global.f32 %f8,  [%rd17+8];  ld.global.f32 %f9,  [%rd17+12];
+    ld.global.f32 %f10, [%rd17+16]; ld.global.f32 %f11, [%rd17+20];
+    ld.global.f32 %f12, [%rd17+24]; ld.global.f32 %f13, [%rd17+28];
+
+    and.b32 %r24, %r20, 255; cvt.rn.f32.u32 %f5, %r24;
+    shl.b32 %r25, %r22, 31; mov.b32 %r26, %f5; xor.b32 %r26, %r26, %r25; mov.b32 %f5, %r26;
+    mul.f32 %f4, %f5, %f6;
+    shr.u32 %r24, %r20, 8; and.b32 %r24, %r24, 255; cvt.rn.f32.u32 %f5, %r24;
+    shl.b32 %r25, %r22, 30; and.b32 %r25, %r25, 0x80000000; mov.b32 %r26, %f5; xor.b32 %r26, %r26, %r25; mov.b32 %f5, %r26;
+    fma.rn.f32 %f4, %f5, %f7, %f4;
+    shr.u32 %r24, %r20, 16; and.b32 %r24, %r24, 255; cvt.rn.f32.u32 %f5, %r24;
+    shl.b32 %r25, %r22, 29; and.b32 %r25, %r25, 0x80000000; mov.b32 %r26, %f5; xor.b32 %r26, %r26, %r25; mov.b32 %f5, %r26;
+    fma.rn.f32 %f4, %f5, %f8, %f4;
+    shr.u32 %r24, %r20, 24; cvt.rn.f32.u32 %f5, %r24;
+    shl.b32 %r25, %r22, 28; and.b32 %r25, %r25, 0x80000000; mov.b32 %r26, %f5; xor.b32 %r26, %r26, %r25; mov.b32 %f5, %r26;
+    fma.rn.f32 %f4, %f5, %f9, %f4;
+    and.b32 %r24, %r21, 255; cvt.rn.f32.u32 %f5, %r24;
+    shl.b32 %r25, %r22, 27; and.b32 %r25, %r25, 0x80000000; mov.b32 %r26, %f5; xor.b32 %r26, %r26, %r25; mov.b32 %f5, %r26;
+    fma.rn.f32 %f4, %f5, %f10, %f4;
+    shr.u32 %r24, %r21, 8; and.b32 %r24, %r24, 255; cvt.rn.f32.u32 %f5, %r24;
+    shl.b32 %r25, %r22, 26; and.b32 %r25, %r25, 0x80000000; mov.b32 %r26, %f5; xor.b32 %r26, %r26, %r25; mov.b32 %f5, %r26;
+    fma.rn.f32 %f4, %f5, %f11, %f4;
+    shr.u32 %r24, %r21, 16; and.b32 %r24, %r24, 255; cvt.rn.f32.u32 %f5, %r24;
+    shl.b32 %r25, %r22, 25; and.b32 %r25, %r25, 0x80000000; mov.b32 %r26, %f5; xor.b32 %r26, %r26, %r25; mov.b32 %f5, %r26;
+    fma.rn.f32 %f4, %f5, %f12, %f4;
+    shr.u32 %r24, %r21, 24; cvt.rn.f32.u32 %f5, %r24;
+    shl.b32 %r25, %r22, 24; and.b32 %r25, %r25, 0x80000000; mov.b32 %r26, %f5; xor.b32 %r26, %r26, %r25; mov.b32 %f5, %r26;
+    fma.rn.f32 %f4, %f5, %f13, %f4;
+
+    fma.rn.f32 %f1, %f4, %f3, %f1;
+    add.u32 %r14, %r14, 1; bra IQ3XXS_BLK;
+IQ3XXS_RED:
+    shfl.sync.bfly.b32 %f14, %f1, 16, 31, 0xffffffff; add.f32 %f1, %f1, %f14;
+    shfl.sync.bfly.b32 %f14, %f1,  8, 31, 0xffffffff; add.f32 %f1, %f1, %f14;
+    shfl.sync.bfly.b32 %f14, %f1,  4, 31, 0xffffffff; add.f32 %f1, %f1, %f14;
+    shfl.sync.bfly.b32 %f14, %f1,  2, 31, 0xffffffff; add.f32 %f1, %f1, %f14;
+    shfl.sync.bfly.b32 %f14, %f1,  1, 31, 0xffffffff; add.f32 %f1, %f1, %f14;
+    setp.ne.u32 %p3, %r4, 0; @%p3 bra IQ3XXS_RET;
+    mul.wide.u32 %rd11, %r8, %r1; cvt.u64.u32 %rd8, %r7; add.u64 %rd11, %rd11, %rd8;
+    shl.b64 %rd11, %rd11, 2; add.u64 %rd11, %rd3, %rd11; st.global.f32 [%rd11], %f1;
+IQ3XXS_RET: ret;
+}
+
+// ---- 59. IQ1_S GEMV (dtype 19, 256 el / 50B: f16 d, 32B qs, 8 x u16 qh) ----
+.visible .entry gemv_iq1_s(
+    .param .u64 p_w, .param .u64 p_x, .param .u64 p_y, .param .u32 p_rows, .param .u32 p_cols
+) {
+    .reg .pred %p<4>;
+    .reg .b16 %h<2>;
+    .reg .s32 %s<3>;
+    .reg .u32 %r<28>;
+    .reg .u64 %rd<18>;
+    .reg .f32 %f<16>;
+
+    ld.param.u64 %rd1, [p_w]; ld.param.u64 %rd2, [p_x]; ld.param.u64 %rd3, [p_y];
+    ld.param.u32 %r1, [p_rows]; ld.param.u32 %r2, [p_cols];
+    mov.u32 %r3, %tid.x; and.b32 %r4, %r3, 31; shr.u32 %r5, %r3, 5;
+    mov.u32 %r6, %ctaid.x; shl.b32 %r6, %r6, 2; add.u32 %r7, %r6, %r5;
+    setp.ge.u32 %p1, %r7, %r1; @%p1 bra IQ1S_RET;
+
+    mov.u32 %r8, %ctaid.y; shr.u32 %r9, %r2, 8;
+    mul.lo.u32 %r10, %r9, 50; mul.wide.u32 %rd4, %r7, %r10; add.u64 %rd5, %rd1, %rd4;
+    mul.wide.u32 %rd6, %r8, %r2; shl.b64 %rd6, %rd6, 2; add.u64 %rd7, %rd2, %rd6;
+
+    shr.u32 %r11, %r4, 2;           // ib = lane >> 2
+    and.b32 %r12, %r4, 3;           // l  = lane & 3
+    mul.lo.u32 %r13, %r12, 3;       // 3 * l
+    add.u32 %r15, %r4, 2;
+    cvt.u64.u32 %rd12, %r15;        // 2 + lane
+    shl.b32 %r16, %r11, 1;
+    add.u32 %r16, %r16, 34;
+    cvt.u64.u32 %rd13, %r16;        // 34 + ib * 2 (even -> 2B aligned!)
+    shl.b32 %r17, %r4, 5;
+    cvt.u64.u32 %rd14, %r17;        // lane * 32 bytes
+    mov.u64 %rd15, g_iq_tables;
+
+    mov.f32 %f1, 0f00000000;
+    mov.u32 %r14, 0;
+IQ1S_BLK:
+    setp.ge.u32 %p2, %r14, %r9; @%p2 bra IQ1S_RED;
+    mul.wide.u32 %rd8, %r14, 50; add.u64 %rd9, %rd5, %rd8;
+    ld.global.b16 %h1, [%rd9]; cvt.f32.f16 %f2, %h1;
+    add.u64 %rd10, %rd9, %rd12; ld.global.u8 %r18, [%rd10];
+    add.u64 %rd10, %rd9, %rd13; ld.global.u16 %r19, [%rd10];
+
+    shr.u32 %r23, %r19, 12; and.b32 %r23, %r23, 7;
+    shl.b32 %r23, %r23, 1; add.u32 %r23, %r23, 1;
+    cvt.rn.f32.u32 %f3, %r23; mul.f32 %f3, %f3, 0f3E000000; mul.f32 %f3, %f3, %f2;
+
+    shr.u32 %r22, %r19, 15; shl.b32 %r22, %r22, 1; add.u32 %r22, %r22, 7;
+    mov.b32 %s2, %r22;              // sub8 = 9 if (qh & 0x8000) else 7
+
+    shr.u32 %r23, %r19, %r13; and.b32 %r23, %r23, 7; shl.b32 %r23, %r23, 8;
+    or.b32 %r18, %r18, %r23;
+    shl.b32 %r18, %r18, 3; add.u32 %r18, %r18, 17408;
+    cvt.u64.u32 %rd16, %r18; add.u64 %rd16, %rd15, %rd16;
+    ld.global.u32 %r20, [%rd16]; ld.global.u32 %r21, [%rd16+4];
+
+    mul.wide.u32 %rd17, %r14, 1024;
+    add.u64 %rd17, %rd17, %rd14; add.u64 %rd17, %rd7, %rd17;
+    ld.global.f32 %f6,  [%rd17];    ld.global.f32 %f7,  [%rd17+4];
+    ld.global.f32 %f8,  [%rd17+8];  ld.global.f32 %f9,  [%rd17+12];
+    ld.global.f32 %f10, [%rd17+16]; ld.global.f32 %f11, [%rd17+20];
+    ld.global.f32 %f12, [%rd17+24]; ld.global.f32 %f13, [%rd17+28];
+
+    and.b32 %r24, %r20, 255; shl.b32 %r24, %r24, 3; mov.b32 %s1, %r24; sub.s32 %s1, %s1, %s2; cvt.rn.f32.s32 %f5, %s1; mul.f32 %f4, %f5, %f6;
+    shr.u32 %r24, %r20, 8;  and.b32 %r24, %r24, 255; shl.b32 %r24, %r24, 3; mov.b32 %s1, %r24; sub.s32 %s1, %s1, %s2; cvt.rn.f32.s32 %f5, %s1; fma.rn.f32 %f4, %f5, %f7, %f4;
+    shr.u32 %r24, %r20, 16; and.b32 %r24, %r24, 255; shl.b32 %r24, %r24, 3; mov.b32 %s1, %r24; sub.s32 %s1, %s1, %s2; cvt.rn.f32.s32 %f5, %s1; fma.rn.f32 %f4, %f5, %f8, %f4;
+    shr.u32 %r24, %r20, 24; shl.b32 %r24, %r24, 3; mov.b32 %s1, %r24; sub.s32 %s1, %s1, %s2; cvt.rn.f32.s32 %f5, %s1; fma.rn.f32 %f4, %f5, %f9, %f4;
+    and.b32 %r24, %r21, 255; shl.b32 %r24, %r24, 3; mov.b32 %s1, %r24; sub.s32 %s1, %s1, %s2; cvt.rn.f32.s32 %f5, %s1; fma.rn.f32 %f4, %f5, %f10, %f4;
+    shr.u32 %r24, %r21, 8;  and.b32 %r24, %r24, 255; shl.b32 %r24, %r24, 3; mov.b32 %s1, %r24; sub.s32 %s1, %s1, %s2; cvt.rn.f32.s32 %f5, %s1; fma.rn.f32 %f4, %f5, %f11, %f4;
+    shr.u32 %r24, %r21, 16; and.b32 %r24, %r24, 255; shl.b32 %r24, %r24, 3; mov.b32 %s1, %r24; sub.s32 %s1, %s1, %s2; cvt.rn.f32.s32 %f5, %s1; fma.rn.f32 %f4, %f5, %f12, %f4;
+    shr.u32 %r24, %r21, 24; shl.b32 %r24, %r24, 3; mov.b32 %s1, %r24; sub.s32 %s1, %s1, %s2; cvt.rn.f32.s32 %f5, %s1; fma.rn.f32 %f4, %f5, %f13, %f4;
+
+    fma.rn.f32 %f1, %f4, %f3, %f1;
+    add.u32 %r14, %r14, 1; bra IQ1S_BLK;
+IQ1S_RED:
+    shfl.sync.bfly.b32 %f14, %f1, 16, 31, 0xffffffff; add.f32 %f1, %f1, %f14;
+    shfl.sync.bfly.b32 %f14, %f1,  8, 31, 0xffffffff; add.f32 %f1, %f1, %f14;
+    shfl.sync.bfly.b32 %f14, %f1,  4, 31, 0xffffffff; add.f32 %f1, %f1, %f14;
+    shfl.sync.bfly.b32 %f14, %f1,  2, 31, 0xffffffff; add.f32 %f1, %f1, %f14;
+    shfl.sync.bfly.b32 %f14, %f1,  1, 31, 0xffffffff; add.f32 %f1, %f1, %f14;
+    setp.ne.u32 %p3, %r4, 0; @%p3 bra IQ1S_RET;
+    mul.wide.u32 %rd11, %r8, %r1; cvt.u64.u32 %rd8, %r7; add.u64 %rd11, %rd11, %rd8;
+    shl.b64 %rd11, %rd11, 2; add.u64 %rd11, %rd3, %rd11; st.global.f32 [%rd11], %f1;
+IQ1S_RET: ret;
+}
+
+// ---- 60. IQ3_S GEMV (dtype 21, 256 el / 110B: f16 d, 64B qs, 8B qh, 32B signs, 4B scales) ----
+.visible .entry gemv_iq3_s(
+    .param .u64 p_w, .param .u64 p_x, .param .u64 p_y, .param .u32 p_rows, .param .u32 p_cols
+) {
+    .reg .pred %p<4>;
+    .reg .b16 %h<2>;
+    .reg .u32 %r<28>;
+    .reg .u64 %rd<18>;
+    .reg .f32 %f<16>;
+
+    ld.param.u64 %rd1, [p_w]; ld.param.u64 %rd2, [p_x]; ld.param.u64 %rd3, [p_y];
+    ld.param.u32 %r1, [p_rows]; ld.param.u32 %r2, [p_cols];
+    mov.u32 %r3, %tid.x; and.b32 %r4, %r3, 31; shr.u32 %r5, %r3, 5;
+    mov.u32 %r6, %ctaid.x; shl.b32 %r6, %r6, 2; add.u32 %r7, %r6, %r5;
+    setp.ge.u32 %p1, %r7, %r1; @%p1 bra IQ3S_RET;
+
+    mov.u32 %r8, %ctaid.y; shr.u32 %r9, %r2, 8;
+    mul.lo.u32 %r10, %r9, 110; mul.wide.u32 %rd4, %r7, %r10; add.u64 %rd5, %rd1, %rd4;
+    mul.wide.u32 %rd6, %r8, %r2; shl.b64 %rd6, %rd6, 2; add.u64 %rd7, %rd2, %rd6;
+
+    shr.u32 %r11, %r4, 2;           // ib = lane >> 2
+    and.b32 %r12, %r4, 3;           // l  = lane & 3
+    shl.b32 %r13, %r12, 1;
+    mov.u32 %r15, 8; sub.u32 %r15, %r15, %r13; // sh1 = 8 - 2*l
+    mov.u32 %r16, 7; sub.u32 %r16, %r16, %r13; // sh2 = 7 - 2*l
+    and.b32 %r13, %r11, 1; shl.b32 %r13, %r13, 2; // sc_shift = (ib & 1) * 4
+
+    shl.b32 %r17, %r4, 1; add.u32 %r17, %r17, 2;
+    cvt.u64.u32 %rd12, %r17;        // 2 + lane * 2 (even -> 2B aligned!)
+    add.u32 %r17, %r11, 66;
+    cvt.u64.u32 %rd13, %r17;        // 66 + ib
+    mov.u64 %rd15, g_iq_tables;
+
+    mov.f32 %f1, 0f00000000;
+    mov.u32 %r14, 0;
+IQ3S_BLK:
+    setp.ge.u32 %p2, %r14, %r9; @%p2 bra IQ3S_RED;
+    mul.wide.u32 %rd8, %r14, 110; add.u64 %rd9, %rd5, %rd8;
+    ld.global.b16 %h1, [%rd9]; cvt.f32.f16 %f2, %h1;
+    add.u64 %rd10, %rd9, %rd12; ld.global.u16 %r18, [%rd10];
+    add.u64 %rd10, %rd9, %rd13; ld.global.u8 %r19, [%rd10];
+
+    add.u32 %r17, %r4, 74; cvt.u64.u32 %rd10, %r17; add.u64 %rd10, %rd9, %rd10;
+    ld.global.u8 %r22, [%rd10];
+
+    shr.u32 %r17, %r11, 1; add.u32 %r17, %r17, 106; cvt.u64.u32 %rd10, %r17; add.u64 %rd10, %rd9, %rd10;
+    ld.global.u8 %r23, [%rd10];
+    shr.u32 %r23, %r23, %r13; and.b32 %r23, %r23, 15;
+    shl.b32 %r23, %r23, 1; add.u32 %r23, %r23, 1;
+    cvt.rn.f32.u32 %f3, %r23; mul.f32 %f3, %f3, %f2;
+
+    and.b32 %r23, %r18, 255; shl.b32 %r24, %r19, %r15; and.b32 %r24, %r24, 256; or.b32 %r23, %r23, %r24;
+    shl.b32 %r23, %r23, 2; add.u32 %r23, %r23, 15360;
+    cvt.u64.u32 %rd16, %r23; add.u64 %rd16, %rd15, %rd16;
+    ld.global.u32 %r20, [%rd16];
+
+    shr.u32 %r23, %r18, 8; shl.b32 %r24, %r19, %r16; and.b32 %r24, %r24, 256; or.b32 %r23, %r23, %r24;
+    shl.b32 %r23, %r23, 2; add.u32 %r23, %r23, 15360;
+    cvt.u64.u32 %rd16, %r23; add.u64 %rd16, %rd15, %rd16;
+    ld.global.u32 %r21, [%rd16];
+
+    mul.wide.u32 %rd17, %r14, 1024; shl.b32 %r17, %r4, 5; cvt.u64.u32 %rd16, %r17;
+    add.u64 %rd17, %rd17, %rd16; add.u64 %rd17, %rd7, %rd17;
+    ld.global.f32 %f6,  [%rd17];    ld.global.f32 %f7,  [%rd17+4];
+    ld.global.f32 %f8,  [%rd17+8];  ld.global.f32 %f9,  [%rd17+12];
+    ld.global.f32 %f10, [%rd17+16]; ld.global.f32 %f11, [%rd17+20];
+    ld.global.f32 %f12, [%rd17+24]; ld.global.f32 %f13, [%rd17+28];
+
+    and.b32 %r24, %r20, 255; cvt.rn.f32.u32 %f5, %r24;
+    shl.b32 %r25, %r22, 31; mov.b32 %r26, %f5; xor.b32 %r26, %r26, %r25; mov.b32 %f5, %r26;
+    mul.f32 %f4, %f5, %f6;
+    shr.u32 %r24, %r20, 8; and.b32 %r24, %r24, 255; cvt.rn.f32.u32 %f5, %r24;
+    shl.b32 %r25, %r22, 30; and.b32 %r25, %r25, 0x80000000; mov.b32 %r26, %f5; xor.b32 %r26, %r26, %r25; mov.b32 %f5, %r26;
+    fma.rn.f32 %f4, %f5, %f7, %f4;
+    shr.u32 %r24, %r20, 16; and.b32 %r24, %r24, 255; cvt.rn.f32.u32 %f5, %r24;
+    shl.b32 %r25, %r22, 29; and.b32 %r25, %r25, 0x80000000; mov.b32 %r26, %f5; xor.b32 %r26, %r26, %r25; mov.b32 %f5, %r26;
+    fma.rn.f32 %f4, %f5, %f8, %f4;
+    shr.u32 %r24, %r20, 24; cvt.rn.f32.u32 %f5, %r24;
+    shl.b32 %r25, %r22, 28; and.b32 %r25, %r25, 0x80000000; mov.b32 %r26, %f5; xor.b32 %r26, %r26, %r25; mov.b32 %f5, %r26;
+    fma.rn.f32 %f4, %f5, %f9, %f4;
+    and.b32 %r24, %r21, 255; cvt.rn.f32.u32 %f5, %r24;
+    shl.b32 %r25, %r22, 27; and.b32 %r25, %r25, 0x80000000; mov.b32 %r26, %f5; xor.b32 %r26, %r26, %r25; mov.b32 %f5, %r26;
+    fma.rn.f32 %f4, %f5, %f10, %f4;
+    shr.u32 %r24, %r21, 8; and.b32 %r24, %r24, 255; cvt.rn.f32.u32 %f5, %r24;
+    shl.b32 %r25, %r22, 26; and.b32 %r25, %r25, 0x80000000; mov.b32 %r26, %f5; xor.b32 %r26, %r26, %r25; mov.b32 %f5, %r26;
+    fma.rn.f32 %f4, %f5, %f11, %f4;
+    shr.u32 %r24, %r21, 16; and.b32 %r24, %r24, 255; cvt.rn.f32.u32 %f5, %r24;
+    shl.b32 %r25, %r22, 25; and.b32 %r25, %r25, 0x80000000; mov.b32 %r26, %f5; xor.b32 %r26, %r26, %r25; mov.b32 %f5, %r26;
+    fma.rn.f32 %f4, %f5, %f12, %f4;
+    shr.u32 %r24, %r21, 24; cvt.rn.f32.u32 %f5, %r24;
+    shl.b32 %r25, %r22, 24; and.b32 %r25, %r25, 0x80000000; mov.b32 %r26, %f5; xor.b32 %r26, %r26, %r25; mov.b32 %f5, %r26;
+    fma.rn.f32 %f4, %f5, %f13, %f4;
+
+    fma.rn.f32 %f1, %f4, %f3, %f1;
+    add.u32 %r14, %r14, 1; bra IQ3S_BLK;
+IQ3S_RED:
+    shfl.sync.bfly.b32 %f14, %f1, 16, 31, 0xffffffff; add.f32 %f1, %f1, %f14;
+    shfl.sync.bfly.b32 %f14, %f1,  8, 31, 0xffffffff; add.f32 %f1, %f1, %f14;
+    shfl.sync.bfly.b32 %f14, %f1,  4, 31, 0xffffffff; add.f32 %f1, %f1, %f14;
+    shfl.sync.bfly.b32 %f14, %f1,  2, 31, 0xffffffff; add.f32 %f1, %f1, %f14;
+    shfl.sync.bfly.b32 %f14, %f1,  1, 31, 0xffffffff; add.f32 %f1, %f1, %f14;
+    setp.ne.u32 %p3, %r4, 0; @%p3 bra IQ3S_RET;
+    mul.wide.u32 %rd11, %r8, %r1; cvt.u64.u32 %rd8, %r7; add.u64 %rd11, %rd11, %rd8;
+    shl.b64 %rd11, %rd11, 2; add.u64 %rd11, %rd3, %rd11; st.global.f32 [%rd11], %f1;
+IQ3S_RET: ret;
+}
+
+// ---- 61. IQ2_S GEMV (dtype 22, 256 el / 82B: f16 d, 32B qs, 32B signs, 8B qh, 8B scales) ----
+.visible .entry gemv_iq2_s(
+    .param .u64 p_w, .param .u64 p_x, .param .u64 p_y, .param .u32 p_rows, .param .u32 p_cols
+) {
+    .reg .pred %p<4>;
+    .reg .b16 %h<2>;
+    .reg .u32 %r<28>;
+    .reg .u64 %rd<18>;
+    .reg .f32 %f<16>;
+
+    ld.param.u64 %rd1, [p_w]; ld.param.u64 %rd2, [p_x]; ld.param.u64 %rd3, [p_y];
+    ld.param.u32 %r1, [p_rows]; ld.param.u32 %r2, [p_cols];
+    mov.u32 %r3, %tid.x; and.b32 %r4, %r3, 31; shr.u32 %r5, %r3, 5;
+    mov.u32 %r6, %ctaid.x; shl.b32 %r6, %r6, 2; add.u32 %r7, %r6, %r5;
+    setp.ge.u32 %p1, %r7, %r1; @%p1 bra IQ2S_RET;
+
+    mov.u32 %r8, %ctaid.y; shr.u32 %r9, %r2, 8;
+    mul.lo.u32 %r10, %r9, 82; mul.wide.u32 %rd4, %r7, %r10; add.u64 %rd5, %rd1, %rd4;
+    mul.wide.u32 %rd6, %r8, %r2; shl.b64 %rd6, %rd6, 2; add.u64 %rd7, %rd2, %rd6;
+
+    shr.u32 %r11, %r4, 2;           // ib = lane >> 2
+    and.b32 %r12, %r4, 3;           // l  = lane & 3
+    shr.u32 %r13, %r12, 1;
+    shl.b32 %r13, %r13, 2;          // sc_shift = (l >> 1) * 4
+    shl.b32 %r15, %r12, 1;
+    mov.u32 %r16, 8; sub.u32 %r15, %r16, %r15; // qh_shift = 8 - 2*l
+
+    add.u32 %r17, %r4, 2;  cvt.u64.u32 %rd12, %r17; // 2 + lane
+    add.u32 %r17, %r4, 34; cvt.u64.u32 %rd13, %r17; // 34 + lane
+    shl.b32 %r17, %r4, 5;  cvt.u64.u32 %rd14, %r17; // lane * 32 bytes
+    mov.u64 %rd15, g_iq_tables;
+
+    mov.f32 %f1, 0f00000000;
+    mov.u32 %r14, 0;
+IQ2S_BLK:
+    setp.ge.u32 %p2, %r14, %r9; @%p2 bra IQ2S_RED;
+    mul.wide.u32 %rd8, %r14, 82; add.u64 %rd9, %rd5, %rd8;
+    ld.global.b16 %h1, [%rd9]; cvt.f32.f16 %f2, %h1;
+    add.u64 %rd10, %rd9, %rd12; ld.global.u8 %r18, [%rd10];
+    add.u64 %rd10, %rd9, %rd13; ld.global.u8 %r22, [%rd10];
+
+    add.u32 %r17, %r11, 66; cvt.u64.u32 %rd10, %r17; add.u64 %rd10, %rd9, %rd10;
+    ld.global.u8 %r19, [%rd10];
+    add.u32 %r17, %r11, 74; cvt.u64.u32 %rd10, %r17; add.u64 %rd10, %rd9, %rd10;
+    ld.global.u8 %r23, [%rd10];
+
+    shr.u32 %r23, %r23, %r13; and.b32 %r23, %r23, 15;
+    shl.b32 %r23, %r23, 1; add.u32 %r23, %r23, 1;
+    cvt.rn.f32.u32 %f3, %r23; mul.f32 %f3, %f3, 0f3E000000; mul.f32 %f3, %f3, %f2;
+
+    shl.b32 %r19, %r19, %r15; and.b32 %r19, %r19, 0x300; or.b32 %r18, %r18, %r19;
+    shl.b32 %r18, %r18, 3; add.u32 %r18, %r18, 6144;
+    cvt.u64.u32 %rd16, %r18; add.u64 %rd16, %rd15, %rd16;
+    ld.global.u32 %r20, [%rd16]; ld.global.u32 %r21, [%rd16+4];
+
+    mul.wide.u32 %rd17, %r14, 1024;
+    add.u64 %rd17, %rd17, %rd14; add.u64 %rd17, %rd7, %rd17;
+    ld.global.f32 %f6,  [%rd17];    ld.global.f32 %f7,  [%rd17+4];
+    ld.global.f32 %f8,  [%rd17+8];  ld.global.f32 %f9,  [%rd17+12];
+    ld.global.f32 %f10, [%rd17+16]; ld.global.f32 %f11, [%rd17+20];
+    ld.global.f32 %f12, [%rd17+24]; ld.global.f32 %f13, [%rd17+28];
+
+    and.b32 %r24, %r20, 255; cvt.rn.f32.u32 %f5, %r24;
+    shl.b32 %r25, %r22, 31; mov.b32 %r26, %f5; xor.b32 %r26, %r26, %r25; mov.b32 %f5, %r26;
+    mul.f32 %f4, %f5, %f6;
+    shr.u32 %r24, %r20, 8; and.b32 %r24, %r24, 255; cvt.rn.f32.u32 %f5, %r24;
+    shl.b32 %r25, %r22, 30; and.b32 %r25, %r25, 0x80000000; mov.b32 %r26, %f5; xor.b32 %r26, %r26, %r25; mov.b32 %f5, %r26;
+    fma.rn.f32 %f4, %f5, %f7, %f4;
+    shr.u32 %r24, %r20, 16; and.b32 %r24, %r24, 255; cvt.rn.f32.u32 %f5, %r24;
+    shl.b32 %r25, %r22, 29; and.b32 %r25, %r25, 0x80000000; mov.b32 %r26, %f5; xor.b32 %r26, %r26, %r25; mov.b32 %f5, %r26;
+    fma.rn.f32 %f4, %f5, %f8, %f4;
+    shr.u32 %r24, %r20, 24; cvt.rn.f32.u32 %f5, %r24;
+    shl.b32 %r25, %r22, 28; and.b32 %r25, %r25, 0x80000000; mov.b32 %r26, %f5; xor.b32 %r26, %r26, %r25; mov.b32 %f5, %r26;
+    fma.rn.f32 %f4, %f5, %f9, %f4;
+    and.b32 %r24, %r21, 255; cvt.rn.f32.u32 %f5, %r24;
+    shl.b32 %r25, %r22, 27; and.b32 %r25, %r25, 0x80000000; mov.b32 %r26, %f5; xor.b32 %r26, %r26, %r25; mov.b32 %f5, %r26;
+    fma.rn.f32 %f4, %f5, %f10, %f4;
+    shr.u32 %r24, %r21, 8; and.b32 %r24, %r24, 255; cvt.rn.f32.u32 %f5, %r24;
+    shl.b32 %r25, %r22, 26; and.b32 %r25, %r25, 0x80000000; mov.b32 %r26, %f5; xor.b32 %r26, %r26, %r25; mov.b32 %f5, %r26;
+    fma.rn.f32 %f4, %f5, %f11, %f4;
+    shr.u32 %r24, %r21, 16; and.b32 %r24, %r24, 255; cvt.rn.f32.u32 %f5, %r24;
+    shl.b32 %r25, %r22, 25; and.b32 %r25, %r25, 0x80000000; mov.b32 %r26, %f5; xor.b32 %r26, %r26, %r25; mov.b32 %f5, %r26;
+    fma.rn.f32 %f4, %f5, %f12, %f4;
+    shr.u32 %r24, %r21, 24; cvt.rn.f32.u32 %f5, %r24;
+    shl.b32 %r25, %r22, 24; and.b32 %r25, %r25, 0x80000000; mov.b32 %r26, %f5; xor.b32 %r26, %r26, %r25; mov.b32 %f5, %r26;
+    fma.rn.f32 %f4, %f5, %f13, %f4;
+
+    fma.rn.f32 %f1, %f4, %f3, %f1;
+    add.u32 %r14, %r14, 1; bra IQ2S_BLK;
+IQ2S_RED:
+    shfl.sync.bfly.b32 %f14, %f1, 16, 31, 0xffffffff; add.f32 %f1, %f1, %f14;
+    shfl.sync.bfly.b32 %f14, %f1,  8, 31, 0xffffffff; add.f32 %f1, %f1, %f14;
+    shfl.sync.bfly.b32 %f14, %f1,  4, 31, 0xffffffff; add.f32 %f1, %f1, %f14;
+    shfl.sync.bfly.b32 %f14, %f1,  2, 31, 0xffffffff; add.f32 %f1, %f1, %f14;
+    shfl.sync.bfly.b32 %f14, %f1,  1, 31, 0xffffffff; add.f32 %f1, %f1, %f14;
+    setp.ne.u32 %p3, %r4, 0; @%p3 bra IQ2S_RET;
+    mul.wide.u32 %rd11, %r8, %r1; cvt.u64.u32 %rd8, %r7; add.u64 %rd11, %rd11, %rd8;
+    shl.b64 %rd11, %rd11, 2; add.u64 %rd11, %rd3, %rd11; st.global.f32 [%rd11], %f1;
+IQ2S_RET: ret;
+}
+
+// ---- 62. IQ1_M GEMV (dtype 29, 256 el / 56B: 32B qs, 16B qh, 4 x u16 scales+dh) ----
+.visible .entry gemv_iq1_m(
+    .param .u64 p_w, .param .u64 p_x, .param .u64 p_y, .param .u32 p_rows, .param .u32 p_cols
+) {
+    .reg .pred %p<4>;
+    .reg .b16 %h<3>;
+    .reg .s32 %s<3>;
+    .reg .u32 %r<30>;
+    .reg .u64 %rd<18>;
+    .reg .f32 %f<16>;
+
+    ld.param.u64 %rd1, [p_w]; ld.param.u64 %rd2, [p_x]; ld.param.u64 %rd3, [p_y];
+    ld.param.u32 %r1, [p_rows]; ld.param.u32 %r2, [p_cols];
+    mov.u32 %r3, %tid.x; and.b32 %r4, %r3, 31; shr.u32 %r5, %r3, 5;
+    mov.u32 %r6, %ctaid.x; shl.b32 %r6, %r6, 2; add.u32 %r7, %r6, %r5;
+    setp.ge.u32 %p1, %r7, %r1; @%p1 bra IQ1M_RET;
+
+    mov.u32 %r8, %ctaid.y; shr.u32 %r9, %r2, 8;
+    mul.lo.u32 %r10, %r9, 56; mul.wide.u32 %rd4, %r7, %r10; add.u64 %rd5, %rd1, %rd4;
+    mul.wide.u32 %rd6, %r8, %r2; shl.b64 %rd6, %rd6, 2; add.u64 %rd7, %rd2, %rd6;
+
+    shr.u32 %r11, %r4, 2;           // ib = lane >> 2
+    and.b32 %r12, %r4, 3;           // l  = lane & 3
+    and.b32 %r13, %r11, 1; mul.lo.u32 %r13, %r13, 6;
+    shr.u32 %r15, %r12, 1; mul.lo.u32 %r16, %r15, 3;
+    add.u32 %r13, %r13, %r16;       // sc_shift = 6 * (ib & 1) + 3 * (l >> 1)
+    and.b32 %r16, %r12, 1; shl.b32 %r16, %r16, 2; // qh_nib_shift = 4 * (l & 1)
+
+    cvt.u64.u32 %rd12, %r4;         // qs offset = lane
+    shl.b32 %r17, %r11, 1; add.u32 %r17, %r17, 32; add.u32 %r17, %r17, %r15;
+    cvt.u64.u32 %rd13, %r17;        // qh byte offset = 32 + ib*2 + (l >> 1)
+    shr.u32 %r17, %r11, 1; shl.b32 %r17, %r17, 1; add.u32 %r17, %r17, 48;
+    cvt.u64.u32 %rd14, %r17;        // sc u16 offset = 48 + (ib >> 1) * 2 (even -> 2B aligned!)
+    mov.u64 %rd15, g_iq_tables;
+
+    mov.f32 %f1, 0f00000000;
+    mov.u32 %r14, 0;
+IQ1M_BLK:
+    setp.ge.u32 %p2, %r14, %r9; @%p2 bra IQ1M_RED;
+    mul.wide.u32 %rd8, %r14, 56; add.u64 %rd9, %rd5, %rd8;
+
+    ld.global.u16 %r25, [%rd9+48]; ld.global.u16 %r26, [%rd9+50];
+    ld.global.u16 %r27, [%rd9+52]; ld.global.u16 %r28, [%rd9+54];
+    shr.u32 %r25, %r25, 12;
+    shr.u32 %r26, %r26, 8; and.b32 %r26, %r26, 0x00f0; or.b32 %r25, %r25, %r26;
+    shr.u32 %r27, %r27, 4; and.b32 %r27, %r27, 0x0f00; or.b32 %r25, %r25, %r27;
+    and.b32 %r28, %r28, 0xf000; or.b32 %r25, %r25, %r28;
+    mov.b32 {%h1, %h2}, %r25; cvt.f32.f16 %f2, %h1;
+
+    add.u64 %rd10, %rd9, %rd14; ld.global.u16 %r23, [%rd10];
+    shr.u32 %r23, %r23, %r13; and.b32 %r23, %r23, 7;
+    shl.b32 %r23, %r23, 1; add.u32 %r23, %r23, 1;
+    cvt.rn.f32.u32 %f3, %r23; mul.f32 %f3, %f3, 0f3E000000; mul.f32 %f3, %f3, %f2;
+
+    add.u64 %rd10, %rd9, %rd12; ld.global.u8 %r18, [%rd10];
+    add.u64 %rd10, %rd9, %rd13; ld.global.u8 %r19, [%rd10];
+    shr.u32 %r19, %r19, %r16; and.b32 %r19, %r19, 15;
+    shr.u32 %r22, %r19, 3; shl.b32 %r22, %r22, 1; add.u32 %r22, %r22, 7;
+    mov.b32 %s2, %r22;              // sub8 = 9 if delta_neg else 7
+
+    and.b32 %r19, %r19, 7; shl.b32 %r19, %r19, 8; or.b32 %r18, %r18, %r19;
+    shl.b32 %r18, %r18, 3; add.u32 %r18, %r18, 17408;
+    cvt.u64.u32 %rd16, %r18; add.u64 %rd16, %rd15, %rd16;
+    ld.global.u32 %r20, [%rd16]; ld.global.u32 %r21, [%rd16+4];
+
+    mul.wide.u32 %rd17, %r14, 1024; shl.b32 %r17, %r4, 5; cvt.u64.u32 %rd16, %r17;
+    add.u64 %rd17, %rd17, %rd16; add.u64 %rd17, %rd7, %rd17;
+    ld.global.f32 %f6,  [%rd17];    ld.global.f32 %f7,  [%rd17+4];
+    ld.global.f32 %f8,  [%rd17+8];  ld.global.f32 %f9,  [%rd17+12];
+    ld.global.f32 %f10, [%rd17+16]; ld.global.f32 %f11, [%rd17+20];
+    ld.global.f32 %f12, [%rd17+24]; ld.global.f32 %f13, [%rd17+28];
+
+    and.b32 %r24, %r20, 255; shl.b32 %r24, %r24, 3; mov.b32 %s1, %r24; sub.s32 %s1, %s1, %s2; cvt.rn.f32.s32 %f5, %s1; mul.f32 %f4, %f5, %f6;
+    shr.u32 %r24, %r20, 8;  and.b32 %r24, %r24, 255; shl.b32 %r24, %r24, 3; mov.b32 %s1, %r24; sub.s32 %s1, %s1, %s2; cvt.rn.f32.s32 %f5, %s1; fma.rn.f32 %f4, %f5, %f7, %f4;
+    shr.u32 %r24, %r20, 16; and.b32 %r24, %r24, 255; shl.b32 %r24, %r24, 3; mov.b32 %s1, %r24; sub.s32 %s1, %s1, %s2; cvt.rn.f32.s32 %f5, %s1; fma.rn.f32 %f4, %f5, %f8, %f4;
+    shr.u32 %r24, %r20, 24; shl.b32 %r24, %r24, 3; mov.b32 %s1, %r24; sub.s32 %s1, %s1, %s2; cvt.rn.f32.s32 %f5, %s1; fma.rn.f32 %f4, %f5, %f9, %f4;
+    and.b32 %r24, %r21, 255; shl.b32 %r24, %r24, 3; mov.b32 %s1, %r24; sub.s32 %s1, %s1, %s2; cvt.rn.f32.s32 %f5, %s1; fma.rn.f32 %f4, %f5, %f10, %f4;
+    shr.u32 %r24, %r21, 8;  and.b32 %r24, %r24, 255; shl.b32 %r24, %r24, 3; mov.b32 %s1, %r24; sub.s32 %s1, %s1, %s2; cvt.rn.f32.s32 %f5, %s1; fma.rn.f32 %f4, %f5, %f11, %f4;
+    shr.u32 %r24, %r21, 16; and.b32 %r24, %r24, 255; shl.b32 %r24, %r24, 3; mov.b32 %s1, %r24; sub.s32 %s1, %s1, %s2; cvt.rn.f32.s32 %f5, %s1; fma.rn.f32 %f4, %f5, %f12, %f4;
+    shr.u32 %r24, %r21, 24; shl.b32 %r24, %r24, 3; mov.b32 %s1, %r24; sub.s32 %s1, %s1, %s2; cvt.rn.f32.s32 %f5, %s1; fma.rn.f32 %f4, %f5, %f13, %f4;
+
+    fma.rn.f32 %f1, %f4, %f3, %f1;
+    add.u32 %r14, %r14, 1; bra IQ1M_BLK;
+IQ1M_RED:
+    shfl.sync.bfly.b32 %f14, %f1, 16, 31, 0xffffffff; add.f32 %f1, %f1, %f14;
+    shfl.sync.bfly.b32 %f14, %f1,  8, 31, 0xffffffff; add.f32 %f1, %f1, %f14;
+    shfl.sync.bfly.b32 %f14, %f1,  4, 31, 0xffffffff; add.f32 %f1, %f1, %f14;
+    shfl.sync.bfly.b32 %f14, %f1,  2, 31, 0xffffffff; add.f32 %f1, %f1, %f14;
+    shfl.sync.bfly.b32 %f14, %f1,  1, 31, 0xffffffff; add.f32 %f1, %f1, %f14;
+    setp.ne.u32 %p3, %r4, 0; @%p3 bra IQ1M_RET;
+    mul.wide.u32 %rd11, %r8, %r1; cvt.u64.u32 %rd8, %r7; add.u64 %rd11, %rd11, %rd8;
+    shl.b64 %rd11, %rd11, 2; add.u64 %rd11, %rd3, %rd11; st.global.f32 [%rd11], %f1;
+IQ1M_RET: ret;
+}
 "#,
     "\0"
 );
@@ -7586,6 +8292,20 @@ impl<'a> CudaGraphRecorder<'a> {
         cols: u32,
         n_tok: u32,
     ) -> Result<(), String> {
+        if rows == 0
+            || cols == 0
+            || n_tok == 0
+            || n_tok > 65535
+            || !CudaRuntime::cols_aligned(dtype, cols as usize)
+            || d_w == 0
+            || (d_w & CudaRuntime::weight_ptr_align_mask(dtype)) != 0
+            || d_x == 0
+            || (d_x & 3) != 0
+            || d_y == 0
+            || (d_y & 3) != 0
+        {
+            return Err("invalid or misaligned gemv_dtype parameters".to_string());
+        }
         let Some(func) = self.rt.kernel_for_dtype(dtype) else {
             return Err(format!("Unsupported CUDA dtype {}", dtype));
         };
@@ -7674,6 +8394,13 @@ pub struct CudaRuntime {
     fn_fq4_g256_dp4a: CuFunction,
     fn_kv_write_nvfp4: CuFunction,
     fn_flash_gqa_nvfp4: CuFunction,
+    fn_iq2_xxs: CuFunction,
+    fn_iq2_xs: CuFunction,
+    fn_iq3_xxs: CuFunction,
+    fn_iq1_s: CuFunction,
+    fn_iq3_s: CuFunction,
+    fn_iq2_s: CuFunction,
+    fn_iq1_m: CuFunction,
     fn_f32_to_f16_pad: CuFunction,
     fn_gemm_f16_mma: CuFunction,
     fn_gemm_q4_0_marlin: CuFunction,
@@ -7757,7 +8484,35 @@ pub fn get_cuda() -> Option<Arc<CudaRuntime>> {
 pub fn supports_dtype(dtype: u32) -> bool {
     matches!(
         dtype,
-        0 | 1 | 2 | 3 | 6 | 7 | 8 | 10 | 11 | 12 | 13 | 14 | 20 | 23 | 30 | 34 | 35 | 39 | 40 | 41 | 42 | 43 | 44
+        0 | 1
+            | 2
+            | 3
+            | 6
+            | 7
+            | 8
+            | 10
+            | 11
+            | 12
+            | 13
+            | 14
+            | 16
+            | 17
+            | 18
+            | 19
+            | 20
+            | 21
+            | 22
+            | 23
+            | 29
+            | 30
+            | 34
+            | 35
+            | 39
+            | 40
+            | 41
+            | 42
+            | 43
+            | 44
     )
 }
 
@@ -7821,6 +8576,43 @@ impl CudaRuntime {
                 let msg = String::from_utf8_lossy(&err_log[..log_end]).trim().to_string();
                 let _ = (drv.cu_ctx_destroy_v2)(ctx);
                 return Err(format!("PTX JIT failed (rc={}): {}", rc, msg));
+            }
+
+            // Initialize 33,920-byte shared IQ codebook + parity sign LUT (`g_iq_tables`) in device global memory
+            {
+                let mut iq_tab = vec![0u8; 33920];
+                iq_tab[0..17408].copy_from_slice(&crate::iq_grids::IQ_GRIDS_RAW);
+                for i in 0..2048 {
+                    let w = u16::from_le_bytes([
+                        crate::iq_grids::IQ1S_PACKED[i * 2],
+                        crate::iq_grids::IQ1S_PACKED[i * 2 + 1],
+                    ]);
+                    let base = 17408 + i * 8;
+                    for j in 0..8 {
+                        iq_tab[base + j] = ((w >> (j * 2)) & 3) as u8;
+                    }
+                }
+                iq_tab[33792..33920].copy_from_slice(&crate::iq_grids::KSIGNS_IQ2XS);
+                let mut d_iq_tab: CuDevicePtr = 0;
+                let mut iq_tab_sz: usize = 0;
+                if (drv.cu_module_get_global_v2)(
+                    &mut d_iq_tab,
+                    &mut iq_tab_sz,
+                    module,
+                    b"g_iq_tables\0".as_ptr(),
+                ) != CUDA_SUCCESS
+                    || d_iq_tab == 0
+                    || iq_tab_sz < 33920
+                    || (drv.cu_memcpy_htod_v2)(
+                        d_iq_tab,
+                        iq_tab.as_ptr() as *const c_void,
+                        33920,
+                    ) != CUDA_SUCCESS
+                {
+                    let _ = (drv.cu_module_unload)(module);
+                    let _ = (drv.cu_ctx_destroy_v2)(ctx);
+                    return Err("failed to upload g_iq_tables to CUDA module".to_string());
+                }
             }
 
             let get_fn = |sym: &[u8]| -> Result<CuFunction, String> {
@@ -7901,6 +8693,13 @@ impl CudaRuntime {
                     get_fn(b"gemv_fq4_g256_dp4a\0")?,
                     get_fn(b"kv_write_nvfp4\0")?,
                     get_fn(b"flash_gqa_decode_nvfp4\0")?,
+                    get_fn(b"gemv_iq2_xxs\0")?,
+                    get_fn(b"gemv_iq2_xs\0")?,
+                    get_fn(b"gemv_iq3_xxs\0")?,
+                    get_fn(b"gemv_iq1_s\0")?,
+                    get_fn(b"gemv_iq3_s\0")?,
+                    get_fn(b"gemv_iq2_s\0")?,
+                    get_fn(b"gemv_iq1_m\0")?,
                 );
                 Ok((g1, g2, g3, g4))
             })();
@@ -7974,6 +8773,13 @@ impl CudaRuntime {
                     fn_fq4_g256_dp4a,
                     fn_kv_write_nvfp4,
                     fn_flash_gqa_nvfp4,
+                    fn_iq2_xxs,
+                    fn_iq2_xs,
+                    fn_iq3_xxs,
+                    fn_iq1_s,
+                    fn_iq3_s,
+                    fn_iq2_s,
+                    fn_iq1_m,
                 ),
             ) = match fns_res {
                 Ok(v) => v,
@@ -8120,6 +8926,13 @@ impl CudaRuntime {
                 fn_fq4_g256_dp4a,
                 fn_kv_write_nvfp4,
                 fn_flash_gqa_nvfp4,
+                fn_iq2_xxs,
+                fn_iq2_xs,
+                fn_iq3_xxs,
+                fn_iq1_s,
+                fn_iq3_s,
+                fn_iq2_s,
+                fn_iq1_m,
                 fn_f32_to_f16_pad,
                 fn_gemm_f16_mma,
                 fn_gemm_q4_0_marlin,
@@ -8213,8 +9026,15 @@ impl CudaRuntime {
             12 => Some(self.fn_q4_k),
             13 => Some(self.fn_q5_k),
             14 => Some(self.fn_q6_k),
+            16 => Some(self.fn_iq2_xxs),
+            17 => Some(self.fn_iq2_xs),
+            18 => Some(self.fn_iq3_xxs),
+            19 => Some(self.fn_iq1_s),
             20 => Some(self.fn_iq4_nl),
+            21 => Some(self.fn_iq3_s),
+            22 => Some(self.fn_iq2_s),
             23 => Some(self.fn_iq4_xs),
+            29 => Some(self.fn_iq1_m),
             30 => Some(self.fn_bf16),
             34 => Some(self.fn_tq1_0),
             35 => Some(self.fn_tq2_0),
@@ -8233,6 +9053,12 @@ impl CudaRuntime {
 #[inline]
 pub fn dtype_gpu_supported(dtype: u32) -> bool {
     supports_dtype(dtype)
+}
+
+/// Returns `true` if `dtype` and `cols` are supported by native CUDA PTX GPU kernels.
+#[inline]
+pub fn dtype_cols_gpu_supported(dtype: u32, cols: usize) -> bool {
+    supports_dtype(dtype) && CudaRuntime::cols_aligned(dtype, cols)
 }
 
 impl CudaRuntime {
@@ -8365,6 +9191,23 @@ impl CudaRuntime {
         self.upload_bytes_async(bytes)
     }
 
+    #[inline]
+    unsafe fn alloc_zeroed_async_nosync(&self, nbytes: usize) -> Result<CuDevicePtr, String> {
+        if nbytes == 0 {
+            return Ok(0);
+        }
+        let mut p: CuDevicePtr = 0;
+        if (self.drv.cu_mem_alloc_v2)(&mut p, nbytes) != CUDA_SUCCESS {
+            return Err(format!("cuMemAlloc_v2({}) OOM", nbytes));
+        }
+        if (self.drv.cu_memset_d8_async)(p, 0, nbytes, self.stream) != CUDA_SUCCESS {
+            self.sync_stream();
+            let _ = (self.drv.cu_mem_free_v2)(p);
+            return Err("cuMemsetD8Async failed".to_string());
+        }
+        Ok(p)
+    }
+
     pub fn alloc_zeroed(&self, nbytes: usize) -> Result<CuDevicePtr, String> {
         if nbytes == 0 {
             return Ok(0);
@@ -8372,14 +9215,11 @@ impl CudaRuntime {
         self.bind_ctx();
         let _sc = self.scratch.lock().unwrap_or_else(|e| e.into_inner());
         unsafe {
-            let mut p: CuDevicePtr = 0;
-            if (self.drv.cu_mem_alloc_v2)(&mut p, nbytes) != CUDA_SUCCESS {
-                return Err(format!("cuMemAlloc_v2({}) OOM", nbytes));
-            }
-            if (self.drv.cu_memset_d8_async)(p, 0, nbytes, self.stream) != CUDA_SUCCESS {
+            let p = self.alloc_zeroed_async_nosync(nbytes)?;
+            if (self.drv.cu_stream_synchronize)(self.stream) != CUDA_SUCCESS {
                 self.sync_stream();
                 let _ = (self.drv.cu_mem_free_v2)(p);
-                return Err("cuMemsetD8Async failed".to_string());
+                return Err("cuStreamSynchronize after cuMemsetD8Async failed".to_string());
             }
             Ok(p)
         }
@@ -8459,6 +9299,17 @@ impl CudaRuntime {
     }
 
     #[inline]
+    pub const fn weight_ptr_align_mask(dtype: u32) -> u64 {
+        match dtype {
+            0 | 12 | 13 | 23 | 44 => 3,
+            39 | 40 | 43 => 0,
+            1 | 2 | 3 | 6 | 7 | 8 | 10 | 11 | 14 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 29 | 30
+            | 34 | 35 | 41 | 42 => 1,
+            _ => 3,
+        }
+    }
+
+    #[inline]
     fn cols_aligned(dtype: u32, cols: usize) -> bool {
         if cols == 0 {
             return false;
@@ -8467,7 +9318,9 @@ impl CudaRuntime {
             2 | 3 | 6 | 7 | 8 | 20 | 39 => cols % 32 == 0,
             40 | 42 => cols % 64 == 0,
             41 => cols % 128 == 0,
-            10 | 11 | 12 | 13 | 14 | 23 | 34 | 35 | 44 => cols % 256 == 0,
+            10 | 11 | 12 | 13 | 14 | 16 | 17 | 18 | 19 | 21 | 22 | 23 | 29 | 34 | 35 | 44 => {
+                cols % 256 == 0
+            }
             _ => true,
         }
     }
@@ -8482,6 +9335,19 @@ impl CudaRuntime {
         cols: u32,
         n_tok: u32,
     ) -> Result<(), String> {
+        if func.is_null()
+            || rows == 0
+            || cols == 0
+            || n_tok == 0
+            || n_tok > 65535
+            || d_w == 0
+            || d_x == 0
+            || d_y == 0
+            || (d_x & 3) != 0
+            || (d_y & 3) != 0
+        {
+            return Err("invalid gemv launch parameters or null/misaligned device pointer".to_string());
+        }
         let mut p_w = d_w;
         let mut p_x = d_x;
         let mut p_y = d_y;
@@ -8687,6 +9553,7 @@ impl CudaRuntime {
         if self.fn_gemm_q4_0_marlin.is_null()
             || self.fn_f32_to_f16_pad.is_null()
             || d_w_q4_0 == 0
+            || (d_w_q4_0 & 1) != 0
             || n_tok == 0
             || rows == 0
             || cols == 0
@@ -9424,6 +10291,18 @@ impl CudaRuntime {
         let Some(func) = self.kernel_for_dtype(dtype) else {
             return false;
         };
+        if d_w == 0
+            || (d_w & Self::weight_ptr_align_mask(dtype)) != 0
+            || n_tok == 0
+            || rows == 0
+            || rows > u32::MAX as usize
+            || cols > u32::MAX as usize
+            || !Self::cols_aligned(dtype, cols)
+            || n_tok.checked_mul(cols).map_or(true, |n| x_flat.len() < n)
+            || n_tok.checked_mul(rows).map_or(true, |n| out_flat.len() < n)
+        {
+            return false;
+        }
         if dtype == 1
             && !self.fn_gemm_f16_mma.is_null()
             && n_tok >= 16
@@ -9433,27 +10312,31 @@ impl CudaRuntime {
         {
             return true;
         }
-        if d_w == 0
-            || n_tok == 0
-            || n_tok > 65535
-            || rows == 0
-            || !Self::cols_aligned(dtype, cols)
-            || n_tok.checked_mul(cols).map_or(true, |n| x_flat.len() < n)
-            || n_tok.checked_mul(rows).map_or(true, |n| out_flat.len() < n)
-        {
+        if n_tok > 65535 {
             return false;
         }
+        let use_q4k_dp4a = dtype == 12 && cols % 256 == 0 && (d_w & 3) == 0;
+        let use_q5k_dp4a = dtype == 13 && cols % 256 == 0 && (d_w & 3) == 0;
+        let use_q8_dp4a = dtype == 8 && cols % 32 == 0;
+        let use_fq4_dp4a = dtype == 44 && cols % 256 == 0 && (d_w & 3) == 0;
+        let use_dp4a = use_q4k_dp4a || use_q5k_dp4a || use_q8_dp4a || use_fq4_dp4a;
+        let (Some(xb), Some(yb)) = (
+            n_tok.checked_mul(cols).and_then(|n| n.checked_mul(4)),
+            n_tok.checked_mul(rows).and_then(|n| n.checked_mul(4)),
+        ) else {
+            return false;
+        };
+        let q8b = if use_dp4a {
+            let Some(b) = n_tok.checked_mul(cols / 32).and_then(|n| n.checked_mul(40)) else {
+                return false;
+            };
+            b
+        } else {
+            0
+        };
         self.bind_ctx();
         let mut sc_guard = self.scratch.lock().unwrap_or_else(|e| e.into_inner());
         let sc = &mut *sc_guard;
-        let xb = n_tok * cols * 4;
-        let yb = n_tok * rows * 4;
-        let use_q4k_dp4a = dtype == 12 && cols % 256 == 0;
-        let use_q5k_dp4a = dtype == 13 && cols % 256 == 0;
-        let use_q8_dp4a = dtype == 8 && cols % 32 == 0;
-        let use_fq4_dp4a = dtype == 44 && cols % 256 == 0;
-        let use_dp4a = use_q4k_dp4a || use_q5k_dp4a || use_q8_dp4a || use_fq4_dp4a;
-        let q8b = if use_dp4a { n_tok * (cols / 32) * 40 } else { 0 };
         let Ok(d_x) = self.ensure_buf(&mut sc.d_x, &mut sc.cap_x, xb) else {
             return false;
         };
@@ -9526,12 +10409,19 @@ impl CudaRuntime {
         cols: usize,
         projs: &mut [(u32, CuDevicePtr, usize, &mut [f32])],
     ) -> bool {
-        if projs.is_empty() || cols == 0 || x.len() < cols {
+        if projs.is_empty() || cols == 0 || cols > u32::MAX as usize || x.len() < cols {
             return false;
         }
         let mut tot_rows = 0usize;
         for (dt, d_w, r, out) in projs.iter() {
-            if *d_w == 0 || *r == 0 || self.kernel_for_dtype(*dt).is_none() || !Self::cols_aligned(*dt, cols) || out.len() < *r {
+            if *d_w == 0
+                || (*d_w & Self::weight_ptr_align_mask(*dt)) != 0
+                || *r == 0
+                || *r > u32::MAX as usize
+                || self.kernel_for_dtype(*dt).is_none()
+                || !Self::cols_aligned(*dt, cols)
+                || out.len() < *r
+            {
                 return false;
             }
             tot_rows = match tot_rows.checked_add(*r) {
@@ -9539,11 +10429,12 @@ impl CudaRuntime {
                 None => return false,
             };
         }
+        let (Some(xb), Some(yb)) = (cols.checked_mul(4), tot_rows.checked_mul(4)) else {
+            return false;
+        };
         self.bind_ctx();
         let mut sc_guard = self.scratch.lock().unwrap_or_else(|e| e.into_inner());
         let sc = &mut *sc_guard;
-        let xb = cols * 4;
-        let yb = tot_rows * 4;
         let need_dp4a = projs.iter().any(|(dt, _, _, _)| ((*dt == 12 || *dt == 13 || *dt == 44) && cols % 256 == 0) || (*dt == 8 && cols % 32 == 0));
         let Ok(d_x) = self.ensure_buf(&mut sc.d_x, &mut sc.cap_x, xb) else {
             return false;
@@ -9641,10 +10532,15 @@ impl CudaRuntime {
         if projs.is_empty() || cols == 0 {
             return true;
         }
+        if cols > u32::MAX as usize || projs.len() > 65535 {
+            return false;
+        }
         let mut tot_rows = 0usize;
         for (x, dt, d_w, r, out) in projs.iter() {
             if *d_w == 0
+                || (*d_w & Self::weight_ptr_align_mask(*dt)) != 0
                 || *r == 0
+                || *r > u32::MAX as usize
                 || x.len() < cols
                 || out.len() < *r
                 || self.kernel_for_dtype(*dt).is_none()
@@ -9652,7 +10548,10 @@ impl CudaRuntime {
             {
                 return false;
             }
-            tot_rows = tot_rows.saturating_add(*r);
+            tot_rows = match tot_rows.checked_add(*r) {
+                Some(v) => v,
+                None => return false,
+            };
         }
         self.bind_ctx();
         let mut sc_guard = self.scratch.lock().unwrap_or_else(|e| e.into_inner());
@@ -9785,6 +10684,10 @@ impl CudaRuntime {
         let k_cnt = top_ids.len();
         if k_cnt == 0
             || k_cnt > 32
+            || d == 0
+            || exp_ff == 0
+            || d > u32::MAX as usize
+            || exp_ff > u32::MAX as usize
             || wts.len() < k_cnt
             || gu_scales.len() < k_cnt
             || d_scales.len() < k_cnt
@@ -9792,9 +10695,16 @@ impl CudaRuntime {
             || out.len() < d
             || d_wgu == 0
             || d_wd == 0
+            || (d_wgu & Self::weight_ptr_align_mask(dtype)) != 0
+            || (d_wd & Self::weight_ptr_align_mask(dtype)) != 0
             || !(dtype == 40 || dtype == 8)
             || (dtype == 40 && (d % 64 != 0 || exp_ff % 64 != 0))
-            || (dtype == 8 && (d % 32 != 0 || exp_ff % 32 != 0 || gu_scales[..k_cnt].iter().any(|&s| (s - 1.0).abs() > 1e-6)))
+            || (dtype == 8
+                && (d % 32 != 0
+                    || exp_ff % 32 != 0
+                    || (exp_gu_stride & 1) != 0
+                    || (exp_d_stride & 1) != 0
+                    || gu_scales[..k_cnt].iter().any(|&s| (s - 1.0).abs() > 1e-6)))
         {
             return false;
         }
@@ -10012,25 +10922,46 @@ impl CudaRuntime {
         let Some(f_u) = self.kernel_for_dtype(up_dt) else { return false };
         let Some(f_d) = self.kernel_for_dtype(down_dt) else { return false };
         let k_cnt = experts.len();
+        let g_mask = Self::weight_ptr_align_mask(gate_dt);
+        let u_mask = Self::weight_ptr_align_mask(up_dt);
+        let d_mask = Self::weight_ptr_align_mask(down_dt);
         if k_cnt == 0
+            || d == 0
+            || exp_ff == 0
+            || d > u32::MAX as usize
+            || exp_ff > u32::MAX as usize
             || !Self::cols_aligned(gate_dt, d)
             || !Self::cols_aligned(up_dt, d)
             || !Self::cols_aligned(down_dt, exp_ff)
             || h.len() < d
             || out.len() < d
+            || experts.iter().any(|&(pg, pu, pd, _)| {
+                pg == 0
+                    || pu == 0
+                    || pd == 0
+                    || (pg & g_mask) != 0
+                    || (pu & u_mask) != 0
+                    || (pd & d_mask) != 0
+            })
         {
             return false;
         }
+        let (Some(db), Some(ffb)) = (d.checked_mul(4), exp_ff.checked_mul(4)) else {
+            return false;
+        };
         self.bind_ctx();
         let mut sc_guard = self.scratch.lock().unwrap_or_else(|e| e.into_inner());
         let sc = &mut *sc_guard;
-        let db = d * 4;
 
         // ULTRA-FAST 3-KERNEL FUSED MoE PATH (Q4_K Gate+Up + Q6_K/Q4_K Down):
         if gate_dt == 12 && up_dt == 12 && (down_dt == 12 || down_dt == 14) && k_cnt <= 32 {
             let meta_bytes = k_cnt * (8 * 3 + 4);
-            let mid_bytes = k_cnt * exp_ff * 4;
-            let ytmp_bytes = k_cnt * d * 4;
+            let (Some(mid_bytes), Some(ytmp_bytes)) = (
+                k_cnt.checked_mul(ffb),
+                k_cnt.checked_mul(db),
+            ) else {
+                return false;
+            };
             let Ok(d_x) = self.ensure_buf(&mut sc.d_x, &mut sc.cap_x, db) else { return false };
             let Ok(d_y) = self.ensure_buf(&mut sc.d_y, &mut sc.cap_y, db) else { return false };
             let Ok(d_mid) = self.ensure_buf(&mut sc.d_g, &mut sc.cap_g, mid_bytes) else { return false };
@@ -10154,7 +11085,6 @@ impl CudaRuntime {
             }
         }
 
-        let ffb = exp_ff * 4;
         let Ok(d_x) = self.ensure_buf(&mut sc.d_x, &mut sc.cap_x, db) else { return false };
         let Ok(d_y) = self.ensure_buf(&mut sc.d_y, &mut sc.cap_y, db) else { return false };
         let Ok(d_g) = self.ensure_buf(&mut sc.d_g, &mut sc.cap_g, ffb) else { return false };
@@ -10238,20 +11168,29 @@ impl CudaRuntime {
             return false;
         }
         let k_cnt = experts.len();
+        let u_mask = Self::weight_ptr_align_mask(up_dt);
+        let d_mask = Self::weight_ptr_align_mask(down_dt);
         if k_cnt == 0
+            || d == 0
+            || exp_ff == 0
+            || d > u32::MAX as usize
+            || exp_ff > u32::MAX as usize
             || !Self::cols_aligned(up_dt, d)
             || !Self::cols_aligned(down_dt, exp_ff)
             || h.len() < d
             || out.len() < d
-            || experts.iter().any(|&(pu, pd, _)| pu == 0 || pd == 0)
+            || experts.iter().any(|&(pu, pd, _)| {
+                pu == 0 || pd == 0 || (pu & u_mask) != 0 || (pd & d_mask) != 0
+            })
         {
             return false;
         }
+        let (Some(db), Some(ffb)) = (d.checked_mul(4), exp_ff.checked_mul(4)) else {
+            return false;
+        };
         self.bind_ctx();
         let mut sc_guard = self.scratch.lock().unwrap_or_else(|e| e.into_inner());
         let sc = &mut *sc_guard;
-        let db = d * 4;
-        let ffb = exp_ff * 4;
         let up_dp4a = (up_dt == 8 && d % 32 == 0) || ((up_dt == 12 || up_dt == 13) && d % 256 == 0);
         let down_dp4a = (down_dt == 8 && exp_ff % 32 == 0) || ((down_dt == 12 || down_dt == 13) && exp_ff % 256 == 0);
         let q8_in_b = if up_dp4a { (d / 32) * 40 } else { 0 };
@@ -10374,21 +11313,28 @@ impl CudaRuntime {
         cols: usize,
     ) -> Option<(usize, f32)> {
         let func = self.kernel_for_dtype(dtype)?;
-        if vocab == 0 || !Self::cols_aligned(dtype, cols) || h.len() < cols {
+        if d_w == 0
+            || (d_w & Self::weight_ptr_align_mask(dtype)) != 0
+            || vocab == 0
+            || vocab > u32::MAX as usize
+            || cols > u32::MAX as usize
+            || !Self::cols_aligned(dtype, cols)
+            || h.len() < cols
+        {
             return None;
         }
+        let xb = cols.checked_mul(4)?;
+        let yb = vocab.checked_mul(4)?;
+        let n_blks = vocab.div_ceil(256);
+        let amb = n_blks.checked_mul(4)?;
+        let use_q4k_dp4a = dtype == 12 && cols % 256 == 0 && (d_w & 3) == 0;
+        let use_q5k_dp4a = dtype == 13 && cols % 256 == 0 && (d_w & 3) == 0;
+        let use_q8_dp4a = dtype == 8 && cols % 32 == 0;
+        let use_fq4_dp4a = dtype == 44 && cols % 256 == 0 && (d_w & 3) == 0;
+        let use_dp4a = use_q4k_dp4a || use_q5k_dp4a || use_q8_dp4a || use_fq4_dp4a;
         self.bind_ctx();
         let mut sc_guard = self.scratch.lock().unwrap_or_else(|e| e.into_inner());
         let sc = &mut *sc_guard;
-        let xb = cols * 4;
-        let yb = vocab * 4;
-        let n_blks = (vocab + 255) / 256;
-        let amb = n_blks * 4;
-        let use_q4k_dp4a = dtype == 12 && cols % 256 == 0;
-        let use_q5k_dp4a = dtype == 13 && cols % 256 == 0;
-        let use_q8_dp4a = dtype == 8 && cols % 32 == 0;
-        let use_fq4_dp4a = dtype == 44 && cols % 256 == 0;
-        let use_dp4a = use_q4k_dp4a || use_q5k_dp4a || use_q8_dp4a || use_fq4_dp4a;
         let d_x = self.ensure_buf(&mut sc.d_x, &mut sc.cap_x, xb).ok()?;
         let d_y = self.ensure_buf(&mut sc.d_y, &mut sc.cap_y, yb).ok()?;
         let d_av = self.ensure_buf(&mut sc.d_am_val, &mut sc.cap_am_val, amb).ok()?;
@@ -10476,6 +11422,18 @@ impl CudaRuntime {
     }
 
     unsafe fn launch_quant_q8_1_raw(&self, d_x: CuDevicePtr, d_q8: CuDevicePtr, cols: u32, n_tok: u32) -> Result<(), String> {
+        if self.fn_quant_q8_1.is_null()
+            || cols == 0
+            || cols % 32 != 0
+            || n_tok == 0
+            || n_tok > 65535
+            || d_x == 0
+            || (d_x & 3) != 0
+            || d_q8 == 0
+            || (d_q8 & 3) != 0
+        {
+            return Err("invalid quant_f32_to_q8_1 parameters or null/misaligned pointer".to_string());
+        }
         let mut p_x = d_x;
         let mut p_q8 = d_q8;
         let mut p_c = cols;
@@ -10496,6 +11454,20 @@ impl CudaRuntime {
     }
 
     unsafe fn launch_q4k_dp4a_raw(&self, d_w: CuDevicePtr, d_q8: CuDevicePtr, d_y: CuDevicePtr, rows: u32, cols: u32, n_tok: u32) -> Result<(), String> {
+        if rows == 0
+            || cols == 0
+            || cols % 256 != 0
+            || n_tok == 0
+            || n_tok > 65535
+            || d_w == 0
+            || (d_w & 3) != 0
+            || d_q8 == 0
+            || (d_q8 & 3) != 0
+            || d_y == 0
+            || (d_y & 3) != 0
+        {
+            return Err("invalid q4_k dp4a parameters or null/misaligned pointer".to_string());
+        }
         if n_tok >= 2 {
             let mut p_w = d_w;
             let mut p_q8 = d_q8;
@@ -10525,7 +11497,50 @@ impl CudaRuntime {
         }
     }
 
-    /// Launch matrix-vector on GPU-resident pointers using dp4a when `dtype` is `12` (Q4_K), `13` (Q5_K), or `8` (Q8_0) and `d_q8 != 0`.
+    #[allow(clippy::too_many_arguments)]
+    unsafe fn launch_proj_res_batched(
+        &self,
+        dtype: u32,
+        d_w: CuDevicePtr,
+        d_x: CuDevicePtr,
+        d_q8: CuDevicePtr,
+        d_y: CuDevicePtr,
+        rows: u32,
+        cols: u32,
+        n_tok: u32,
+    ) -> bool {
+        if rows == 0
+            || cols == 0
+            || n_tok == 0
+            || n_tok > 65535
+            || !Self::cols_aligned(dtype, cols as usize)
+            || d_w == 0
+            || (d_w & Self::weight_ptr_align_mask(dtype)) != 0
+            || d_x == 0
+            || (d_x & 3) != 0
+            || d_y == 0
+            || (d_y & 3) != 0
+        {
+            return false;
+        }
+        let q8_ok = d_q8 != 0 && (d_q8 & 3) == 0;
+        if dtype == 12 && q8_ok && cols % 256 == 0 && (d_w & 3) == 0 {
+            self.launch_q4k_dp4a_raw(d_w, d_q8, d_y, rows, cols, n_tok).is_ok()
+        } else if dtype == 13 && q8_ok && cols % 256 == 0 && (d_w & 3) == 0 {
+            self.launch_gemv_raw(self.fn_q5_k_dp4a, d_w, d_q8, d_y, rows, cols, n_tok).is_ok()
+        } else if dtype == 8 && q8_ok && cols % 32 == 0 {
+            self.launch_gemv_raw(self.fn_q8_0_dp4a, d_w, d_q8, d_y, rows, cols, n_tok).is_ok()
+        } else if dtype == 44 && q8_ok && cols % 256 == 0 && (d_w & 3) == 0 {
+            self.launch_gemv_raw(self.fn_fq4_g256_dp4a, d_w, d_q8, d_y, rows, cols, n_tok).is_ok()
+        } else if let Some(f) = self.kernel_for_dtype(dtype) {
+            self.launch_gemv_raw(f, d_w, d_x, d_y, rows, cols, n_tok).is_ok()
+        } else {
+            false
+        }
+    }
+
+    /// Launch matrix-vector on GPU-resident pointers using dp4a when `dtype` is `12` (Q4_K), `13` (Q5_K), `44` (FQ4_G256), or `8` (Q8_0) and `d_q8 != 0`.
+    #[inline]
     unsafe fn launch_proj_res(
         &self,
         dtype: u32,
@@ -10536,19 +11551,7 @@ impl CudaRuntime {
         rows: u32,
         cols: u32,
     ) -> bool {
-        if dtype == 12 && d_q8 != 0 && cols % 256 == 0 {
-            self.launch_gemv_raw(self.fn_q4_k_dp4a, d_w, d_q8, d_y, rows, cols, 1).is_ok()
-        } else if dtype == 13 && d_q8 != 0 && cols % 256 == 0 {
-            self.launch_gemv_raw(self.fn_q5_k_dp4a, d_w, d_q8, d_y, rows, cols, 1).is_ok()
-        } else if dtype == 8 && d_q8 != 0 && cols % 32 == 0 {
-            self.launch_gemv_raw(self.fn_q8_0_dp4a, d_w, d_q8, d_y, rows, cols, 1).is_ok()
-        } else if dtype == 44 && d_q8 != 0 && cols % 256 == 0 {
-            self.launch_gemv_raw(self.fn_fq4_g256_dp4a, d_w, d_q8, d_y, rows, cols, 1).is_ok()
-        } else if let Some(f) = self.kernel_for_dtype(dtype) {
-            self.launch_gemv_raw(f, d_w, d_x, d_y, rows, cols, 1).is_ok()
-        } else {
-            false
-        }
+        self.launch_proj_res_batched(dtype, d_w, d_x, d_q8, d_y, rows, cols, 1)
     }
 
     /// 100% Zero-PCIe-Sync GPU-Resident Forward Batch across ALL `n_tok` tokens & ALL `L` layers!
@@ -10613,17 +11616,72 @@ impl CudaRuntime {
         if kv.format != CudaKvFormat::F16 {
             return Err("resident_forward_batch requires F16 CudaKvCache".to_string());
         }
-        if n_tok == 0 || x_flat.len() < n_tok * d || start_pos + n_tok > kv.ctx {
+        let Some(x_need_el) = n_tok.checked_mul(d) else {
+            return Err("input element count overflow".to_string());
+        };
+        if d == 0
+            || d > u32::MAX as usize
+            || n_tok == 0
+            || x_flat.len() < x_need_el
+            || start_pos.checked_add(n_tok).map_or(true, |end| end > kv.ctx)
+        {
             return Err("invalid input len or pos >= gpu kv ctx".to_string());
         }
-        let ple_need_el = if model.ple_dim > 0 { n_tok * n_layers * model.ple_dim } else { 0 };
+        let want_head = !matches!(out_mode, ResidentOut::None | ResidentOut::Hidden(_));
+        if want_head
+            && (model.vocab == 0
+                || model.vocab > u32::MAX as usize
+                || model.d_out_norm == 0
+                || (model.d_out_norm & 3) != 0
+                || model.d_head == 0
+                || (model.d_head & Self::weight_ptr_align_mask(model.dt_head)) != 0
+                || !Self::cols_aligned(model.dt_head, d)
+                || self.kernel_for_dtype(model.dt_head).is_none())
+        {
+            return Err("invalid or misaligned LM head / out_norm device pointer".to_string());
+        }
+        match out_mode {
+            ResidentOut::Logits(ref lg) if lg.len() < model.vocab => {
+                return Err("logits_out buffer too small".to_string());
+            }
+            ResidentOut::AllLogits(ref lg_all) => {
+                let need_el = n_tok
+                    .checked_mul(model.vocab)
+                    .ok_or_else(|| "logits_all_out size overflow".to_string())?;
+                if lg_all.len() < need_el {
+                    return Err("logits_all_out buffer too small".to_string());
+                }
+            }
+            ResidentOut::Hidden(ref h_out) if h_out.len() < x_need_el => {
+                return Err("hidden_out buffer too small".to_string());
+            }
+            _ => {}
+        }
+        let ple_need_el = if model.ple_dim > 0 {
+            n_tok
+                .checked_mul(n_layers)
+                .and_then(|v| v.checked_mul(model.ple_dim))
+                .ok_or_else(|| "ple_flat size overflow".to_string())?
+        } else {
+            0
+        };
         if ple_need_el > 0 && ple_flat.map_or(true, |p| p.len() < ple_need_el) {
             return Err("missing or short ple_flat buffer".to_string());
         }
         let tap_cnt = tap_layers.len();
-        let tap_need_b = if tap_cnt > 0 && tap_out.is_some() { n_tok * tap_cnt * d * 4 } else { 0 };
+        let tap_need_el = if tap_cnt > 0 && tap_out.is_some() {
+            n_tok
+                .checked_mul(tap_cnt)
+                .and_then(|v| v.checked_mul(d))
+                .ok_or_else(|| "tap_out size overflow".to_string())?
+        } else {
+            0
+        };
+        let tap_need_b = tap_need_el
+            .checked_mul(4)
+            .ok_or_else(|| "tap_out byte size overflow".to_string())?;
         if let Some(ref tb) = tap_out {
-            if tap_cnt > 0 && tb.len() < n_tok * tap_cnt * d {
+            if tap_cnt > 0 && tb.len() < tap_need_el {
                 return Err("tap_out buffer too small".to_string());
             }
         }
@@ -10633,7 +11691,9 @@ impl CudaRuntime {
 
         let max_q8_cols = d.max(model.max_ff).max(model.max_exp_ff).max(max_qd).max(model.ple_dim);
         let q8_bytes = ((max_q8_cols + 31) / 32) * 40 * model.max_top_k.max(1);
-        let x_all_b = n_tok * d * 4;
+        let x_all_b = x_need_el
+            .checked_mul(4)
+            .ok_or_else(|| "x_all_b size overflow".to_string())?;
         let d_x_all = self.ensure_buf(&mut sc.d_x, &mut sc.cap_x, x_all_b)?;
         let d_rx = self.ensure_buf(&mut sc.d_rx, &mut sc.cap_rx, d * 4)?;
         let d_rh = self.ensure_buf(&mut sc.d_rh, &mut sc.cap_rh, d * 4)?;
@@ -10657,15 +11717,29 @@ impl CudaRuntime {
             0
         };
         let d_tap = if tap_need_b > 0 {
-            self.ensure_buf(&mut sc.d_tap, &mut sc.cap_tap, tap_need_b)?
+            let p = self.ensure_buf(&mut sc.d_tap, &mut sc.cap_tap, tap_need_b)?;
+            unsafe {
+                if (self.drv.cu_memset_d8_async)(p, 0, tap_need_b, self.stream) != CUDA_SUCCESS {
+                    self.sync_stream();
+                    return Err("cuMemsetD8Async(d_tap) failed".to_string());
+                }
+            }
+            p
         } else {
             0
         };
 
-        let want_head = !matches!(out_mode, ResidentOut::None);
         let logits_toks = if matches!(out_mode, ResidentOut::AllLogits(_)) { n_tok } else { 1 };
         let n_am_blks = (model.vocab + 255) / 256;
-        let d_logits = if want_head { self.ensure_buf(&mut sc.d_y, &mut sc.cap_y, logits_toks * model.vocab * 4)? } else { 0 };
+        let logits_need_b = if want_head {
+            logits_toks
+                .checked_mul(model.vocab)
+                .and_then(|v| v.checked_mul(4))
+                .ok_or_else(|| "d_logits byte size overflow".to_string())?
+        } else {
+            0
+        };
+        let d_logits = if want_head { self.ensure_buf(&mut sc.d_y, &mut sc.cap_y, logits_need_b)? } else { 0 };
         let d_am_v = if matches!(out_mode, ResidentOut::Argmax) { self.ensure_buf(&mut sc.d_am_val, &mut sc.cap_am_val, n_am_blks * 4)? } else { 0 };
         let d_am_i = if matches!(out_mode, ResidentOut::Argmax) { self.ensure_buf(&mut sc.d_am_idx, &mut sc.cap_am_idx, n_am_blks * 4)? } else { 0 };
         let d_am1 = if matches!(out_mode, ResidentOut::Argmax) { self.ensure_buf(&mut sc.d_ram1, &mut sc.cap_ram1, 16)? } else { 0 };
@@ -10755,6 +11829,9 @@ impl CudaRuntime {
             };
 
             let launch_rms_eps = |p_in: CuDevicePtr, p_w: CuDevicePtr, p_out: CuDevicePtr, eps_v: f32| -> bool {
+                if p_in == 0 || (p_in & 3) != 0 || p_out == 0 || (p_out & 3) != 0 || (p_w != 0 && (p_w & 3) != 0) {
+                    return false;
+                }
                 let mut a0 = p_in;
                 let mut a1 = p_w;
                 let mut a2 = p_out;
@@ -10773,6 +11850,9 @@ impl CudaRuntime {
                 ) == CUDA_SUCCESS
             };
             let launch_add = |p_dst: CuDevicePtr, p_src: CuDevicePtr, n: u32| -> bool {
+                if p_dst == 0 || (p_dst & 3) != 0 || p_src == 0 || (p_src & 3) != 0 || n == 0 {
+                    return false;
+                }
                 let mut a0 = p_dst;
                 let mut a1 = p_src;
                 let mut a2 = n;
@@ -10789,6 +11869,9 @@ impl CudaRuntime {
             let launch_bias = |p_x: CuDevicePtr, p_b: CuDevicePtr, n: u32| -> bool {
                 if p_b == 0 {
                     return true;
+                }
+                if p_x == 0 || (p_x & 3) != 0 || (p_b & 3) != 0 || n == 0 {
+                    return false;
                 }
                 let mut a0 = p_x;
                 let mut a1 = p_b;
@@ -10891,12 +11974,17 @@ impl CudaRuntime {
                     }
                     // Optional DFlash target hidden-state tap (device-to-device async copy at layer input!)
                     if d_tap != 0 {
-                        if let Some(ti) = tap_layers.iter().position(|&tl| tl == l) {
-                            let dst_tap = d_tap + ((tok_i * tap_cnt + ti) * d * 4) as u64;
-                            ok = (self.drv.cu_memcpy_dtod_async_v2)(dst_tap, d_rx, d * 4, self.stream) == CUDA_SUCCESS;
-                            if !ok {
-                                break;
+                        for (ti, &tl) in tap_layers.iter().enumerate() {
+                            if tl == l {
+                                let dst_tap = d_tap + ((tok_i * tap_cnt + ti) * d * 4) as u64;
+                                ok = (self.drv.cu_memcpy_dtod_async_v2)(dst_tap, d_rx, d * 4, self.stream) == CUDA_SUCCESS;
+                                if !ok {
+                                    break;
+                                }
                             }
+                        }
+                        if !ok {
+                            break;
                         }
                     }
 
@@ -11718,6 +12806,10 @@ impl CudaRuntime {
                         && self.launch_proj_res(model.dt_head, model.d_head, d_rh, q8_hd, d_log_t, model.vocab as u32, d as u32)
                         && launch_scale_softcap(d_log_t, model.vocab as u32, model.logit_scale, model.logit_softcap);
                 }
+                if ok && n_tok > 1 && matches!(out_mode, ResidentOut::Hidden(_)) {
+                    let dst_t = d_x_all + (tok_i * d * 4) as u64;
+                    ok = (self.drv.cu_memcpy_dtod_async_v2)(dst_t, d_rx, d * 4, self.stream) == CUDA_SUCCESS;
+                }
             } // end tok_i loop
 
             if ok && d_tap != 0 {
@@ -11864,6 +12956,25 @@ impl CudaRuntime {
                     }
                     Ok(None)
                 }
+                ResidentOut::Hidden(hidden_out) => {
+                    let need_el = n_tok * d;
+                    if hidden_out.len() < need_el {
+                        let _ = (self.drv.cu_stream_synchronize)(self.stream);
+                        return Err("hidden_out buffer too small".to_string());
+                    }
+                    let src_h = if n_tok == 1 { d_rx } else { d_x_all };
+                    ok = (self.drv.cu_memcpy_dtoh_async_v2)(
+                        hidden_out.as_mut_ptr() as *mut c_void,
+                        src_h,
+                        need_el * 4,
+                        self.stream,
+                    ) == CUDA_SUCCESS;
+                    let sync_ok = (self.drv.cu_stream_synchronize)(self.stream) == CUDA_SUCCESS;
+                    if !ok || !sync_ok {
+                        return Err("resident hidden DtoH/sync failed".to_string());
+                    }
+                    Ok(None)
+                }
             }
         })();
         sc.moe_h_cpu = h_cpu;
@@ -11876,6 +12987,349 @@ impl CudaRuntime {
         sc.moe_cpu_wts = cpu_wts;
         exec_res
     }
+
+    /// Execute `out_norm` + `output.weight` + `logit_scale` + `logit_softcap` (+ parallel Argmax / Logits)
+    /// on GPU for Partial-Layer Split-Resident execution after CPU evaluates the tail layers.
+    pub fn resident_head_only(
+        &self,
+        model: &CudaResModel,
+        hidden_flat: &[f32],
+        n_tok: usize,
+        out_mode: ResidentOut<'_>,
+    ) -> Result<Option<(usize, f32)>, String> {
+        let d = model.dim;
+        let v = model.vocab;
+        if n_tok == 0
+            || d == 0
+            || v == 0
+            || d > u32::MAX as usize
+            || v > u32::MAX as usize
+            || model.d_out_norm == 0
+            || (model.d_out_norm & 3) != 0
+            || model.d_head == 0
+            || (model.d_head & Self::weight_ptr_align_mask(model.dt_head)) != 0
+            || !Self::cols_aligned(model.dt_head, d)
+            || self.kernel_for_dtype(model.dt_head).is_none()
+        {
+            return Err("invalid resident_head_only parameters or null/misaligned device pointer".to_string());
+        }
+        let total_h_el = n_tok
+            .checked_mul(d)
+            .ok_or_else(|| "hidden_flat element count overflow".to_string())?;
+        if hidden_flat.len() < total_h_el {
+            return Err("invalid hidden_flat len".to_string());
+        }
+        match out_mode {
+            ResidentOut::None => return Ok(None),
+            ResidentOut::Hidden(h_out) => {
+                if h_out.len() < total_h_el {
+                    return Err("hidden_out buffer too small".to_string());
+                }
+                h_out[..total_h_el].copy_from_slice(&hidden_flat[..total_h_el]);
+                return Ok(None);
+            }
+            ResidentOut::Logits(ref lg) => {
+                if lg.len() < v {
+                    return Err("logits_out buffer too small".to_string());
+                }
+            }
+            ResidentOut::AllLogits(ref lg_all) => {
+                let need_el = n_tok
+                    .checked_mul(v)
+                    .ok_or_else(|| "logits_all_out element count overflow".to_string())?;
+                if lg_all.len() < need_el {
+                    return Err("logits_all_out buffer too small".to_string());
+                }
+            }
+            ResidentOut::Argmax => {}
+        }
+
+        let want_all = matches!(out_mode, ResidentOut::AllLogits(_));
+        let in_toks = if want_all { n_tok } else { 1 };
+        let d_b = d
+            .checked_mul(4)
+            .ok_or_else(|| "dim byte size overflow".to_string())?;
+        let v_b = v
+            .checked_mul(4)
+            .ok_or_else(|| "vocab byte size overflow".to_string())?;
+        let in_el = in_toks
+            .checked_mul(d)
+            .ok_or_else(|| "in_toks * dim overflow".to_string())?;
+        let in_bytes = in_el
+            .checked_mul(4)
+            .ok_or_else(|| "in_bytes overflow".to_string())?;
+        let out_el = in_toks
+            .checked_mul(v)
+            .ok_or_else(|| "in_toks * vocab overflow".to_string())?;
+        let out_bytes = out_el
+            .checked_mul(4)
+            .ok_or_else(|| "out_bytes overflow".to_string())?;
+
+        let uses_dp4a = (model.dt_head == 8 && d % 32 == 0)
+            || ((model.dt_head == 12 || model.dt_head == 13 || model.dt_head == 44)
+                && d % 256 == 0
+                && (model.d_head & 3) == 0);
+        // Bound per-launch token chunk by 65535 (CUDA gridDim.y limit) AND keep scale_softcap u32 element count <= 2^30.
+        let max_softcap_toks = ((1usize << 30) / v.max(1)).max(1);
+        let tile_cap = if uses_dp4a { 256usize } else { 65535usize }
+            .min(max_softcap_toks)
+            .min(in_toks);
+        let q8_one = d
+            .div_ceil(32)
+            .checked_mul(40)
+            .ok_or_else(|| "q8_one size overflow".to_string())?;
+        let q8_bytes = if uses_dp4a {
+            q8_one
+                .checked_mul(tile_cap)
+                .ok_or_else(|| "q8_bytes size overflow".to_string())?
+        } else {
+            4096
+        };
+        let n_am_blks = v.div_ceil(256);
+        let am_bytes = n_am_blks
+            .checked_mul(4)
+            .ok_or_else(|| "am_bytes overflow".to_string())?;
+
+        self.bind_ctx();
+        let mut sc_guard = self.scratch.lock().unwrap_or_else(|e| e.into_inner());
+        let sc = &mut *sc_guard;
+
+        let d_x_all = if in_toks > 1 {
+            self.ensure_buf(&mut sc.d_x, &mut sc.cap_x, in_bytes)?
+        } else {
+            0
+        };
+        let d_rx = self.ensure_buf(&mut sc.d_rx, &mut sc.cap_rx, d_b)?;
+        let d_rh = self.ensure_buf(&mut sc.d_rh, &mut sc.cap_rh, d_b)?;
+        let d_q8 = if uses_dp4a {
+            self.ensure_buf(&mut sc.d_q8, &mut sc.cap_q8, q8_bytes.max(4096))?
+        } else {
+            0
+        };
+        let d_logits = self.ensure_buf(&mut sc.d_y, &mut sc.cap_y, out_bytes)?;
+        let d_am_v = if matches!(out_mode, ResidentOut::Argmax) {
+            self.ensure_buf(&mut sc.d_am_val, &mut sc.cap_am_val, am_bytes)?
+        } else {
+            0
+        };
+        let d_am_i = if matches!(out_mode, ResidentOut::Argmax) {
+            self.ensure_buf(&mut sc.d_am_idx, &mut sc.cap_am_idx, am_bytes)?
+        } else {
+            0
+        };
+        let d_am1 = if matches!(out_mode, ResidentOut::Argmax) {
+            self.ensure_buf(&mut sc.d_ram1, &mut sc.cap_ram1, 16)?
+        } else {
+            0
+        };
+        let h_stage = self.ensure_host_stage(&mut sc.h_stage, &mut sc.cap_h_stage, in_bytes.max(64));
+        let last_off = (n_tok - 1)
+            .checked_mul(d)
+            .ok_or_else(|| "last token offset overflow".to_string())?;
+        let src_slice = if want_all {
+            &hidden_flat[..total_h_el]
+        } else {
+            &hidden_flat[last_off..total_h_el]
+        };
+
+        unsafe {
+            let dst_init = if in_toks == 1 { d_rx } else { d_x_all };
+            let mut ok = if let Some(hp) = h_stage {
+                std::ptr::copy_nonoverlapping(src_slice.as_ptr() as *const u8, hp, in_bytes);
+                (self.drv.cu_memcpy_htod_async_v2)(dst_init, hp as *const c_void, in_bytes, self.stream) == CUDA_SUCCESS
+            } else {
+                (self.drv.cu_memcpy_htod_async_v2)(
+                    dst_init,
+                    src_slice.as_ptr() as *const c_void,
+                    in_bytes,
+                    self.stream,
+                ) == CUDA_SUCCESS
+            };
+
+            let launch_rms_eps_batched = |p_in: CuDevicePtr, p_w: CuDevicePtr, p_out: CuDevicePtr, batch_toks: u32, eps_v: f32| -> bool {
+                if batch_toks == 0
+                    || p_in == 0
+                    || (p_in & 3) != 0
+                    || p_w == 0
+                    || (p_w & 3) != 0
+                    || p_out == 0
+                    || (p_out & 3) != 0
+                {
+                    return false;
+                }
+                let mut a0 = p_in;
+                let mut a1 = p_w;
+                let mut a2 = p_out;
+                let mut a3 = d as u32;
+                let mut a4 = eps_v;
+                let mut args: [*mut c_void; 5] = [
+                    &mut a0 as *mut u64 as *mut c_void,
+                    &mut a1 as *mut u64 as *mut c_void,
+                    &mut a2 as *mut u64 as *mut c_void,
+                    &mut a3 as *mut u32 as *mut c_void,
+                    &mut a4 as *mut f32 as *mut c_void,
+                ];
+                (self.drv.cu_launch_kernel)(
+                    self.fn_rms_norm, batch_toks, 1, 1, 256, 1, 1, 0, self.stream,
+                    args.as_mut_ptr(), std::ptr::null_mut(),
+                ) == CUDA_SUCCESS
+            };
+            let launch_scale_softcap = |p_x: CuDevicePtr, n: u32, sc_val: f32, cap_val: f32| -> bool {
+                if (sc_val - 1.0).abs() <= 1e-6 && cap_val <= 0.0 {
+                    return true;
+                }
+                if p_x == 0 || (p_x & 3) != 0 || n == 0 {
+                    return false;
+                }
+                let mut a0 = p_x;
+                let mut a1 = n;
+                let mut a2 = sc_val;
+                let mut a3 = cap_val;
+                let mut args: [*mut c_void; 4] = [
+                    &mut a0 as *mut u64 as *mut c_void,
+                    &mut a1 as *mut u32 as *mut c_void,
+                    &mut a2 as *mut f32 as *mut c_void,
+                    &mut a3 as *mut f32 as *mut c_void,
+                ];
+                (self.drv.cu_launch_kernel)(
+                    self.fn_scale_softcap, n.div_ceil(256), 1, 1, 256, 1, 1, 0, self.stream,
+                    args.as_mut_ptr(), std::ptr::null_mut(),
+                ) == CUDA_SUCCESS
+            };
+
+            let mut tok_off = 0usize;
+            while tok_off < in_toks {
+                if !ok {
+                    break;
+                }
+                let chunk = (in_toks - tok_off).min(tile_cap);
+                let (p_in, p_norm) = if in_toks == 1 {
+                    (d_rx, d_rh)
+                } else {
+                    let p = d_x_all + (tok_off * d_b) as u64;
+                    (p, p)
+                };
+                ok = launch_rms_eps_batched(p_in, model.d_out_norm, p_norm, chunk as u32, model.eps);
+                let q8_hd = if ok && uses_dp4a {
+                    ok = self.launch_quant_q8_1_raw(p_norm, d_q8, d as u32, chunk as u32).is_ok();
+                    d_q8
+                } else {
+                    0
+                };
+                let d_log_t = d_logits + (tok_off * v_b) as u64;
+                ok = ok
+                    && self.launch_proj_res_batched(
+                        model.dt_head,
+                        model.d_head,
+                        p_norm,
+                        q8_hd,
+                        d_log_t,
+                        v as u32,
+                        d as u32,
+                        chunk as u32,
+                    )
+                    && launch_scale_softcap(
+                        d_log_t,
+                        (chunk * v) as u32,
+                        model.logit_scale,
+                        model.logit_softcap,
+                    );
+                tok_off += chunk;
+            }
+            if !ok {
+                let _ = (self.drv.cu_stream_synchronize)(self.stream);
+                return Err("resident_head_only kernel launch failed".to_string());
+            }
+
+            match out_mode {
+                ResidentOut::None | ResidentOut::Hidden(_) => Ok(None),
+                ResidentOut::Argmax => {
+                    let mut a0 = d_logits;
+                    let mut a1 = d_am_v;
+                    let mut a2 = d_am_i;
+                    let mut a3 = v as u32;
+                    let mut args1: [*mut c_void; 4] = [
+                        &mut a0 as *mut u64 as *mut c_void,
+                        &mut a1 as *mut u64 as *mut c_void,
+                        &mut a2 as *mut u64 as *mut c_void,
+                        &mut a3 as *mut u32 as *mut c_void,
+                    ];
+                    ok = (self.drv.cu_launch_kernel)(
+                        self.fn_argmax_p1, n_am_blks as u32, 1, 1, 256, 1, 1, 0, self.stream,
+                        args1.as_mut_ptr(), std::ptr::null_mut(),
+                    ) == CUDA_SUCCESS;
+                    if ok {
+                        let mut b0 = d_am_v;
+                        let mut b1 = d_am_i;
+                        let mut b2 = d_am1;
+                        let mut b3 = d_am1 + 4;
+                        let mut b4 = n_am_blks as u32;
+                        let mut args2: [*mut c_void; 5] = [
+                            &mut b0 as *mut u64 as *mut c_void,
+                            &mut b1 as *mut u64 as *mut c_void,
+                            &mut b2 as *mut u64 as *mut c_void,
+                            &mut b3 as *mut u64 as *mut c_void,
+                            &mut b4 as *mut u32 as *mut c_void,
+                        ];
+                        ok = (self.drv.cu_launch_kernel)(
+                            self.fn_argmax_p2, 1, 1, 1, 256, 1, 1, 0, self.stream,
+                            args2.as_mut_ptr(), std::ptr::null_mut(),
+                        ) == CUDA_SUCCESS;
+                    }
+                    let mut pair = [0u8; 8];
+                    if ok {
+                        if let Some(hp) = h_stage {
+                            ok = (self.drv.cu_memcpy_dtoh_async_v2)(hp as *mut c_void, d_am1, 8, self.stream) == CUDA_SUCCESS;
+                            let sync_ok = (self.drv.cu_stream_synchronize)(self.stream) == CUDA_SUCCESS;
+                            if ok && sync_ok {
+                                std::ptr::copy_nonoverlapping(hp, pair.as_mut_ptr(), 8);
+                            } else {
+                                return Err("resident_head_only argmax DtoH/sync failed".to_string());
+                            }
+                        } else {
+                            ok = (self.drv.cu_memcpy_dtoh_async_v2)(pair.as_mut_ptr() as *mut c_void, d_am1, 8, self.stream) == CUDA_SUCCESS;
+                            let sync_ok = (self.drv.cu_stream_synchronize)(self.stream) == CUDA_SUCCESS;
+                            if !ok || !sync_ok {
+                                return Err("resident_head_only argmax DtoH/sync failed".to_string());
+                            }
+                        }
+                    } else {
+                        let _ = (self.drv.cu_stream_synchronize)(self.stream);
+                        return Err("resident_head_only argmax launch failed".to_string());
+                    }
+                    let best_v = f32::from_le_bytes([pair[0], pair[1], pair[2], pair[3]]);
+                    let best_i = u32::from_le_bytes([pair[4], pair[5], pair[6], pair[7]]) as usize;
+                    Ok(Some((best_i, best_v)))
+                }
+                ResidentOut::Logits(logits_out) => {
+                    ok = (self.drv.cu_memcpy_dtoh_async_v2)(
+                        logits_out.as_mut_ptr() as *mut c_void,
+                        d_logits,
+                        v_b,
+                        self.stream,
+                    ) == CUDA_SUCCESS;
+                    let sync_ok = (self.drv.cu_stream_synchronize)(self.stream) == CUDA_SUCCESS;
+                    if !ok || !sync_ok {
+                        return Err("resident_head_only logits DtoH/sync failed".to_string());
+                    }
+                    Ok(None)
+                }
+                ResidentOut::AllLogits(logits_all_out) => {
+                    ok = (self.drv.cu_memcpy_dtoh_async_v2)(
+                        logits_all_out.as_mut_ptr() as *mut c_void,
+                        d_logits,
+                        out_bytes,
+                        self.stream,
+                    ) == CUDA_SUCCESS;
+                    let sync_ok = (self.drv.cu_stream_synchronize)(self.stream) == CUDA_SUCCESS;
+                    if !ok || !sync_ok {
+                        return Err("resident_head_only all_logits DtoH/sync failed".to_string());
+                    }
+                    Ok(None)
+                }
+            }
+        }
+    }
 }
 
 pub enum ResidentOut<'a> {
@@ -11883,6 +13337,7 @@ pub enum ResidentOut<'a> {
     Argmax,
     Logits(&'a mut [f32]),
     AllLogits(&'a mut [f32]),
+    Hidden(&'a mut [f32]),
 }
 
 #[derive(Clone, Copy)]
@@ -12321,6 +13776,7 @@ pub struct CudaResModel {
     pub d_out_norm: CuDevicePtr,
     pub dt_head: u32,
     pub d_head: CuDevicePtr,
+    pub total_layers: usize,
     pub layers: Vec<CudaResLayer>,
     /// Owned auxiliary 1D vectors (norms, biases, cos/sin) freed on Drop.
     pub owned_aux: Vec<CuDevicePtr>,
@@ -12428,38 +13884,65 @@ impl CudaKvCache {
         }
         // Check physical VRAM safety headroom (>= 512 MB free after KV allocation!)
         let free_b = rt.free_vram_bytes();
-        if total_bytes.saturating_add(512 * 1_048_576) > free_b {
+        let commit_b = host_avail_commit_bytes().unwrap_or(usize::MAX);
+        if total_bytes.saturating_add(512 * 1_048_576) > free_b
+            || total_bytes.saturating_add(384 * 1_048_576) > commit_b
+        {
             return Err(format!(
-                "GPU KV cache ({:.1} MB) exceeds safe free VRAM ({:.1} MB)",
+                "GPU KV cache ({:.1} MB) exceeds safe free VRAM/commit ({:.1} MB)",
                 total_bytes as f64 / 1_048_576.0,
-                free_b as f64 / 1_048_576.0
+                free_b.min(commit_b) as f64 / 1_048_576.0
             ));
         }
         let mut d_k = Vec::with_capacity(per_layer_kvd.len());
         let mut d_v = Vec::with_capacity(per_layer_kvd.len());
-        for &kvd in per_layer_kvd {
-            let lb = init_ctx.saturating_mul(Self::bytes_per_tok(format, kvd));
-            if lb > 0 {
-                match (rt.alloc_zeroed(lb), rt.alloc_zeroed(lb)) {
-                    (Ok(pk), Ok(pv)) => {
-                        d_k.push(pk);
-                        d_v.push(pv);
-                    }
-                    (rk, rv) => {
-                        if let Ok(pk) = rk { rt.free_dev_ptr(pk); }
-                        if let Ok(pv) = rv { rt.free_dev_ptr(pv); }
-                        for p in d_k.into_iter().chain(d_v.into_iter()) {
-                            rt.free_dev_ptr(p);
+        {
+            rt.bind_ctx();
+            let mut sc = rt.scratch.lock().unwrap_or_else(|e| e.into_inner());
+            let mut ok = true;
+            for &kvd in per_layer_kvd {
+                let lb = init_ctx.saturating_mul(Self::bytes_per_tok(format, kvd));
+                if lb > 0 {
+                    unsafe {
+                        match rt.alloc_zeroed_async_nosync(lb) {
+                            Ok(pk) => match rt.alloc_zeroed_async_nosync(lb) {
+                                Ok(pv) => {
+                                    d_k.push(pk);
+                                    d_v.push(pv);
+                                }
+                                Err(_) => {
+                                    rt.sync_stream();
+                                    rt.free_dev_ptr_bound(pk);
+                                    ok = false;
+                                    break;
+                                }
+                            },
+                            Err(_) => {
+                                ok = false;
+                                break;
+                            }
                         }
-                        return Err("GPU KV cache OOM".to_string());
                     }
+                } else {
+                    d_k.push(0);
+                    d_v.push(0);
                 }
-            } else {
-                d_k.push(0);
-                d_v.push(0);
+            }
+            let sync_ok = unsafe { (rt.drv.cu_stream_synchronize)(rt.stream) == CUDA_SUCCESS };
+            if !sc.h_up.is_null() {
+                unsafe {
+                    let _ = (rt.drv.cu_mem_free_host)(sc.h_up as *mut c_void);
+                }
+                sc.h_up = std::ptr::null_mut();
+                sc.cap_h_up = 0;
+            }
+            if !ok || !sync_ok {
+                for p in d_k.into_iter().chain(d_v.into_iter()) {
+                    rt.free_dev_ptr_bound(p);
+                }
+                return Err("GPU KV cache OOM".to_string());
             }
         }
-        rt.flush_uploads();
         Ok(Self {
             rt,
             d_k,
@@ -12501,12 +13984,15 @@ impl CudaKvCache {
             new_total = new_total.saturating_add(lb.saturating_mul(2));
         }
         let free_b = self.rt.free_vram_bytes();
-        if new_total.saturating_add(256 * 1_048_576) > free_b {
+        let commit_b = host_avail_commit_bytes().unwrap_or(usize::MAX);
+        if new_total.saturating_add(256 * 1_048_576) > free_b
+            || new_total.saturating_add(384 * 1_048_576) > commit_b
+        {
             return Err(format!(
-                "GPU KV grow_to({}) requires {:.1} MB > safe free VRAM ({:.1} MB)",
+                "GPU KV grow_to({}) requires {:.1} MB > safe free VRAM/commit ({:.1} MB)",
                 new_ctx,
                 new_total as f64 / 1_048_576.0,
-                free_b as f64 / 1_048_576.0
+                free_b.min(commit_b) as f64 / 1_048_576.0
             ));
         }
         let mut new_k = Vec::with_capacity(self.d_k.len());
@@ -12864,6 +14350,44 @@ impl Drop for CudaKvCache {
     }
 }
 
+/// Query available Windows System Commit Charge (`ullAvailPageFile`) in bytes.
+/// On Windows WDDM, every `cuMemAlloc_v2` VRAM allocation also reserves 1:1 Windows commit charge;
+/// bounding `CudaModelCache` and `CudaKvCache` by `host_avail_commit_bytes()` prevents WDDM from
+/// exhausting host commit down to 0 bytes when background processes hold heavy pagefile commit.
+#[inline]
+pub fn host_avail_commit_bytes() -> Option<usize> {
+    #[cfg(windows)]
+    unsafe {
+        #[repr(C)]
+        #[derive(Default)]
+        struct MemoryStatusEx {
+            dw_length: u32,
+            dw_memory_load: u32,
+            ull_total_phys: u64,
+            ull_avail_phys: u64,
+            ull_total_page_file: u64,
+            ull_avail_page_file: u64,
+            ull_total_virtual: u64,
+            ull_avail_virtual: u64,
+            ull_avail_extended_virtual: u64,
+        }
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GlobalMemoryStatusEx(lp_buf: *mut MemoryStatusEx) -> i32;
+        }
+        let mut ms = MemoryStatusEx::default();
+        ms.dw_length = std::mem::size_of::<MemoryStatusEx>() as u32;
+        if GlobalMemoryStatusEx(&mut ms) != 0 && ms.ull_total_page_file > 0 {
+            return Some(usize::try_from(ms.ull_avail_page_file).unwrap_or(usize::MAX));
+        }
+        None
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
 /// Per-Model VRAM Cache keyed by shard-aware 64-bit `(shard << 48) | off`, with automatic VRAM-budget governance & Drop cleanup!
 pub struct CudaModelCache {
     pub rt: Arc<CudaRuntime>,
@@ -12883,7 +14407,8 @@ impl CudaModelCache {
     pub fn new(rt: Arc<CudaRuntime>, reserve_mb: usize) -> Self {
         let free_b = rt.free_vram_bytes();
         // On Windows WDDM, leave >= 1280 MB physical VRAM headroom (& <= 88% free VRAM) so 9+ GB models
-        // + FP16 GPU KV cache fit 100% in physical GDDR6X without spilling to PCIe Shared System Memory!
+        // + FP16 GPU KV cache fit 100% in physical GDDR6X without spilling to PCIe Shared System Memory,
+        // AND leave >= 1024 MB of Windows System Commit Charge (`ullAvailPageFile`) free for GPU KV + CPU heap!
         #[cfg(windows)]
         let eff_reserve_mb = reserve_mb.max(1280);
         #[cfg(not(windows))]
@@ -12893,7 +14418,10 @@ impl CudaModelCache {
         let cap_pct = free_b.saturating_mul(88) / 100;
         #[cfg(not(windows))]
         let cap_pct = free_b;
-        let budget = free_b.saturating_sub(reserve_b).min(cap_pct);
+        let mut budget = free_b.saturating_sub(reserve_b).min(cap_pct);
+        if let Some(avail_commit) = host_avail_commit_bytes() {
+            budget = budget.min(avail_commit.saturating_sub(1024 * 1_048_576));
+        }
         Self {
             rt,
             map: HashMap::new(),
@@ -12907,6 +14435,11 @@ impl CudaModelCache {
     pub fn try_alloc_pool(&mut self, bytes: &[u8]) -> Option<CuDevicePtr> {
         if bytes.is_empty() || self.used_bytes.saturating_add(bytes.len()) > self.budget_bytes {
             return None;
+        }
+        if let Some(avail_commit) = host_avail_commit_bytes() {
+            if bytes.len().saturating_add(768 * 1_048_576) > avail_commit {
+                return None;
+            }
         }
         match self.rt.upload_bytes_async(bytes) {
             Ok(ptr) => {
@@ -12924,6 +14457,11 @@ impl CudaModelCache {
         }
         if bytes.is_empty() || self.used_bytes.saturating_add(bytes.len()) > self.budget_bytes {
             return false;
+        }
+        if let Some(avail_commit) = host_avail_commit_bytes() {
+            if bytes.len().saturating_add(768 * 1_048_576) > avail_commit {
+                return false;
+            }
         }
         match self.rt.upload_bytes_async(bytes) {
             Ok(ptr) => {
@@ -14408,29 +15946,34 @@ mod tests {
         // 3. Verify scale_softcap_f32 preserves -Inf / +Inf / NaN instead of clamping to +-cap
         let sc_in = [f32::NEG_INFINITY, 0.0f32, 30.0f32, f32::INFINITY];
         let d_sc = rt.alloc_zeroed(16).unwrap();
-        unsafe {
-            assert_eq!(
-                (rt.drv.cu_memcpy_htod_v2)(d_sc, sc_in.as_ptr() as *const c_void, 16),
-                CUDA_SUCCESS
-            );
-            let mut p0 = d_sc;
-            let mut p1 = 4u32;
-            let mut p2 = 1.0f32;
-            let mut p3 = 30.0f32;
-            let mut pargs: [*mut c_void; 4] = [
-                &mut p0 as *mut u64 as *mut c_void,
-                &mut p1 as *mut u32 as *mut c_void,
-                &mut p2 as *mut f32 as *mut c_void,
-                &mut p3 as *mut f32 as *mut c_void,
-            ];
-            assert_eq!(
-                (rt.drv.cu_launch_kernel)(
-                    rt.fn_scale_softcap, 1, 1, 1, 32, 1, 1, 0, rt.stream,
-                    pargs.as_mut_ptr(), std::ptr::null_mut(),
-                ),
-                CUDA_SUCCESS
-            );
+        {
+            rt.bind_ctx();
+            let _sc = rt.scratch.lock().unwrap_or_else(|e| e.into_inner());
             rt.sync_stream();
+            unsafe {
+                assert_eq!(
+                    (rt.drv.cu_memcpy_htod_v2)(d_sc, sc_in.as_ptr() as *const c_void, 16),
+                    CUDA_SUCCESS
+                );
+                let mut p0 = d_sc;
+                let mut p1 = 4u32;
+                let mut p2 = 1.0f32;
+                let mut p3 = 30.0f32;
+                let mut pargs: [*mut c_void; 4] = [
+                    &mut p0 as *mut u64 as *mut c_void,
+                    &mut p1 as *mut u32 as *mut c_void,
+                    &mut p2 as *mut f32 as *mut c_void,
+                    &mut p3 as *mut f32 as *mut c_void,
+                ];
+                assert_eq!(
+                    (rt.drv.cu_launch_kernel)(
+                        rt.fn_scale_softcap, 1, 1, 1, 32, 1, 1, 0, rt.stream,
+                        pargs.as_mut_ptr(), std::ptr::null_mut(),
+                    ),
+                    CUDA_SUCCESS
+                );
+                rt.sync_stream();
+            }
         }
         let mut sc_out = [0.0f32; 4];
         let mut sc_bytes = [0u8; 16];
@@ -14443,5 +15986,308 @@ mod tests {
         assert!((sc_out[2] - 30.0f32 * 1.0f32.tanh()).abs() < 1e-3);
         assert!(sc_out[3].is_infinite() && sc_out[3].is_sign_positive(), "scale_softcap_f32 must preserve +Inf");
         rt.free_dev_ptr(d_sc);
+    }
+
+    #[test]
+    fn cuda_all_7_iq_grid_ptx_kernels_and_resident_head_only_parity() {
+        let Ok(rt) = get_cuda_result() else {
+            return;
+        };
+        let rows = 5usize;
+        let cols = 512usize; // 2 super-blocks of 256 elements per row
+        let x: Vec<f32> = (0..cols)
+            .map(|i| (((i.wrapping_mul(29).wrapping_add(7)) % 97) as f32 - 48.0) * 0.03)
+            .collect();
+
+        // Test all 7 newly added IQ grid PTX 7.0 warp-cooperative kernels against exact CPU F32 dequantization
+        let iq_specs: &[(u32, usize, &str)] = &[
+            (16, 66, "IQ2_XXS"),
+            (17, 74, "IQ2_XS"),
+            (18, 98, "IQ3_XXS"),
+            (19, 50, "IQ1_S"),
+            (21, 110, "IQ3_S"),
+            (22, 82, "IQ2_S"),
+            (29, 56, "IQ1_M"),
+        ];
+        for &(dt, blk_bytes, label) in iq_specs {
+            assert!(dtype_cols_gpu_supported(dt, cols), "{label} must be GPU-supported at cols=512");
+            assert!(!dtype_cols_gpu_supported(dt, 128), "{label} must reject non-256-multiple cols=128");
+            let row_b = (cols / 256) * blk_bytes;
+            let mut raw = vec![0u8; rows * row_b];
+            for r in 0..rows {
+                for b in 0..(cols / 256) {
+                    let bo = r * row_b + b * blk_bytes;
+                    for j in 0..blk_bytes {
+                        raw[bo + j] = ((r * 53 + b * 17 + j * 31 + (dt as usize) * 13) & 0xff) as u8;
+                    }
+                    if dt == 29 {
+                        // IQ1_M packs FP16 `d` across top nibbles of `scales[0..3]` at `bo+48..56`; set `d = 0x3800` (0.5)
+                        let sc0 = (u16::from_le_bytes([raw[bo + 48], raw[bo + 49]]) & 0x0fff) | 0x0000;
+                        let sc1 = (u16::from_le_bytes([raw[bo + 50], raw[bo + 51]]) & 0x0fff) | 0x0000;
+                        let sc2 = (u16::from_le_bytes([raw[bo + 52], raw[bo + 53]]) & 0x0fff) | 0x8000;
+                        let sc3 = (u16::from_le_bytes([raw[bo + 54], raw[bo + 55]]) & 0x0fff) | 0x3000;
+                        raw[bo + 48..bo + 50].copy_from_slice(&sc0.to_le_bytes());
+                        raw[bo + 50..bo + 52].copy_from_slice(&sc1.to_le_bytes());
+                        raw[bo + 52..bo + 54].copy_from_slice(&sc2.to_le_bytes());
+                        raw[bo + 54..bo + 56].copy_from_slice(&sc3.to_le_bytes());
+                    } else {
+                        raw[bo..bo + 2].copy_from_slice(&0x3800u16.to_le_bytes()); // d = 0.5
+                    }
+                }
+            }
+            let d_w = rt.alloc_zeroed(raw.len()).expect("alloc IQ weight");
+            assert!(rt.copy_htod_bytes(d_w, &raw));
+            let mut y_gpu = vec![0.0f32; rows];
+            assert!(rt.matmul_resident(dt, d_w, &x, 1, rows, cols, &mut y_gpu), "{label} matmul_resident failed");
+            rt.free_dev_ptr(d_w);
+
+            let mut deq = vec![0.0f32; cols];
+            for r in 0..rows {
+                crate::simd_q8::dequant_row_ext(dt, &raw[r * row_b..(r + 1) * row_b], 0, cols, &mut deq);
+                let ref_dot: f32 = deq.iter().zip(x.iter()).map(|(a, b)| a * b).sum();
+                let diff = (y_gpu[r] - ref_dot).abs();
+                let tol = 1e-4 * ref_dot.abs().max(1.0);
+                assert!(
+                    y_gpu[r].is_finite() && diff < tol,
+                    "{label} (dtype {dt}) row {r}: gpu={} vs ref={} (diff={diff}, tol={tol})",
+                    y_gpu[r],
+                    ref_dot
+                );
+            }
+        }
+
+        // Also test `resident_head_only` (Split-Resident GPU LM Head + logit_scale + Argmax)
+        let d = 16usize;
+        let v = 8usize;
+        let norm_w: Vec<f32> = (0..d).map(|i| 0.8 + 0.05 * (i as f32)).collect();
+        let head_w: Vec<f32> = (0..v * d).map(|i| (((i * 11 + 3) % 29) as f32 - 14.0) * 0.1).collect();
+        let x_in: Vec<f32> = (0..d).map(|i| ((i as f32) - 7.5) * 0.25).collect();
+        let norm_bytes: Vec<u8> = norm_w.iter().flat_map(|f| f.to_le_bytes()).collect();
+        let head_bytes: Vec<u8> = head_w.iter().flat_map(|f| f.to_le_bytes()).collect();
+        let d_norm = rt.alloc_zeroed(norm_bytes.len()).unwrap();
+        let d_head = rt.alloc_zeroed(head_bytes.len()).unwrap();
+        assert!(rt.copy_htod_bytes(d_norm, &norm_bytes));
+        assert!(rt.copy_htod_bytes(d_head, &head_bytes));
+        let res_head = CudaResModel {
+            dim: d,
+            heads: 1,
+            kv_heads: 1,
+            hd: d,
+            rope_dim: d,
+            rope_neox: false,
+            ctx: 32,
+            gpu_kv_ctx: 32,
+            gpu_moe_layers: 0,
+            cpu_moe_layers: 0,
+            cached_moe_layers: 0,
+            cached_slots_per_layer: 0,
+            expert_cache: None,
+            vocab: v,
+            eps: 1e-5,
+            act_kind: 0,
+            max_ff: d,
+            max_exp_ff: 0,
+            max_sh_ff: 0,
+            max_top_k: 0,
+            max_n_exp: 0,
+            max_qd: d,
+            max_kvd: d,
+            ple_dim: 0,
+            attn_softcap: 0.0,
+            logit_scale: 0.196116,
+            logit_softcap: 0.0,
+            d_cos: 0,
+            d_sin: 0,
+            d_out_norm: d_norm,
+            dt_head: 0,
+            d_head,
+            total_layers: 2,
+            layers: Vec::new(),
+            owned_aux: vec![d_norm, d_head],
+            rt: Arc::clone(&rt),
+        };
+        let mut lg_gpu = vec![0.0f32; v];
+        rt.resident_head_only(&res_head, &x_in, 1, ResidentOut::Logits(&mut lg_gpu)).expect("resident_head_only logits");
+        let (best_gpu, _) = rt
+            .resident_head_only(&res_head, &x_in, 1, ResidentOut::Argmax)
+            .expect("resident_head_only argmax")
+            .expect("argmax some");
+
+        let rms_inv = 1.0 / (x_in.iter().map(|z| z * z).sum::<f32>() / (d as f32) + 1e-5).sqrt();
+        let xn: Vec<f32> = (0..d).map(|i| x_in[i] * rms_inv * norm_w[i]).collect();
+        let mut best_ref = 0usize;
+        let mut best_val = f32::NEG_INFINITY;
+        for r in 0..v {
+            let dot: f32 = (0..d).map(|c| head_w[r * d + c] * xn[c]).sum();
+            let scaled = dot * 0.196116;
+            assert!((lg_gpu[r] - scaled).abs() < 1e-4, "resident_head_only logit[{r}] gpu={} ref={scaled}", lg_gpu[r]);
+            if scaled > best_val {
+                best_val = scaled;
+                best_ref = r;
+            }
+        }
+        assert_eq!(best_gpu, best_ref, "resident_head_only argmax mismatch");
+
+        // Multi-token `ResidentOut::AllLogits` batched `fn_rms_norm` + `launch_proj_res_batched` parity
+        let n_batch = 5usize;
+        let mut x_batch = Vec::with_capacity(n_batch * d);
+        for t in 0..n_batch {
+            for i in 0..d {
+                x_batch.push((((t * 7 + i * 3) as f32) - 12.0) * 0.15);
+            }
+        }
+        let mut lg_batch = vec![0.0f32; n_batch * v];
+        rt.resident_head_only(&res_head, &x_batch, n_batch, ResidentOut::AllLogits(&mut lg_batch))
+            .expect("resident_head_only batched AllLogits");
+        for t in 0..n_batch {
+            let xt = &x_batch[t * d..(t + 1) * d];
+            let inv = 1.0 / (xt.iter().map(|z| z * z).sum::<f32>() / (d as f32) + 1e-5).sqrt();
+            for r in 0..v {
+                let dot: f32 = (0..d).map(|c| head_w[r * d + c] * (xt[c] * inv * norm_w[c])).sum();
+                let exp_v = dot * 0.196116;
+                assert!(
+                    (lg_batch[t * v + r] - exp_v).abs() < 1e-4,
+                    "batched AllLogits[t={t}, r={r}] gpu={} ref={exp_v}",
+                    lg_batch[t * v + r]
+                );
+            }
+        }
+
+        // Adversarial NULL / unaligned device pointer rejection WITHOUT poisoning the CUDA context!
+        assert_eq!(CudaRuntime::weight_ptr_align_mask(0), 3);
+        assert_eq!(CudaRuntime::weight_ptr_align_mask(12), 3);
+        assert_eq!(CudaRuntime::weight_ptr_align_mask(13), 3);
+        assert_eq!(CudaRuntime::weight_ptr_align_mask(23), 3);
+        assert_eq!(CudaRuntime::weight_ptr_align_mask(44), 3);
+        assert_eq!(CudaRuntime::weight_ptr_align_mask(1), 1);
+        assert_eq!(CudaRuntime::weight_ptr_align_mask(8), 1);
+        assert_eq!(CudaRuntime::weight_ptr_align_mask(14), 1);
+        assert_eq!(CudaRuntime::weight_ptr_align_mask(16), 1);
+        assert_eq!(CudaRuntime::weight_ptr_align_mask(30), 1);
+        assert_eq!(CudaRuntime::weight_ptr_align_mask(39), 0);
+        assert_eq!(CudaRuntime::weight_ptr_align_mask(40), 0);
+        assert_eq!(CudaRuntime::weight_ptr_align_mask(43), 0);
+
+        let mut dummy_out = vec![0.0f32; v];
+        let x256 = vec![0.25f32; 256];
+        let mut out256 = vec![0.0f32; 256];
+        assert!(!rt.matmul_resident(0, 0, &x_in, 1, v, d, &mut dummy_out), "NULL F32 d_w must be rejected");
+        assert!(!rt.matmul_resident(0, d_head + 1, &x_in, 1, v, d, &mut dummy_out), "1B-misaligned F32 d_w must be rejected");
+        assert!(!rt.matmul_resident(0, d_head + 2, &x_in, 1, v, d, &mut dummy_out), "2B-misaligned F32 d_w must be rejected");
+        assert!(!rt.matmul_resident(12, d_head + 2, &x256, 1, 4, 256, &mut dummy_out), "2B-misaligned Q4_K d_w must be rejected");
+        assert!(!rt.matmul_resident(44, d_head + 2, &x256, 1, 4, 256, &mut dummy_out), "2B-misaligned FQ4_G256 d_w must be rejected");
+        assert!(!rt.matmul_resident(1, d_head + 1, &x_in, 1, v, d, &mut dummy_out), "1B-misaligned F16 d_w must be rejected");
+        assert!(!rt.matmul_resident(8, d_head + 1, &x256, 1, 4, 256, &mut dummy_out), "1B-misaligned Q8_0 d_w must be rejected");
+        assert!(rt.head_argmax_resident(0, 0, &x_in, v, d).is_none(), "NULL head_argmax_resident must be rejected");
+        assert!(rt.head_argmax_resident(0, d_head + 2, &x_in, v, d).is_none(), "unaligned head_argmax_resident must be rejected");
+        assert!(
+            !rt.matvec_multi_resident(&x_in, d, &mut [(0, d_head + 2, v, &mut dummy_out)]),
+            "unaligned matvec_multi_resident must be rejected"
+        );
+        assert!(
+            !rt.moe_burst_resident(&x256, 256, 256, 12, 12, 14, &[(0, d_head, d_head, 1.0)], &mut out256),
+            "NULL moe_burst_resident expert ptr must be rejected"
+        );
+        assert!(
+            !rt.moe_burst_resident(&x256, 256, 256, 12, 12, 14, &[(d_head + 2, d_head, d_head, 1.0)], &mut out256),
+            "unaligned moe_burst_resident Q4_K ptr must be rejected"
+        );
+        assert!(
+            !rt.moe_relu2_burst_resident(&x256, 256, 256, 8, 8, 0.0, &[(d_head + 1, d_head, 1.0)], &mut out256),
+            "unaligned moe_relu2_burst_resident Q8_0 ptr must be rejected"
+        );
+        if rt.has_cuda_graphs() {
+            assert!(
+                rt.capture_graph(|rec| unsafe { rec.launch_gemv_dtype(0, d_head + 2, d_norm, d_norm, 1, d as u32, 1) }).is_err(),
+                "unaligned CudaGraphRecorder::launch_gemv_dtype must fail cleanly"
+            );
+        }
+
+        let make_bad_head = |bad_norm: CuDevicePtr, bad_head: CuDevicePtr| CudaResModel {
+            dim: d,
+            heads: 1,
+            kv_heads: 1,
+            hd: d,
+            rope_dim: d,
+            rope_neox: false,
+            ctx: 32,
+            gpu_kv_ctx: 32,
+            gpu_moe_layers: 0,
+            cpu_moe_layers: 0,
+            cached_moe_layers: 0,
+            cached_slots_per_layer: 0,
+            expert_cache: None,
+            vocab: v,
+            eps: 1e-5,
+            act_kind: 0,
+            max_ff: d,
+            max_exp_ff: 0,
+            max_sh_ff: 0,
+            max_top_k: 0,
+            max_n_exp: 0,
+            max_qd: d,
+            max_kvd: d,
+            ple_dim: 0,
+            attn_softcap: 0.0,
+            logit_scale: 1.0,
+            logit_softcap: 0.0,
+            d_cos: 0,
+            d_sin: 0,
+            d_out_norm: bad_norm,
+            dt_head: 0,
+            d_head: bad_head,
+            total_layers: 0,
+            layers: Vec::new(),
+            owned_aux: Vec::new(),
+            rt: Arc::clone(&rt),
+        };
+        assert!(rt.resident_head_only(&make_bad_head(0, d_head), &x_in, 1, ResidentOut::Argmax).is_err());
+        assert!(rt.resident_head_only(&make_bad_head(d_norm + 2, d_head), &x_in, 1, ResidentOut::Argmax).is_err());
+        assert!(rt.resident_head_only(&make_bad_head(d_norm, 0), &x_in, 1, ResidentOut::Argmax).is_err());
+        assert!(rt.resident_head_only(&make_bad_head(d_norm, d_head + 2), &x_in, 1, ResidentOut::Argmax).is_err());
+        assert!(rt.resident_head_only(&res_head, &x_in, usize::MAX, ResidentOut::Argmax).is_err());
+
+        // Verify out-of-range tap_layers zero-fills tap_out (never leaks stale VRAM!) and NULL d_head fails cleanly in resident_forward_batch_ext
+        let kv_tiny = CudaKvCache::alloc_hetero(Arc::clone(&rt), &[d], 8, 1, d).expect("alloc tiny F16 KV");
+        assert!(
+            rt.resident_forward_batch_ext(
+                &make_bad_head(d_norm, 0),
+                &kv_tiny,
+                &x_in,
+                None,
+                &[],
+                None,
+                1,
+                0,
+                ResidentOut::Argmax,
+                |_, _, _, _, _| false,
+                |_, _| None,
+            )
+            .is_err(),
+            "resident_forward_batch_ext must reject NULL d_head when logits/argmax requested"
+        );
+        let mut tap_buf = vec![42.0f32; d];
+        rt.resident_forward_batch_ext(
+            &res_head,
+            &kv_tiny,
+            &x_in,
+            None,
+            &[99],
+            Some(&mut tap_buf),
+            1,
+            0,
+            ResidentOut::None,
+            |_, _, _, _, _| false,
+            |_, _| None,
+        )
+        .expect("out-of-range tap_layers forward");
+        assert!(tap_buf.iter().all(|&z| z == 0.0), "out-of-range tap_layers must be zeroed, got {:?}", &tap_buf[..4]);
+
+        // Prove CUDA context is completely healthy & unpoisoned after all rejections above!
+        let (post_best, _) = rt
+            .resident_head_only(&res_head, &x_in, 1, ResidentOut::Argmax)
+            .expect("post-adversarial resident_head_only must still succeed")
+            .expect("argmax some");
+        assert_eq!(post_best, best_ref, "CUDA context remained healthy after adversarial rejections");
     }
 }

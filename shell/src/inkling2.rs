@@ -859,7 +859,7 @@ impl Inkling2Model {
     pub fn pin_cuda(&self, cache: &mut CudaModelCache) -> (usize, usize) {
         let data = self.mmap.as_slice();
         let pin = |c: &mut CudaModelCache, m: &QMat| -> bool {
-            if !cuda_gpu::dtype_gpu_supported(m.dtype) && m.dtype != 40 {
+            if !cuda_gpu::dtype_cols_gpu_supported(m.dtype, m.cols) {
                 return false;
             }
             c.try_pin(m.off, m.slice(data))
@@ -897,8 +897,10 @@ impl Inkling2Model {
 
         let mut order: Vec<(usize, usize, usize)> = Vec::with_capacity(self.n_phys);
         for (li, ly) in self.layers.iter().enumerate() {
-            let dt_ok = (ly.gate_up_exps.dtype == 40 && ly.down_exps.dtype == 40)
-                || (ly.gate_up_exps.dtype == 8 && ly.down_exps.dtype == 8);
+            let dt_ok = ((ly.gate_up_exps.dtype == 40 && ly.down_exps.dtype == 40)
+                || (ly.gate_up_exps.dtype == 8 && ly.down_exps.dtype == 8))
+                && cuda_gpu::dtype_cols_gpu_supported(ly.gate_up_exps.dtype, ly.gate_up_exps.cols)
+                && cuda_gpu::dtype_cols_gpu_supported(ly.down_exps.dtype, ly.down_exps.cols);
             if !dt_ok {
                 continue;
             }
